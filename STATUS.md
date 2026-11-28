@@ -107,7 +107,6 @@
 - **未验证：** 真实窗口审校模式交互；批量应用的多条真实模型调用；PDF 真实导出（测试 smoke ignored 通过，用户实测待确认）；Windows 实机。
 - **Git：** 未 commit / push。
 
-## 6E：三入口、专题研究与首页写作场景（2026-11-29）
 
 - **专题研究（file fact，OD-WT-816）：** 新增 WritingResearchPanel（助手侧栏第四页签「研究」）：主题→生成检索计划（writing_research_prompt plan→调模型→apply，检索词可编辑）→逐条 writing_web_search+勾选 writing_web_extract 读全文→合成简报（synthesize，来源材料由前端按勾选追加到模型输入——不改后端的接法，已声明）→简报展示（summary/findings/open_questions）→存为素材（material_create 待审核）或带入拟大纲/正文。
 - **带入内容来源面板：** 独立抽屉单选来源（对话/工作记录/任务/知识库/素材篮/文件），复用既有候选命令与解析流程；外部文件诚实提示「先到工作记录页导入」。
@@ -115,7 +114,13 @@
 - **对话与文稿关联：** 需求首行写「来源：对话《标题》」降级方案（不改后端字段，来源芯片从 requirements 首行还原——模型若解析后丢弃该行则芯片不出现，已声明）。
 - **集成复跑（script，ARCHITECT）：** npx tsc → 0；npm test → 150/150；build → 0；verify_writing_094 → 145/145；ui_610 → 39/39；review_612 → 40/40；editor_611 → 28/28；archive_614 → 23/23；hardening_2043 → 77/77；security_phase4 → 43/43。
 - **未验证：** 真实窗口研究面板/来源面板交互；真实模型研究链路；AnySearch CLI 实际可用性；Windows 实机。
-- **Git：** 未 commit / push。
+
+## 6F：加固验收与定版（2026-11-29）
+
+- **定版（file fact）：** VERSION/package.json/tauri.conf.json → 0.2.69；CHANGELOG 0.2.69 条目；docs/decisions.md D-117；REVIEW.md 验收结论；审计文档收口。
+- **提交（git fact）：** 670b84f960 已推送 origin/main（36 文件 +13157/-775，不含历史验收截图目录 docs/brand-and-ui/acceptance/）。敏感词扫描（新模块密钥/凭证模式）无命中。
+- **复跑（script）：** cargo 1486 passed / 2 ignored；tsc 0；npm test 150/150；build 0；verify_writing_094 145/145；hardening 77/77（324）；security_phase4 43/43。
+- **未验证（交接用户）：** 真实窗口全流程（画布编辑/专注/助手/批量审校/研究/PDF 导出）；真实模型输出质量；Windows 实机。
 
 ## 6C 模型部分：模型选择解耦与任务级切换（OD-WT-812，2026-11-29）
 
