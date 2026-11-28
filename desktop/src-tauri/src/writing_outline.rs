@@ -23,6 +23,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::document_store::{self, SnapshotSpec, VersionScope, VersionSource};
 use crate::material_store::{self, WritingMaterial, REVIEW_CONFIRMED};
+use crate::writing_section::{self, KnowledgeSource};
 use crate::writing_store::{self, StatusRecord, WritingTask, DOCUMENT_TYPES};
 
 /// 类型模板 schema 标识。版本不符一律拒绝。
@@ -51,7 +52,6 @@ const MAX_TEMPLATE_TEXT_CHARS: usize = 400;
 const MAX_TEMPLATE_HEADING_CHARS: usize = 100;
 const MAX_TEMPLATE_SUB_CHARS: usize = 80;
 const MAX_DOCUMENT_TYPES_PER_TEMPLATE: usize = 12;
-const MAX_PROMPT_MATERIAL_CHARS: usize = 2_000;
 const MAX_PROMPT_QUOTE_CHARS: usize = 300;
 
 /// 单个章节。`no` 是稳定编号，供分章写作与界面定位使用。
@@ -559,11 +559,24 @@ fn clip_chars(value: &str, limit: usize) -> String {
     out
 }
 
-/// 组大纲提示词：写作需求 + 类型模板 + 已确认素材包 + 输出契约。
+/// 组大纲提示词：写作需求 + 类型模板 + 已确认素材包 + 知识正文节选 + 输出契约。
 pub fn build_outline_prompt(
     task: &WritingTask,
     template: &WritingTemplate,
     materials: &[WritingMaterial],
+    knowledge_sources: &[KnowledgeSource],
+) -> String {
+    build_outline_prompt_with_style(task, template, materials, knowledge_sources, None)
+}
+
+/// 同 `build_outline_prompt`，额外注入风格段（生效风格卡或默认底稿）。
+/// 风格段放在写作需求之后，模板与输出契约保持原样。
+pub fn build_outline_prompt_with_style(
+    task: &WritingTask,
+    template: &WritingTemplate,
+    materials: &[WritingMaterial],
+    knowledge_sources: &[KnowledgeSource],
+    style: Option<&str>,
 ) -> String {
     let mut prompt = String::new();
     let _ = writeln!(
@@ -593,6 +606,11 @@ pub fn build_outline_prompt(
         for line in requirements {
             let _ = writeln!(prompt, "  - {line}");
         }
+    }
+    if let Some(style) = style.map(str::trim).filter(|value| !value.is_empty()) {
+        let _ = writeln!(prompt);
+        prompt.push_str(style);
+        prompt.push('\n');
     }
     let _ = writeln!(prompt);
     let _ = writeln!(
@@ -644,21 +662,36 @@ pub fn build_outline_prompt(
         let _ = writeln!(
             prompt,
             "正文：{}",
-            clip_chars(&material.content, MAX_PROMPT_MATERIAL_CHARS)
+            clip_chars(&material.content, writing_section::MAX_PROMPT_MATERIAL_CHARS)
         );
     }
     let _ = writeln!(prompt);
-    let _ = writeln!(prompt, "## 四、知识依据编号");
+    let _ = writeln!(prompt, "## 四、知识依据");
     if task.selected_knowledge_ids.is_empty() {
         let _ = writeln!(prompt, "（无）");
     } else {
-        for id in &task.selected_knowledge_ids {
-            let _ = writeln!(prompt, "- {id}");
-        }
-        let _ = writeln!(
-            prompt,
-            "知识正文未在本提示词内展开，只能作为编号引用，不得编造内容。"
+        let keywords = vec![
+            task.title.clone(),
+            task.topic.clone(),
+            task.writing_purpose.clone(),
+        ];
+        let injected = writing_section::write_knowledge_sources(
+            &mut prompt,
+            &task.selected_knowledge_ids,
+            knowledge_sources,
+            &keywords,
         );
+        if injected {
+            let _ = writeln!(
+                prompt,
+                "未展开的知识条目只能按编号引用，不得编造内容。"
+            );
+        } else {
+            let _ = writeln!(
+                prompt,
+                "知识正文未在本提示词内展开，只能作为编号引用，不得编造内容。"
+            );
+        }
     }
     let _ = writeln!(prompt);
     let _ = writeln!(prompt, "## 五、输出要求");
@@ -680,6 +713,21 @@ pub fn build_outline_prompt(
         "6. 不得虚构未提供的成果、数据、机构、人名、文号；计划不得写成已完成；相关性不得写成因果；不得空洞凑篇幅。"
     );
     prompt
+}
+
+/// 读取任务已选知识正文；未配置知识库或校验失败时返回空，提示词回退为只列编号。
+fn load_selected_knowledge(
+    config_dir: &Path,
+    ids: &[String],
+) -> Vec<KnowledgeSource> {
+    let Ok(Some(root)) = crate::settings::configured_knowledge_vault_root(config_dir) else {
+        return Vec::new();
+    };
+    let Ok(root) = crate::knowledge_vault::assert_vault_root_allowed(&root, config_dir.parent())
+    else {
+        return Vec::new();
+    };
+    writing_section::load_knowledge_sources(&root, ids)
 }
 
 /// 组装提示词前的宿主校验：任务状态、素材包非空、素材仍为已确认。
@@ -723,7 +771,26 @@ pub fn generate_outline_prompt(
     }
     let loaded = load_templates(config_dir)?;
     let template = template_for_document_type(&loaded.templates, &task.document_type)?;
-    let mut prompt = build_outline_prompt(&task, template, &materials);
+    let knowledge_sources = if task.selected_knowledge_ids.is_empty() {
+        Vec::new()
+    } else {
+        load_selected_knowledge(config_dir, &task.selected_knowledge_ids)
+    };
+    // OD-WT-813：三层风格（通用 → 类型 → 本次要求），大纲只取结构类维度。
+    let style = crate::style_card::style_layers_for(
+        root,
+        &task.document_type,
+        &task.writing_style,
+        &task.requirements,
+        crate::style_card::StylePurpose::Outline,
+    )?;
+    let mut prompt = build_outline_prompt_with_style(
+        &task,
+        template,
+        &materials,
+        &knowledge_sources,
+        style.as_deref(),
+    );
     if let Some(start) = request.start_no.filter(|value| *value > 1) {
         prompt.push_str("
 ## 六、局部重写
@@ -1508,7 +1575,7 @@ mod tests {
         let templates = default_templates().expect("内嵌默认类型模板必须合法");
         let template = template_for_document_type(&templates, &task.document_type).unwrap();
         let material = material_store::read_material(fixture.work(), &material_id).unwrap();
-        let prompt = build_outline_prompt(&task, template, &[material]);
+        let prompt = build_outline_prompt(&task, template, &[material], &[]);
         assert!(prompt.contains(&task.title), "缺少写作需求");
         assert!(prompt.contains("只写已确认事实"), "缺少写作要求");
         assert!(prompt.contains("推荐章节骨架"), "缺少模板结构");
@@ -1517,6 +1584,121 @@ mod tests {
         assert!(prompt.contains("虚构素材正文"), "缺少素材正文");
         assert!(prompt.contains("k-prompt"), "缺少知识编号");
         assert!(prompt.contains("expected_words"), "缺少输出契约");
+    }
+
+    #[test]
+    fn outline_prompt_injects_knowledge_body_with_timestamp_and_excerpt_label() {
+        let fixture = Fixture::new("knowledge-prompt");
+        let material_id = confirmed_material(fixture.work(), "m-knowledge", "虚构素材乙");
+        let task = writing_task(
+            fixture.work(),
+            vec![material_id.clone()],
+            vec!["概念/试点推进.md".to_string()],
+        );
+        let templates = default_templates().expect("内嵌默认类型模板必须合法");
+        let template = template_for_document_type(&templates, &task.document_type).unwrap();
+        let material = material_store::read_material(fixture.work(), &material_id).unwrap();
+        let source = writing_section::knowledge_source_from_content(
+            "概念/试点推进.md",
+            "---\nupdated_at: 2026-02-01\n---\n# 试点\n\n本年度试点推进覆盖三个部门。\n\n与主题无关的段落。",
+        );
+        let prompt = build_outline_prompt(&task, template, &[material], &[source]);
+        assert!(prompt.contains("### 知识 概念/试点推进.md"), "{prompt}");
+        assert!(prompt.contains("（依据更新于 2026-02-01）"), "{prompt}");
+        assert!(
+            prompt.contains("内容有节选 · 依据条目 概念/试点推进.md"),
+            "{prompt}"
+        );
+        assert!(prompt.contains("本年度试点推进覆盖三个部门"), "{prompt}");
+        assert!(!prompt.contains("与主题无关的段落"), "{prompt}");
+        assert!(
+            prompt.contains("未展开的知识条目只能按编号引用"),
+            "{prompt}"
+        );
+    }
+
+    #[test]
+    fn outline_prompt_falls_back_to_ids_without_knowledge_hits() {
+        let fixture = Fixture::new("knowledge-fallback");
+        let material_id = confirmed_material(fixture.work(), "m-fallback", "虚构素材丙");
+        let task = writing_task(
+            fixture.work(),
+            vec![material_id.clone()],
+            vec!["k-prompt".to_string()],
+        );
+        let templates = default_templates().expect("内嵌默认类型模板必须合法");
+        let template = template_for_document_type(&templates, &task.document_type).unwrap();
+        let material = material_store::read_material(fixture.work(), &material_id).unwrap();
+        let source =
+            writing_section::knowledge_source_from_content("k-prompt", "与任务主题无关的卡片正文。");
+        let prompt = build_outline_prompt(&task, template, &[material], &[source]);
+        assert!(
+            prompt.contains("- k-prompt\n知识正文未在本提示词内展开"),
+            "{prompt}"
+        );
+        assert!(
+            prompt.contains("知识正文未在本提示词内展开，只能作为编号引用，不得编造内容。"),
+            "{prompt}"
+        );
+        assert!(!prompt.contains("### 知识 k-prompt"), "{prompt}");
+    }
+
+    #[test]
+    fn generate_outline_prompt_reads_selected_knowledge_from_configured_vault() {
+        let fixture = Fixture::new("knowledge-vault");
+        // 知识库根不能落在应用数据根（config_dir.parent）内，测试用同级临时目录。
+        let vault = fixture
+            .base
+            .with_file_name(format!("{}-vault", fixture.base.file_name().unwrap().to_string_lossy()));
+        fs::create_dir_all(vault.join("概念")).unwrap();
+        fs::write(
+            vault.join("概念").join("试点.md"),
+            "---\nupdated_at: 2026-04-05\n---\n\n本年度试点推进覆盖三个部门。\n\n与主题无关的段落。",
+        )
+        .unwrap();
+        let settings = serde_json::json!({
+            "schema": crate::settings::SETTINGS_SCHEMA,
+            "knowledge_vault_root": vault.display().to_string(),
+        });
+        fs::write(
+            fixture.config().join(crate::settings::SETTINGS_FILE),
+            settings.to_string(),
+        )
+        .unwrap();
+        let material_id = confirmed_material(fixture.work(), "m-vault", "虚构素材丁");
+        let task = writing_task(
+            fixture.work(),
+            vec![material_id],
+            vec!["概念/试点.md".to_string()],
+        );
+        let task = to_status(fixture.work(), &task.writing_id, STATUS_OUTLINE_PENDING);
+        let prompt = generate_outline_prompt(
+            fixture.work(),
+            fixture.config(),
+            &OutlineGenerateRequest {
+                writing_id: task.writing_id.clone(),
+                start_no: None,
+            },
+        )
+        .unwrap();
+        assert!(prompt.prompt.contains("### 知识 概念/试点.md"), "{}", prompt.prompt);
+        assert!(
+            prompt.prompt.contains("（依据更新于 2026-04-05）"),
+            "{}",
+            prompt.prompt
+        );
+        assert!(
+            prompt.prompt.contains("内容有节选 · 依据条目 概念/试点.md"),
+            "{}",
+            prompt.prompt
+        );
+        assert!(
+            prompt.prompt.contains("本年度试点推进覆盖三个部门"),
+            "{}",
+            prompt.prompt
+        );
+        assert!(!prompt.prompt.contains("与主题无关的段落"), "{}", prompt.prompt);
+        let _ = fs::remove_dir_all(&vault);
     }
 
     #[test]
@@ -1747,5 +1929,74 @@ mod tests {
         let parsed = parse_outline_markdown(&markdown).unwrap();
         assert_eq!(parsed.sections[0].material_ids, vec!["m-合成".to_string()]);
         assert!(!parsed.sections[0].inherit_materials);
+    }
+
+    fn activate_style(work: &Path, document_type: &str, summary: &str) {
+        use crate::style_card::{StyleCardDraft, StyleDimension, StyleDimensions, StyleStore};
+        let store = StyleStore::for_work_root(work);
+        fs::create_dir_all(store.root()).unwrap();
+        let dim = || StyleDimension {
+            summary: summary.to_string(),
+            rules: vec!["合成规则：一句话一层意思。".to_string()],
+        };
+        let draft = StyleCardDraft {
+            document_type: document_type.to_string(),
+            dimensions: StyleDimensions {
+                wording: dim(),
+                sentence: dim(),
+                paragraph: dim(),
+                argument: dim(),
+                format: dim(),
+                taboo: dim(),
+            },
+            examples: vec![crate::style_card::StyleExample {
+                quote: "合成正例。".to_string(),
+                source_note: "合成来源".to_string(),
+            }],
+            anti_examples: Vec::new(),
+        };
+        store.save_candidate(draft, NOW).unwrap();
+        store.confirm(document_type, NOW + 1.0).unwrap();
+    }
+
+    #[test]
+    fn outline_prompt_injects_active_style_card_or_default_reference() {
+        let fixture = Fixture::new("style-prompt");
+        let material_id = confirmed_material(fixture.work(), "m-style", "虚构风格素材");
+        let task = writing_task(fixture.work(), vec![material_id], vec![]);
+        let task = to_status(fixture.work(), &task.writing_id, STATUS_OUTLINE_PENDING);
+        let request = OutlineGenerateRequest {
+            writing_id: task.writing_id.clone(),
+            start_no: None,
+        };
+
+        let plain = generate_outline_prompt(fixture.work(), fixture.config(), &request).unwrap();
+        assert!(
+            plain.prompt.contains("## 风格要求（三层组合）"),
+            "{}",
+            plain.prompt
+        );
+        assert!(plain.prompt.contains("### 个人通用风格"), "{}", plain.prompt);
+        assert!(
+            plain.prompt.contains("#### 默认底稿：style-guide.md"),
+            "{}",
+            plain.prompt
+        );
+
+        activate_style(fixture.work(), "年度总结", "合成风格：多用短句");
+        let styled = generate_outline_prompt(fixture.work(), fixture.config(), &request).unwrap();
+        assert!(
+            styled.prompt.contains("### 文稿类型风格：年度总结"),
+            "{}",
+            styled.prompt
+        );
+        assert!(styled.prompt.contains("合成风格：多用短句"), "{}", styled.prompt);
+        assert!(styled.prompt.contains("### 个人通用风格"), "{}", styled.prompt);
+        assert!(!styled.prompt.contains("## 风格参考（默认底稿）"), "{}", styled.prompt);
+
+        let templates = default_templates().unwrap();
+        let template = template_for_document_type(&templates, &task.document_type).unwrap();
+        let without = build_outline_prompt_with_style(&task, template, &[], &[], None);
+        assert!(!without.contains("## 风格"), "没有风格内容时不得注入该段");
     }
 }

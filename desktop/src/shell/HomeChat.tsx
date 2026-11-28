@@ -16,7 +16,7 @@ import {
   scheduler,
   shell,
 } from "../api";
-import type { ForkOrigin } from "../sceneThreads";
+import { listThreadsByTag, type ForkOrigin, type SceneThread } from "../sceneThreads";
 import {
   ATTACHMENT_MAX_FILES,
   activeMentionQuery,
@@ -76,7 +76,28 @@ import {
   type ReferenceRoot,
   type TaskState,
   type TaskStatus,
+  type WritingTask,
 } from "../types";
+
+const WRITING_ACTIVE_KEY = "omnidesk.writing.active.v1";
+const WRITING_PENDING_SOURCE_KEY = "omnidesk.writing.pending-source.v1";
+
+/** 首页写作场景带入的对话只保留可见消息，并沿用写作页的最近十轮与来源首行约定。 */
+function homeThreadSourceText(thread: SceneThread): string {
+  const messages = thread.messages
+    .filter((message) => message.role === "user" || message.role === "assistant")
+    .filter((message) => message.text.trim().length > 0);
+  const firstUser = messages.find((message) => message.role === "user");
+  const recent = messages.slice(-10);
+  if (firstUser && !recent.includes(firstUser)) recent.unshift(firstUser);
+  const lines = recent.map((message) => {
+    const limit = message.role === "user" ? 600 : 900;
+    const body = message.text.trim();
+    const clipped = body.length > limit ? body.slice(0, limit) + "…" : body;
+    return (message.role === "user" ? "【我】" : "【AI】") + " " + clipped;
+  });
+  return ("来源：对话《" + thread.title + "》\n对话主题：" + thread.title + "\n\n" + lines.join("\n\n")).slice(0, 6000);
+}
 import { Icon } from "../components/Icon";
 import { BrandMark } from "../components/BrandMark";
 import { CategoryPicker } from "./CategoryPicker";
@@ -4169,6 +4190,93 @@ export function HomeChat({
    */
   const empty = messages.length === 0;
 
+  /** 首页写作场景（OD-WT-816）：从纯对话改成「入口页 + 最近稿件」，对话留在下方。 */
+  const writingScene = activeTag === "writing";
+  const [writingRecent, setWritingRecent] = useState<WritingTask[]>([]);
+  const [writingRecentLoading, setWritingRecentLoading] = useState(false);
+  const [writingRecentError, setWritingRecentError] = useState<string | null>(null);
+  const [writingHomeBusy, setWritingHomeBusy] = useState(false);
+  const [writingHomeError, setWritingHomeError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!writingScene) return;
+    let alive = true;
+    setWritingRecentLoading(true);
+    shell
+      .writingList({})
+      .then((listing) => {
+        if (!alive) return;
+        const sorted = [...listing.items].sort((left, right) =>
+          right.updated_at.localeCompare(left.updated_at),
+        );
+        setWritingRecent(sorted.slice(0, 5));
+        setWritingRecentError(null);
+      })
+      .catch((error) => {
+        if (!alive) return;
+        setWritingRecent([]);
+        setWritingRecentError(error instanceof Error ? error.message : String(error));
+      })
+      .finally(() => {
+        if (alive) setWritingRecentLoading(false);
+      });
+    return () => {
+      alive = false;
+    };
+  }, [writingScene, threadKey]);
+
+  function rememberWritingId(writingId: string) {
+    try {
+      window.localStorage.setItem(WRITING_ACTIVE_KEY, writingId);
+    } catch {
+      // 缓存不可写时写作页仍会按最近修改打开；不影响任务本身。
+    }
+  }
+
+  async function startWritingFromHome() {
+    if (writingHomeBusy) return;
+    setWritingHomeBusy(true);
+    setWritingHomeError(null);
+    try {
+      const created = await shell.writingQuickStart({ title: null, document_type: null, seed_text: null });
+      rememberWritingId(created.writing_id);
+      onNavigate("writing");
+    } catch (error) {
+      setWritingHomeError(error instanceof Error ? error.message : String(error));
+    } finally {
+      setWritingHomeBusy(false);
+    }
+  }
+
+  function openRecentWriting(writingId: string) {
+    rememberWritingId(writingId);
+    onNavigate("writing");
+  }
+
+  function openWritingEntry(action: "sources" | "research") {
+    try {
+      window.localStorage.setItem(WRITING_PENDING_SOURCE_KEY, JSON.stringify({ action }));
+    } catch {
+      // 缓存不可写时写作页仍显示三入口，用户可再点一次。
+    }
+    onNavigate("writing");
+  }
+
+  function useHomeThreadForWriting(thread: SceneThread) {
+    try {
+      window.localStorage.setItem(
+        WRITING_PENDING_SOURCE_KEY,
+        JSON.stringify({ text: homeThreadSourceText(thread), title: thread.title, threadId: thread.id }),
+      );
+    } catch (error) {
+      setWritingHomeError(error instanceof Error ? error.message : String(error));
+      return;
+    }
+    onNavigate("writing");
+  }
+
+  const writingThreads = writingScene ? listThreadsByTag("writing").slice(0, 4) : [];
+
   /**
    * 右侧轮次索引条（OD-ARCH-079，参考 DSH 原生对话索引）：
    * 每个用户轮次一根刻度/Chat 圆点，点击跳到该轮开头；不新增依赖，也不影响消息本身。
@@ -4279,20 +4387,118 @@ export function HomeChat({
       {/* 空对话时的上方留白（有历史时收成 0，输入框自然落底）。
           新对话在这里放一行标语，位置贴近输入区，不占据消息区。 */}
       <div
-        className="flex-shrink-0 transition-[flex-grow] duration-200 ease-out flex flex-col items-center justify-end pb-3"
+        className={
+          "flex-shrink-0 transition-[flex-grow] duration-200 ease-out flex flex-col items-center pb-3 " +
+          (writingScene ? "justify-start pt-1" : "justify-end")
+        }
         style={{ flexGrow: empty ? 1 : 0, flexBasis: 0 }}
       >
         {empty ? (
-          <div
-            className="w-full max-w-[660px] mx-auto flex items-center gap-5 pb-1"
-            data-testid="home-empty-slogan"
-          >
-            <span className="home-rule flex-1" />
-            <p className="font-slogan home-slogan-text whitespace-nowrap select-none">
-              坚持学习人生的有无限可能
-            </p>
-            <span className="home-rule-right flex-1" />
-          </div>
+          writingScene ? (
+            <div className="w-full max-w-[680px] mx-auto" data-testid="home-writing-entry">
+              <div className="home-writing-head">
+                <div className="min-w-0">
+                  <p className="home-writing-eyebrow">开始新写作</p>
+                  <p className="home-writing-copy">直接起稿、从已有来源带入，或先做专题研究。</p>
+                </div>
+                <button
+                  type="button"
+                  className="shrink-0 text-[11px] text-primary hover:underline"
+                  onClick={() => onNavigate("writing")}
+                  data-home-writing-all=""
+                >
+                  所有稿件
+                </button>
+              </div>
+              <div className="home-writing-entries">
+                <button
+                  type="button"
+                  className="home-writing-entry-card"
+                  disabled={writingHomeBusy}
+                  onClick={() => void startWritingFromHome()}
+                  data-home-writing-entry="quick"
+                >
+                  <strong>{writingHomeBusy ? "正在创建…" : "直接开始写"}</strong>
+                  <span>先写下第一句，结构稍后再补。</span>
+                </button>
+                <button
+                  type="button"
+                  className="home-writing-entry-card"
+                  onClick={() => openWritingEntry("sources")}
+                  data-home-writing-entry="source"
+                >
+                  <strong>带入内容</strong>
+                  <span>对话、工作记录、任务、知识、素材。</span>
+                </button>
+                <button
+                  type="button"
+                  className="home-writing-entry-card"
+                  onClick={() => openWritingEntry("research")}
+                  data-home-writing-entry="research"
+                >
+                  <strong>专题研究</strong>
+                  <span>检索计划、来源与研究简报。</span>
+                </button>
+              </div>
+              {writingHomeError ? (
+                <p className="home-writing-error" role="status">
+                  打开写作页失败：{writingHomeError}
+                </p>
+              ) : null}
+              <div className="home-writing-recent" data-home-writing-recent="">
+                <span className="home-writing-label">最近稿件</span>
+                {writingRecentLoading ? (
+                  <p className="home-writing-note">正在读取稿件…</p>
+                ) : writingRecentError ? (
+                  <p className="home-writing-error">读取稿件失败：{writingRecentError}</p>
+                ) : writingRecent.length === 0 ? (
+                  <p className="home-writing-note">还没有稿件。直接开始写会创建一份空白稿。</p>
+                ) : (
+                  writingRecent.map((item) => (
+                    <button
+                      key={item.writing_id}
+                      type="button"
+                      className="home-writing-recent-item"
+                      onClick={() => openRecentWriting(item.writing_id)}
+                      data-home-writing-recent-item={item.writing_id}
+                    >
+                      <span className="min-w-0 flex-1 truncate">{item.title}</span>
+                      <span className="shrink-0 text-[10px] text-outline">{item.status}</span>
+                    </button>
+                  ))
+                )}
+              </div>
+              {writingThreads.length > 0 ? (
+                <div className="home-writing-threads" data-home-writing-threads="">
+                  <span className="home-writing-label">写作对话</span>
+                  {writingThreads.map((thread) => (
+                    <div className="home-writing-thread" key={thread.id}>
+                      <span className="min-w-0 flex-1 truncate">{thread.title || "未命名对话"}</span>
+                      <button
+                        type="button"
+                        className="shrink-0 text-[10.5px] text-primary hover:underline"
+                        onClick={() => useHomeThreadForWriting(thread)}
+                        data-use-thread-for-writing={thread.id}
+                      >
+                        带入写作
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              ) : null}
+            </div>
+          ) : (
+            <div
+              className="w-full max-w-[660px] mx-auto flex items-center gap-5 pb-1"
+              data-testid="home-empty-slogan"
+            >
+              <span className="home-rule flex-1" />
+              <p className="font-slogan home-slogan-text whitespace-nowrap select-none">
+                坚持学习人生的有无限可能
+              </p>
+              <span className="home-rule-right flex-1" />
+            </div>
+          )
         ) : null}
       </div>
 
@@ -4734,7 +4940,9 @@ export function HomeChat({
               busy
                 ? "正在生成…"
                 : admission === "ready"
-                  ? "输入消息…"
+                  ? writingScene
+                    ? "想先聊聊思路？在这里聊，随时「带入写作」"
+                    : "输入消息…"
                 : factsLoading && !facts
                   ? "正在读取模型端点信息…"
                   : "模型权限未开启：可在设置中确认端点后启用"

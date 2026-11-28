@@ -63,7 +63,7 @@ def main() -> int:
     check(
         "outline_uses_606_api",
         ".writingOutlineGet(writingId)" in outline
-        and ".writingOutlineGenerate({ writing_id: writingId })" in outline
+        and ".writingOutlineGenerate({" in outline
         and ".writingOutlineConfirm({" in outline
         and "writing_id: writingId" in outline,
         "只经 writingOutlineGenerate/Confirm/Get 三条 606 IPC",
@@ -144,7 +144,7 @@ def main() -> int:
         "section_uses_607_api",
         ".writingSectionGet(writingId, selectedNo)" in section
         and ".writingSectionGenerate({" in section
-        and ".writingSectionConfirm({ writing_id: writingId, draft })" in section
+        and ".writingSectionConfirm({" in section
         and ".writingSectionRevise({" in section,
         "只经 607 Generate/Confirm/Get/Revise 四条 IPC",
     )
@@ -159,7 +159,7 @@ def main() -> int:
         "section_generate_preview_confirm",
         "data-section-generate" in section
         and "data-section-draft" in section
-        and "setDraft(parseSectionDraft(text, selected.no))" in section
+        and "parseSectionDraft(text, selected.no)" in section
         and "data-section-confirm" in section
         and "确认采用" in section,
         "生成→预览→用户确认链路完整",

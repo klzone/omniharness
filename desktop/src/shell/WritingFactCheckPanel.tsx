@@ -88,6 +88,8 @@ export type WritingFactCheckPanelProps = {
   onLocate?: (sectionNo: number, paragraphNo: number) => void;
   /** 运行成功后回传完整结果，供页面缓存。 */
   onResult?: (result: FactCheckRunResult) => void;
+  /** 核验结论全部处理后提交审阅；状态迁移由宿主执行，面板只回调。 */
+  onReviewReady?: () => void | Promise<void>;
 };
 
 function errText(value: unknown): string {
@@ -150,6 +152,7 @@ export function WritingFactCheckPanel({
   initialResult = null,
   onLocate,
   onResult,
+  onReviewReady,
 }: WritingFactCheckPanelProps) {
   const [records, setRecords] = useState<FactCheckRecord[]>(initialResult?.records ?? []);
   const [conflicts, setConflicts] = useState<FactCheckScopeConflict[]>(
@@ -223,6 +226,20 @@ export function WritingFactCheckPanel({
             : "核验完成",
       );
       onResult?.(result);
+    } catch (e) {
+      setError(errText(e));
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const submitForReview = async () => {
+    if (!onReviewReady || busy) return;
+    setBusy("review");
+    setError(null);
+    try {
+      await onReviewReady();
+      setMessage("已提交审阅。");
     } catch (e) {
       setError(errText(e));
     } finally {
@@ -312,9 +329,23 @@ export function WritingFactCheckPanel({
       </div>
 
       {allProcessed ? (
-        <p className="rounded-xl bg-tertiary/10 px-3 py-2 text-[11px] text-tertiary" data-factcheck-empty="all-processed">
-          核验结论已全部处理。
-        </p>
+        <div
+          className="flex flex-wrap items-center gap-2 rounded-xl bg-tertiary/10 px-3 py-2"
+          data-factcheck-empty="all-processed"
+        >
+          <p className="text-[11px] text-tertiary">核验结论已全部处理。</p>
+          {onReviewReady ? (
+            <button
+              type="button"
+              onClick={() => void submitForReview()}
+              disabled={Boolean(busy)}
+              className="ml-auto rounded-lg bg-primary px-3.5 py-1.5 text-[11.5px] text-on-primary disabled:opacity-45"
+              data-testid="factcheck-submit-review"
+            >
+              {busy === "review" ? "提交中…" : "提交审阅"}
+            </button>
+          ) : null}
+        </div>
       ) : null}
 
       {conflicts.length > 0 ? (
@@ -391,6 +422,14 @@ export function WritingFactCheckPanel({
                 <span className={"rounded-full px-1.5 py-[1px] text-[9.5px] font-medium " + CONCLUSION_SKIN[record.conclusion]}>
                   {record.conclusion}
                 </span>
+                {record.superseded ? (
+                  <span
+                    className="rounded-full bg-amber-500/15 px-1.5 py-[1px] text-[9.5px] text-amber-700"
+                    data-factcheck-superseded={record.record_id}
+                  >
+                    来源已移出
+                  </span>
+                ) : null}
                 <span className="rounded-full bg-outline-variant/25 px-1.5 py-[1px] text-[9.5px] text-outline">
                   {record.check_object}
                 </span>
@@ -430,6 +469,11 @@ export function WritingFactCheckPanel({
                       <span className="text-primary">{basis.source_kind === "material" ? "素材" : "知识"}</span>
                       <span className="mono"> {basis.source_id}</span>
                       <span> · {basis.quote}</span>
+                      {record.superseded?.material_id === basis.source_id ? (
+                        <span className="ml-1 text-amber-700" data-factcheck-basis-superseded={basis.source_id}>
+                          （来源已移出）
+                        </span>
+                      ) : null}
                     </p>
                   ))}
                 </div>

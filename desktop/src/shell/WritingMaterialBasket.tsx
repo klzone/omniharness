@@ -259,6 +259,9 @@ export function WritingMaterialBasket() {
           "已移出素材库（回收目录可恢复）" +
           (outcome.tasks_updated > 0 ? "；同步清理 " + outcome.tasks_updated + " 个任务的素材包" : "") +
           (outcome.outlines_updated > 0 ? "、" + outcome.outlines_updated + " 份大纲映射" : "") +
+          (outcome.references_superseded && outcome.references_superseded > 0
+            ? "；" + outcome.references_superseded + " 条历史引用已标记为来源停用"
+            : "") +
           "。",
       });
       setSelected(null);

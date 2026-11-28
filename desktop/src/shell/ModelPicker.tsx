@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { type ReactNode, useEffect, useRef, useState } from "react";
 import { Icon } from "../components/Icon";
 import {
   DEFAULT_EFFORT_KEY,
@@ -41,6 +41,11 @@ export function ModelPicker({
   loading = false,
   onSelectModel,
   onSelectEffort,
+  header = null,
+  readOnly = false,
+  dropUp = true,
+  panelWidth = 248,
+  badge,
 }: {
   currentProvider: string | null;
   currentModel: string | null;
@@ -59,6 +64,16 @@ export function ModelPicker({
   loading?: boolean;
   onSelectModel: (profile: string, provider: string, model: string) => void;
   onSelectEffort: (effort: string) => void;
+  /** 面板顶部自定义区域（写作页四段作用域）。 */
+  header?: ReactNode;
+  /** 只读模式：只显示顶部说明，不渲染档位与模型列表。 */
+  readOnly?: boolean;
+  /** 面板展开方向；默认向上（输入框在底部）。 */
+  dropUp?: boolean;
+  /** 面板宽度，默认 248px；写作页四段说明需要更宽。 */
+  panelWidth?: number;
+  /** 芯片标签后缀，例如「本任务」「仅本次」。 */
+  badge?: string;
 }) {
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLDivElement | null>(null);
@@ -114,12 +129,23 @@ export function ModelPicker({
         data-hover-hint={currentProvider ? `当前路由：${label}（可切换模型与思考等级）` : "当前端点尚未识别"}
       >
         <Icon name="spark" className="w-[13px] h-[13px]" />
-        <span className="max-w-[190px] truncate">模型：{label}</span>
+        <span className="max-w-[190px] truncate">
+          模型：{label}
+          {badge ? " · " + badge : ""}
+        </span>
         <span className="text-[9px] opacity-70">{open ? "▲" : "▼"}</span>
       </button>
 
       {open ? (
-        <div className="neu-popover absolute right-0 bottom-full mb-2 w-[248px] rounded-2xl p-3 z-50">
+        <div
+          className={
+            "neu-popover absolute right-0 rounded-2xl p-3 z-50 " +
+            (dropUp ? "bottom-full mb-2" : "top-full mt-2")
+          }
+          style={{ width: panelWidth }}
+        >
+          {header}
+          {readOnly ? null : (
           <div className="pb-2 border-b border-surface-variant/20">
             <div className="text-[10px] uppercase tracking-wide text-outline">思考等级</div>
             <div className="pt-1.5 flex flex-wrap gap-1">
@@ -152,7 +178,9 @@ export function ModelPicker({
               </p>
             ) : null}
           </div>
+          )}
 
+          {readOnly ? null : (
           <div className="pt-2 max-h-[240px] overflow-y-auto">
             {catalogModels.length > 0 ? (
               (catalog?.groups ?? []).map((g) => (
@@ -236,6 +264,7 @@ export function ModelPicker({
               ))
             )}
           </div>
+          )}
           {catalog && !catalog.available ? (
             <p className="pt-2 border-t border-surface-variant/20 text-[10px] text-outline leading-relaxed">
               {catalog.reason ?? "当前通道不支持直读模型目录。"}

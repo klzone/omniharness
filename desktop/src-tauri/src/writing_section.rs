@@ -1,7 +1,7 @@
 //! 分章节写作 IPC（OD-WT-607）。
 //!
 //! 照 606 writing_outline 模式：宿主组提示词（确认大纲该节 + 该章素材 +
-//! 知识依据编号 + 上下章摘要），模型调用仍在界面侧；模型输出只是候选，
+//! 知识正文节选 + 上下章摘要），模型调用仍在界面侧；模型输出只是候选，
 //! 由本模块做宿主校验，用户经 confirm 才写入正文与引用记录。
 //!
 //! 正文.md 仍只走 602 document_store::save_with_snapshot 唯一写入口；每次
@@ -12,7 +12,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write as _;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 
@@ -38,6 +38,12 @@ pub const MAX_SEGMENT_TEXT_CHARS: usize = 20_000;
 pub const MAX_NOTE_CHARS: usize = 200;
 pub const MAX_INSTRUCTION_CHARS: usize = 500;
 pub const MAX_PROMPT_MATERIAL_CHARS: usize = 2_000;
+/// 单条素材正文进入章节提示词的字数上限（长素材按章节关键词选段）。
+pub const MAX_SECTION_MATERIAL_CHARS: usize = 4_000;
+/// 单条知识正文进入提示词的字数上限。
+pub const MAX_PROMPT_KNOWLEDGE_CHARS: usize = 3_000;
+/// 一次提示词内所有知识正文合计的字数上限。
+pub const MAX_PROMPT_KNOWLEDGE_TOTAL_CHARS: usize = 15_000;
 pub const MAX_PROMPT_QUOTE_CHARS: usize = 300;
 pub const MAX_SUMMARY_CHARS: usize = 200;
 
@@ -444,7 +450,7 @@ fn render_section_heading(section: &OutlineSection) -> String {
 }
 
 /// 把已确认章节按大纲顺序渲染为正文.md。未确认章节不写入文件。
-fn render_body(outline: &WritingOutline, sections: &BTreeMap<u32, String>) -> String {
+pub(crate) fn render_body(outline: &WritingOutline, sections: &BTreeMap<u32, String>) -> String {
     let mut out = format!("# {}\n", outline.title.trim());
     for section in &outline.sections {
         let Some(content) = sections.get(&section.no) else {
@@ -551,14 +557,338 @@ fn section_summary(
     }
 }
 
-/// 组章节提示词：确认大纲该节 + 该章素材 + 知识依据编号 + 上下章摘要。
+/// 可注入提示词的知识条目正文。
+///
+/// `body` 已去掉 frontmatter；`updated_at` 取 frontmatter 的 `updated_at` 或
+/// `date` 一行，取不到时为 None（提示词标注「时效未知」）。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct KnowledgeSource {
+    pub id: String,
+    pub relative_path: String,
+    pub body: String,
+    pub updated_at: Option<String>,
+}
+
+/// 一条知识正文的选段结果。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct KnowledgeExcerpt {
+    pub text: String,
+    /// true = 只选入部分段落，或末尾被预算截断。
+    pub excerpted: bool,
+}
+
+/// 从知识文件原文构建注入源：分离 frontmatter 正文并读取更新时间。
+pub fn knowledge_source_from_content(id: &str, content: &str) -> KnowledgeSource {
+    let (body, updated_at) = split_knowledge_frontmatter(content);
+    KnowledgeSource {
+        id: id.to_string(),
+        relative_path: id.to_string(),
+        body,
+        updated_at,
+    }
+}
+
+/// 只读读取已选知识条目；读取失败或文件不存在的条目直接跳过，由提示词回退为编号。
+pub fn load_knowledge_sources(vault_root: &Path, ids: &[String]) -> Vec<KnowledgeSource> {
+    let mut sources = Vec::new();
+    for id in ids {
+        if let Ok(note) = crate::knowledge_vault::read_vault_note(vault_root, id) {
+            let mut source = knowledge_source_from_content(id, &note.content);
+            source.relative_path = note.relative_path;
+            sources.push(source);
+        }
+    }
+    sources
+}
+
+/// frontmatter 与正文分离。只认首行 `---` 的闭围栏写法，未闭合时按无 frontmatter 处理。
+fn split_knowledge_frontmatter(content: &str) -> (String, Option<String>) {
+    let normalized = content.replace("\r\n", "\n");
+    let mut lines = normalized.lines();
+    let Some(first) = lines.next() else {
+        return (String::new(), None);
+    };
+    if first.trim_start_matches('\u{feff}').trim() != "---" {
+        return (normalized, None);
+    }
+    let mut updated_at: Option<String> = None;
+    let mut date: Option<String> = None;
+    let mut close_line: Option<usize> = None;
+    for (index, line) in normalized.lines().enumerate().skip(1) {
+        if line.trim() == "---" {
+            close_line = Some(index);
+            break;
+        }
+        let Some((key, value)) = line.split_once(':') else {
+            continue;
+        };
+        let key = key.trim();
+        if key != "updated_at" && key != "date" {
+            continue;
+        }
+        let value = value.trim().trim_matches('"').trim_matches('\'').trim();
+        if value.is_empty() || value == "null" || value == "~" {
+            continue;
+        }
+        if key == "updated_at" {
+            if updated_at.is_none() {
+                updated_at = Some(value.to_string());
+            }
+        } else if date.is_none() {
+            date = Some(value.to_string());
+        }
+    }
+    let Some(close_line) = close_line else {
+        return (normalized, None);
+    };
+    let body = normalized
+        .lines()
+        .skip(close_line + 1)
+        .collect::<Vec<_>>()
+        .join("\n");
+    (body, updated_at.or(date))
+}
+
+/// 关键词拆成可做字面子串匹配的词项：整词、按标点/空白切出的块，以及较长块的二字窗。
+fn knowledge_terms(keywords: &[String]) -> Vec<String> {
+    let mut terms: Vec<String> = Vec::new();
+    let mut seen: BTreeSet<String> = BTreeSet::new();
+    for keyword in keywords {
+        let trimmed = keyword.trim();
+        if trimmed.is_empty() {
+            continue;
+        }
+        let chunks = std::iter::once(trimmed).chain(trimmed.split(|c: char| !c.is_alphanumeric()));
+        for chunk in chunks {
+            let chars: Vec<char> = chunk.trim().chars().collect();
+            if chars.len() < 2 {
+                continue;
+            }
+            let whole: String = chars.iter().collect();
+            let whole_lower = whole.to_lowercase();
+            if seen.insert(whole_lower.clone()) {
+                terms.push(whole_lower);
+            }
+            if chars.len() >= 3 {
+                for window in chars.windows(2) {
+                    let term: String = window.iter().collect();
+                    let term_lower = term.to_lowercase();
+                    if seen.insert(term_lower.clone()) {
+                        terms.push(term_lower);
+                    }
+                }
+            }
+        }
+    }
+    terms
+}
+
+fn knowledge_paragraph_score(paragraph: &str, terms: &[String]) -> usize {
+    let lower = paragraph.to_lowercase();
+    terms
+        .iter()
+        .filter(|term| lower.contains(term.as_str()))
+        .map(|term| term.chars().count())
+        .sum()
+}
+
+/// 按关键词对知识正文做空行分段选段：命中段落按得分取用，累计不超过 `budget` 字。
+///
+/// 没有任何命中段落时返回 None，由调用方回退为只列编号。
+pub fn select_knowledge_excerpt(
+    body: &str,
+    keywords: &[String],
+    budget: usize,
+) -> Option<KnowledgeExcerpt> {
+    let terms = knowledge_terms(keywords);
+    if budget == 0 || terms.is_empty() {
+        return None;
+    }
+    let paragraphs = section_paragraphs(body);
+    if paragraphs.is_empty() {
+        return None;
+    }
+    let mut scored: Vec<(usize, usize)> = paragraphs
+        .iter()
+        .enumerate()
+        .filter_map(|(index, paragraph)| {
+            let score = knowledge_paragraph_score(paragraph, &terms);
+            (score > 0).then_some((index, score))
+        })
+        .collect();
+    if scored.is_empty() {
+        return None;
+    }
+    scored.sort_by(|left, right| right.1.cmp(&left.1).then(left.0.cmp(&right.0)));
+
+    let mut picked: Vec<usize> = Vec::new();
+    let mut remaining = budget;
+    for (index, _) in &scored {
+        if remaining == 0 {
+            break;
+        }
+        let separator = if picked.is_empty() { 0 } else { 2 };
+        if separator >= remaining {
+            break;
+        }
+        picked.push(*index);
+        remaining -= separator;
+        let chars = paragraphs[*index].chars().count();
+        if chars >= remaining {
+            break;
+        }
+        remaining -= chars;
+    }
+    picked.sort_unstable();
+    let (text, truncated) = join_knowledge_paragraphs(&paragraphs, &picked, budget);
+    Some(KnowledgeExcerpt {
+        excerpted: truncated || picked.len() < paragraphs.len(),
+        text,
+    })
+}
+
+fn join_knowledge_paragraphs(
+    paragraphs: &[String],
+    indices: &[usize],
+    budget: usize,
+) -> (String, bool) {
+    let mut out = String::new();
+    let mut remaining = budget;
+    let mut truncated = false;
+    for (position, index) in indices.iter().enumerate() {
+        let separator = if position == 0 { 0 } else { 2 };
+        if separator >= remaining {
+            truncated = true;
+            break;
+        }
+        remaining -= separator;
+        if separator > 0 {
+            out.push_str("\n\n");
+        }
+        let paragraph = &paragraphs[*index];
+        let chars = paragraph.chars().count();
+        if chars <= remaining {
+            out.push_str(paragraph);
+            remaining -= chars;
+        } else {
+            out.extend(paragraph.chars().take(remaining));
+            truncated = true;
+            break;
+        }
+    }
+    (out.trim_end().to_string(), truncated)
+}
+
+/// 写入知识正文块；返回是否至少注入了一条正文。
+///
+/// 命中段落按条目注入并标注时效与「内容有节选」；未命中或读取失败只保留编号，
+/// 由调用方补一句回退说明。
+pub fn write_knowledge_sources(
+    prompt: &mut String,
+    ids: &[String],
+    sources: &[KnowledgeSource],
+    keywords: &[String],
+) -> bool {
+    let mut prepared: Vec<(String, Option<(usize, KnowledgeExcerpt)>)> = Vec::new();
+    let mut budget = MAX_PROMPT_KNOWLEDGE_TOTAL_CHARS;
+    for id in ids {
+        let entry = sources
+            .iter()
+            .position(|source| &source.id == id)
+            .and_then(|index| {
+                select_knowledge_excerpt(
+                    &sources[index].body,
+                    keywords,
+                    budget.min(MAX_PROMPT_KNOWLEDGE_CHARS),
+                )
+                .map(|excerpt| (index, excerpt))
+            });
+        if let Some((_, excerpt)) = &entry {
+            budget = budget.saturating_sub(excerpt.text.chars().count());
+        }
+        prepared.push((id.clone(), entry));
+    }
+    let injected = prepared.iter().any(|(_, entry)| entry.is_some());
+    for (id, entry) in prepared {
+        match entry {
+            Some((index, excerpt)) => {
+                let source = &sources[index];
+                let _ = writeln!(prompt);
+                let _ = writeln!(prompt, "### 知识 {id}");
+                match source.updated_at.as_deref() {
+                    Some(date) => {
+                        let _ = writeln!(prompt, "（依据更新于 {date}）");
+                    }
+                    None => {
+                        let _ = writeln!(prompt, "（时效未知）");
+                    }
+                }
+                let label = if excerpt.excerpted {
+                    "内容有节选"
+                } else {
+                    "内容完整"
+                };
+                let _ = writeln!(prompt, "{label} · 依据条目 {}", source.relative_path);
+                let _ = writeln!(prompt, "正文：{}", excerpt.text);
+            }
+            None if injected => {
+                let _ = writeln!(prompt, "- {id}（正文未展开，仅编号引用）");
+            }
+            None => {
+                let _ = writeln!(prompt, "- {id}");
+            }
+        }
+    }
+    injected
+}
+
+/// 章节素材正文：短素材全文注入；长素材按本章关键词选段，无命中回退截断。
+///
+/// 第二个返回值表示注入正文是否经过节选或截断，供提示词标注「内容有节选」。
+fn section_material_excerpt(content: &str, keywords: &[String]) -> (String, bool) {
+    let trimmed = content.trim();
+    if trimmed.chars().count() <= MAX_PROMPT_MATERIAL_CHARS {
+        return (trimmed.to_string(), false);
+    }
+    if let Some(excerpt) = select_knowledge_excerpt(trimmed, keywords, MAX_SECTION_MATERIAL_CHARS)
+    {
+        return (excerpt.text, true);
+    }
+    (clip_chars(trimmed, MAX_PROMPT_MATERIAL_CHARS), true)
+}
+
+/// 组章节提示词：确认大纲该节 + 该章素材 + 知识正文节选 + 上下章摘要。
 pub fn build_section_prompt(
     task: &WritingTask,
     outline: &WritingOutline,
     section: &OutlineSection,
     materials: &[WritingMaterial],
     knowledge_ids: &[String],
+    knowledge_sources: &[KnowledgeSource],
     body: Option<&str>,
+) -> String {
+    build_section_prompt_with_style(
+        task,
+        outline,
+        section,
+        materials,
+        knowledge_ids,
+        knowledge_sources,
+        body,
+        None,
+    )
+}
+
+/// 同 `build_section_prompt`，额外注入风格段（生效风格卡或默认底稿）。
+pub fn build_section_prompt_with_style(
+    task: &WritingTask,
+    outline: &WritingOutline,
+    section: &OutlineSection,
+    materials: &[WritingMaterial],
+    knowledge_ids: &[String],
+    knowledge_sources: &[KnowledgeSource],
+    body: Option<&str>,
+    style: Option<&str>,
 ) -> String {
     let sections = body
         .map(parse_body_sections)
@@ -598,6 +928,11 @@ pub fn build_section_prompt(
             let _ = writeln!(prompt, "  - {line}");
         }
     }
+    if let Some(style) = style.map(str::trim).filter(|value| !value.is_empty()) {
+        let _ = writeln!(prompt);
+        prompt.push_str(style);
+        prompt.push('\n');
+    }
     let _ = writeln!(prompt);
     let _ = writeln!(prompt, "## 二、本章大纲（已确认）");
     let _ = writeln!(prompt, "- 章节号：{}", section.no);
@@ -613,6 +948,8 @@ pub fn build_section_prompt(
         prompt,
         "上下章摘要只用于衔接，不要复述或扩写其他章节的全文。"
     );
+    let mut keywords = vec![section.heading.clone(), section.focus.clone()];
+    keywords.extend(section.sub_headings.iter().cloned());
     let _ = writeln!(prompt);
     let _ = writeln!(prompt, "## 三、本章素材");
     if materials.is_empty() {
@@ -636,24 +973,35 @@ pub fn build_section_prompt(
                 clip_chars(&material.source_quote, MAX_PROMPT_QUOTE_CHARS)
             );
         }
-        let _ = writeln!(
-            prompt,
-            "正文：{}",
-            clip_chars(&material.content, MAX_PROMPT_MATERIAL_CHARS)
-        );
+        let (body, excerpted) = section_material_excerpt(&material.content, &keywords);
+        if excerpted {
+            let _ = writeln!(prompt, "正文（内容有节选）：{body}");
+        } else {
+            let _ = writeln!(prompt, "正文：{body}");
+        }
     }
     let _ = writeln!(prompt);
     let _ = writeln!(prompt, "## 四、本章知识依据编号");
     if knowledge_ids.is_empty() {
         let _ = writeln!(prompt, "（无）");
     } else {
-        for id in knowledge_ids {
-            let _ = writeln!(prompt, "- {id}");
-        }
-        let _ = writeln!(
-            prompt,
-            "知识正文未在本提示词内展开，只能作为编号引用，不得编造内容。"
+        let injected = write_knowledge_sources(
+            &mut prompt,
+            knowledge_ids,
+            knowledge_sources,
+            &keywords,
         );
+        if injected {
+            let _ = writeln!(
+                prompt,
+                "未展开的知识条目只能按编号引用，不得编造内容。"
+            );
+        } else {
+            let _ = writeln!(
+                prompt,
+                "知识正文未在本提示词内展开，只能作为编号引用，不得编造内容。"
+            );
+        }
     }
     let _ = writeln!(prompt);
     let _ = writeln!(prompt, "## 五、四分法标注");
@@ -689,6 +1037,10 @@ pub fn build_section_prompt(
     let _ = writeln!(
         prompt,
         "citations.source_kind 只能是 material 或 knowledge，source_id 必须来自上面列出的编号；"
+    );
+    let _ = writeln!(
+        prompt,
+        "知识引用用 source_kind=knowledge，source_id 用知识编号，quote 必须是上面知识正文里的连续片段；"
     );
     let _ = writeln!(
         prompt,
@@ -742,6 +1094,13 @@ fn load_section_materials(
     Ok(materials)
 }
 
+/// 当前配置的知识库根；未配置或校验不通过时返回 None，提示词回退为只列编号。
+fn configured_knowledge_root() -> Option<PathBuf> {
+    let config_dir = crate::settings::app_config_dir().ok()?;
+    let root = crate::settings::configured_knowledge_vault_root(&config_dir).ok()??;
+    crate::knowledge_vault::assert_vault_root_allowed(&root, config_dir.parent()).ok()
+}
+
 /// 生成章节提示词前的宿主校验：任务必须在写作中，大纲已确认且该节存在。
 pub fn generate_section_prompt(
     root: &Path,
@@ -764,13 +1123,31 @@ pub fn generate_section_prompt(
     let materials = load_section_materials(root, &task, &section)?;
     let body = document_store::read_body(root, writing_id)?;
     let knowledge_ids = normalize_ids(effective_knowledge_ids(&task, &section));
-    let prompt = build_section_prompt(
+    let knowledge_sources = if knowledge_ids.is_empty() {
+        Vec::new()
+    } else {
+        match configured_knowledge_root() {
+            Some(vault_root) => load_knowledge_sources(&vault_root, &knowledge_ids),
+            None => Vec::new(),
+        }
+    };
+    // OD-WT-813：三层风格，正文生成取表达类维度。
+    let style = crate::style_card::style_layers_for(
+        root,
+        &task.document_type,
+        &task.writing_style,
+        &task.requirements,
+        crate::style_card::StylePurpose::Section,
+    )?;
+    let prompt = build_section_prompt_with_style(
         &task,
         &outline,
         &section,
         &materials,
         &knowledge_ids,
+        &knowledge_sources,
         body.as_deref(),
+        style.as_deref(),
     );
     let sections = body
         .as_deref()
@@ -822,7 +1199,9 @@ fn validate_ai_draft_text(raw: &str) -> Result<Option<String>, String> {
     Ok(Some(trimmed.to_string()))
 }
 
-/// 用户确认章节稿：校验 → 写正文.md + 快照 → 追加本章引用 → 全部确认后待核验。
+/// 用户确认章节稿：校验 → 写正文.md + 快照 → 追加本章引用。
+///
+/// 全部章节有内容只作为派生状态返回，「写作中 → 待核验」必须由用户显式动作推进。
 pub fn confirm_section(
     root: &Path,
     request: &SectionConfirmRequest,
@@ -832,7 +1211,7 @@ pub fn confirm_section(
     if writing_id.is_empty() {
         return Err("写作任务编号不能为空。".to_string());
     }
-    let mut task = writing_store::read_writing_task(root, writing_id)?;
+    let task = writing_store::read_writing_task(root, writing_id)?;
     if !confirm_allowed(&task.status) {
         return Err(format!(
             "写作任务当前状态为「{}」；只有「{}」「{}」或「{}」可以确认章节正文。",
@@ -912,16 +1291,6 @@ pub fn confirm_section(
         .sections
         .iter()
         .all(|section| sections.get(&section.no).is_some_and(|value| !value.trim().is_empty()));
-    if task.status == writing_store::STATUS_WRITING && all_sections_confirmed {
-        task = writing_store::transition_writing_status(
-            root,
-            writing_id,
-            writing_store::STATUS_FACT_CHECKING,
-            false,
-            Some("全部章节已确认"),
-            now,
-        )?;
-    }
     Ok(WritingSectionConfirmed {
         writing_id: task.writing_id.clone(),
         section_no: section.no,
@@ -988,7 +1357,9 @@ where
 {
     let confirmed = confirm_section(root, request, now)?;
     if let Err(error) = stage(&confirmed) {
-        eprintln!("写作范例暂存失败（章节确认已保留）：{error}");
+        // 暂存失败只放弃范例沉淀，不回滚章节确认；不打印错误原文，
+        // 避免 gate 命中的脱敏细节进入通用日志。
+        let _ = error;
     }
     Ok(confirmed)
 }
@@ -1004,13 +1375,14 @@ fn validate_revise_kind(value: &str) -> Result<String, String> {
     Ok(trimmed.to_string())
 }
 
-fn build_revise_prompt(
+fn build_revise_prompt_with_style(
     task: &WritingTask,
     section: &OutlineSection,
     content: &str,
     paragraph_no: Option<u32>,
     instruction_kind: &str,
     instruction: &str,
+    style: Option<&str>,
 ) -> Result<String, String> {
     let paragraphs = section_paragraphs(content);
     let target = match paragraph_no {
@@ -1039,6 +1411,11 @@ fn build_revise_prompt(
     let _ = writeln!(prompt, "- 标题：{}", task.title);
     let _ = writeln!(prompt, "- 写作风格：{}", task.writing_style);
     let _ = writeln!(prompt, "- 时间范围：{}", task.writing_period);
+    if let Some(style) = style.map(str::trim).filter(|value| !value.is_empty()) {
+        let _ = writeln!(prompt);
+        prompt.push_str(style);
+        prompt.push('\n');
+    }
     let _ = writeln!(prompt);
     let _ = writeln!(prompt, "## 二、章节");
     let _ = writeln!(prompt, "- 章节标题：{}", section.heading.trim());
@@ -1122,13 +1499,22 @@ pub fn revise_section_prompt(
                 section.no
             )
         })?;
-    let prompt = build_revise_prompt(
+    // OD-WT-813：修订取表达与禁忌维度，本次要求优先。
+    let style = crate::style_card::style_layers_for(
+        root,
+        &task.document_type,
+        &task.writing_style,
+        &task.requirements,
+        crate::style_card::StylePurpose::Revise,
+    )?;
+    let prompt = build_revise_prompt_with_style(
         &task,
         &section,
         &content,
         request.paragraph_no,
         &instruction_kind,
         &request.instruction,
+        style.as_deref(),
     )?;
     Ok(WritingSectionRevisePrompt {
         prompt,
@@ -1150,7 +1536,9 @@ mod tests {
     use std::sync::atomic::{AtomicU64, Ordering};
 
     use crate::material_store::{self, MaterialDraft};
-    use crate::writing_outline::{OutlineConfirmRequest, OutlineSection};
+    use crate::writing_outline::{
+        OutlineConfirmRequest, OutlineSection, TemplateSection, WritingTemplate,
+    };
     use crate::writing_store::{self, WritingTaskDraft};
 
     const NOW: f64 = 1_780_600_000.0;
@@ -1465,7 +1853,7 @@ mod tests {
         assert_eq!(citations[0].paragraph_no, 1);
 
         let second = confirm(&fixture, &task, draft(2, "仍有三项试点待补齐。"), NOW + 6.0);
-        assert_eq!(second.status, writing_store::STATUS_FACT_CHECKING);
+        assert_eq!(second.status, writing_store::STATUS_WRITING, "章节确认不得自动推进状态");
         assert!(second.all_sections_confirmed);
         let full = compose_full_text_for(fixture.work(), &task.writing_id).unwrap();
         assert!(!full.contains(SECTION_PLACEHOLDER), "{full}");
@@ -1559,18 +1947,18 @@ mod tests {
     }
 
     #[test]
-    fn all_sections_confirmed_transitions_to_fact_checking_once() {
+    fn all_sections_confirmed_does_not_auto_transition_to_fact_checking() {
         let (fixture, task, _outline) = ready_fixture("transition");
         confirm(&fixture, &task, draft(1, "第一章虚构内容。"), NOW + 5.0);
         confirm(&fixture, &task, draft(2, "第二章虚构内容。"), NOW + 6.0);
         let after = writing_store::read_writing_task(fixture.work(), &task.writing_id).unwrap();
-        assert_eq!(after.status, writing_store::STATUS_FACT_CHECKING);
+        assert_eq!(after.status, writing_store::STATUS_WRITING);
         let count = after
             .status_records
             .iter()
             .filter(|record| record.action.contains("写作中 → 待核验"))
             .count();
-        assert_eq!(count, 1, "{:?}", after.status_records);
+        assert_eq!(count, 0, "不得出现隐式迁移：{:?}", after.status_records);
     }
 
     #[test]
@@ -1706,6 +2094,161 @@ mod tests {
     }
 
     #[test]
+    fn knowledge_excerpt_selects_matching_paragraphs_and_marks_excerpt() {
+        let body = "# 试点卡片\n\n本年度试点工作覆盖三个部门，形成统一流程。\n\n与服务保障无关的内容，不应进入提示词。\n\n试点推进中发现审批环节偏慢，需要继续优化流程。\n\n## 其他\n\n这一段同样不含相关关键词。";
+        let keywords = vec!["试点推进".to_string()];
+        let excerpt = select_knowledge_excerpt(body, &keywords, 3_000).expect("应命中试点段落");
+        assert!(excerpt.text.contains("覆盖三个部门"), "{}", excerpt.text);
+        assert!(excerpt.text.contains("审批环节偏慢"), "{}", excerpt.text);
+        assert!(!excerpt.text.contains("服务保障无关"), "{}", excerpt.text);
+        assert!(excerpt.excerpted, "只选入部分段落时应标记节选");
+    }
+
+    #[test]
+    fn knowledge_excerpt_respects_budget_and_returns_none_without_hits() {
+        let long_match = "试点推进内容".repeat(800);
+        let excerpt = select_knowledge_excerpt(&long_match, &["试点推进".to_string()], 3_000)
+            .expect("超预算段落应被截断而不是丢弃");
+        assert!(excerpt.text.chars().count() <= 3_000, "{}", excerpt.text.chars().count());
+        assert!(excerpt.excerpted);
+
+        let unrelated = "服务保障工作按既定安排推进，材料已归档。";
+        assert!(
+            select_knowledge_excerpt(unrelated, &["试点".to_string()], 3_000).is_none(),
+            "无命中时应回退为 None"
+        );
+    }
+
+    #[test]
+    fn knowledge_timestamp_reads_frontmatter_or_marks_unknown() {
+        let updated = knowledge_source_from_content(
+            "概念/甲.md",
+            "---\ntitle: 甲\nupdated_at: 2026-05-01\ndate: 2025-01-01\n---\n正文。",
+        );
+        assert_eq!(updated.updated_at.as_deref(), Some("2026-05-01"));
+        assert!(!updated.body.contains("updated_at"), "frontmatter 不应进入正文");
+
+        let dated = knowledge_source_from_content(
+            "概念/乙.md",
+            "---\ntitle: 乙\ndate: 2025-01-02\n---\n正文。",
+        );
+        assert_eq!(dated.updated_at.as_deref(), Some("2025-01-02"));
+
+        let unknown = knowledge_source_from_content("概念/丙.md", "没有元数据的知识正文。");
+        assert!(unknown.updated_at.is_none(), "无元数据时应标为时效未知");
+    }
+
+    #[test]
+    fn load_knowledge_sources_reads_note_and_skips_missing() {
+        let fixture = Fixture::new("knowledge-load");
+        let vault = fixture.base.join("vault");
+        fs::create_dir_all(vault.join("概念")).unwrap();
+        fs::write(
+            vault.join("概念").join("试点.md"),
+            "---\nupdated_at: 2026-04-05\n---\n\n试点推进情况。",
+        )
+        .unwrap();
+        let sources = load_knowledge_sources(
+            &vault,
+            &["概念/试点.md".to_string(), "缺失.md".to_string()],
+        );
+        assert_eq!(sources.len(), 1);
+        assert_eq!(sources[0].updated_at.as_deref(), Some("2026-04-05"));
+        assert!(sources[0].body.contains("试点推进情况"));
+        drop(fixture);
+    }
+
+    #[test]
+    fn section_prompt_injects_knowledge_body_with_timestamp_and_excerpt_label() {
+        let (fixture, task, outline) = ready_fixture("knowledge-prompt");
+        let section = find_section(&outline, 1).unwrap().clone();
+        let material = material_store::read_material(fixture.work(), "m-607").unwrap();
+        let knowledge_ids = normalize_ids(effective_knowledge_ids(&task, &section));
+        let mut source = knowledge_source_from_content(
+            "k-607",
+            "---\nupdated_at: 2026-03-02\n---\n# 试点\n\n本章试点工作已完成三处，形成闭环。\n\n完全无关的段落。",
+        );
+        source.relative_path = "概念/试点推进.md".to_string();
+        let prompt = build_section_prompt(
+            &task,
+            &outline,
+            &section,
+            &[material],
+            &knowledge_ids,
+            &[source],
+            None,
+        );
+        assert!(prompt.contains("### 知识 k-607"), "{}", prompt);
+        assert!(prompt.contains("（依据更新于 2026-03-02）"), "{}", prompt);
+        assert!(
+            prompt.contains("内容有节选 · 依据条目 概念/试点推进.md"),
+            "{}",
+            prompt
+        );
+        assert!(prompt.contains("本章试点工作已完成三处"), "{}", prompt);
+        assert!(!prompt.contains("完全无关的段落"), "{}", prompt);
+    }
+
+    #[test]
+    fn section_prompt_falls_back_to_ids_without_knowledge_hits() {
+        let (fixture, task, outline) = ready_fixture("knowledge-fallback");
+        let section = find_section(&outline, 1).unwrap().clone();
+        let material = material_store::read_material(fixture.work(), "m-607").unwrap();
+        let knowledge_ids = normalize_ids(effective_knowledge_ids(&task, &section));
+        let source = knowledge_source_from_content("k-607", "与本章主题无关的卡片正文。");
+        let prompt = build_section_prompt(
+            &task,
+            &outline,
+            &section,
+            &[material],
+            &knowledge_ids,
+            &[source],
+            None,
+        );
+        assert!(
+            prompt.contains("- k-607\n知识正文未在本提示词内展开"),
+            "{}",
+            prompt
+        );
+        assert!(
+            prompt.contains("知识正文未在本提示词内展开，只能作为编号引用，不得编造内容。"),
+            "{}",
+            prompt
+        );
+        assert!(!prompt.contains("### 知识 k-607"), "{}", prompt);
+    }
+
+    #[test]
+    fn confirm_records_knowledge_citation_in_citations_jsonl() {
+        let (fixture, task, _outline) = ready_fixture("knowledge-citation");
+        let citation = SectionDraft {
+            section_no: 1,
+            content: "知识条目指出试点工作需持续推进。\n\n其余内容由本章自行表述。".to_string(),
+            citations: vec![SectionCitation {
+                source_kind: CitationSourceKind::Knowledge,
+                source_id: "k-607".to_string(),
+                quote: "试点工作需持续推进".to_string(),
+            }],
+            segments: vec![],
+        };
+        let confirmed = confirm(&fixture, &task, citation, NOW + 5.0);
+        assert_eq!(confirmed.citations_added, 1);
+        let records = writing_records::list_citations(fixture.work(), &task.writing_id).unwrap();
+        let knowledge: Vec<_> = records
+            .into_iter()
+            .filter(|record| record.source_kind == CitationSourceKind::Knowledge)
+            .collect();
+        assert_eq!(knowledge.len(), 1);
+        assert_eq!(knowledge[0].source_id, "k-607");
+        assert_eq!(knowledge[0].section_no, 1);
+        assert_eq!(knowledge[0].paragraph_no, 1);
+        let path = writing_records::citations_path(fixture.work(), &task.writing_id).unwrap();
+        let text = fs::read_to_string(path).unwrap();
+        assert!(text.contains("\"source_kind\":\"knowledge\""), "{text}");
+        drop(fixture);
+    }
+
+    #[test]
     fn revise_prompt_targets_paragraph_and_apply_keeps_original_snapshot() {
         let (fixture, task, _outline) = ready_fixture("revise");
         confirm(
@@ -1790,5 +2333,188 @@ mod tests {
         )
         .unwrap_err();
         assert!(error.contains("段落序号 99 不存在"), "{error}");
+    }
+
+    fn activate_style(work: &Path, document_type: &str, summary: &str) {
+        use crate::style_card::{StyleCardDraft, StyleDimension, StyleDimensions, StyleStore};
+        let store = StyleStore::for_work_root(work);
+        fs::create_dir_all(store.root()).unwrap();
+        let dim = || StyleDimension {
+            summary: summary.to_string(),
+            rules: vec!["合成规则：一句话一层意思。".to_string()],
+        };
+        let draft = StyleCardDraft {
+            document_type: document_type.to_string(),
+            dimensions: StyleDimensions {
+                wording: dim(),
+                sentence: dim(),
+                paragraph: dim(),
+                argument: dim(),
+                format: dim(),
+                taboo: dim(),
+            },
+            examples: Vec::new(),
+            anti_examples: Vec::new(),
+        };
+        store.save_candidate(draft, NOW).unwrap();
+        store.confirm(document_type, NOW + 1.0).unwrap();
+    }
+
+    #[test]
+    fn section_prompt_injects_active_style_card_and_default_reference() {
+        let (fixture, task, _outline) = ready_fixture("style-prompt");
+        let default_prompt = generate_section_prompt(
+            fixture.work(),
+            &SectionGenerateRequest {
+                writing_id: task.writing_id.clone(),
+                section_no: 1,
+            },
+        )
+        .unwrap()
+        .prompt;
+        assert!(
+            default_prompt.contains("## 风格要求（三层组合）"),
+            "{}",
+            default_prompt
+        );
+        assert!(
+            default_prompt.contains("#### 默认底稿：style-guide.md"),
+            "{}",
+            default_prompt
+        );
+
+        activate_style(fixture.work(), "年度总结", "合成章节风格：首句给结论");
+        let styled = generate_section_prompt(
+            fixture.work(),
+            &SectionGenerateRequest {
+                writing_id: task.writing_id.clone(),
+                section_no: 1,
+            },
+        )
+        .unwrap()
+        .prompt;
+        assert!(
+            styled.contains("### 文稿类型风格：年度总结"),
+            "{}",
+            styled
+        );
+        assert!(
+            styled.contains("合成章节风格：首句给结论"),
+            "{}",
+            styled
+        );
+        assert!(styled.contains("### 个人通用风格"), "{}", styled);
+        assert!(!styled.contains("## 风格参考（默认底稿）"), "{}", styled);
+    }
+
+    #[test]
+    fn section_prompt_keeps_short_material_full_without_excerpt_label() {
+        let (fixture, task, outline) = ready_fixture("material-short");
+        let section = find_section(&outline, 1).unwrap().clone();
+        let mut material = material_store::read_material(fixture.work(), "m-607").unwrap();
+        material.content = format!(
+            "{}结尾标记：短素材完整正文。",
+            "短素材内容".repeat(300)
+        );
+        let knowledge_ids = normalize_ids(effective_knowledge_ids(&task, &section));
+        let prompt = build_section_prompt(
+            &task,
+            &outline,
+            &section,
+            &[material],
+            &knowledge_ids,
+            &[],
+            None,
+        );
+        assert!(prompt.contains("正文：短素材内容"), "{}", prompt);
+        assert!(prompt.contains("结尾标记：短素材完整正文。"), "{}", prompt);
+        assert!(!prompt.contains("内容有节选"), "{}", prompt);
+    }
+
+    #[test]
+    fn section_prompt_selects_long_material_by_keywords_within_budget() {
+        let (fixture, task, outline) = ready_fixture("material-excerpt");
+        let section = find_section(&outline, 1).unwrap().clone();
+        let mut material = material_store::read_material(fixture.work(), "m-607").unwrap();
+        let filler = "无关段落内容。".repeat(200);
+        material.content = format!(
+            "{filler}\n\n试点推进：本章材料记录三处试点已完成，审批环节偏慢。\n\n{filler}\n\n尾部独有标记"
+        );
+        let knowledge_ids = normalize_ids(effective_knowledge_ids(&task, &section));
+        let prompt = build_section_prompt(
+            &task,
+            &outline,
+            &section,
+            &[material],
+            &knowledge_ids,
+            &[],
+            None,
+        );
+        assert!(prompt.contains("三处试点已完成"), "{}", prompt);
+        let body_line = prompt
+            .lines()
+            .find(|line| line.starts_with("正文（内容有节选）："))
+            .expect("长素材命中关键词时应标注节选");
+        assert!(
+            body_line.chars().count() <= MAX_SECTION_MATERIAL_CHARS + 12,
+            "{}",
+            body_line.chars().count()
+        );
+        assert!(!prompt.contains("尾部独有标记"), "{}", prompt);
+    }
+
+    #[test]
+    fn section_prompt_falls_back_to_leading_clip_without_material_hits() {
+        let (fixture, task, outline) = ready_fixture("material-fallback");
+        let section = find_section(&outline, 1).unwrap().clone();
+        let mut material = material_store::read_material(fixture.work(), "m-607").unwrap();
+        material.content = format!(
+            "{}\n\n尾部独有标记",
+            "服务保障按既定安排推进，材料已归档。".repeat(200)
+        );
+        let knowledge_ids = normalize_ids(effective_knowledge_ids(&task, &section));
+        let prompt = build_section_prompt(
+            &task,
+            &outline,
+            &section,
+            &[material],
+            &knowledge_ids,
+            &[],
+            None,
+        );
+        let body_line = prompt
+            .lines()
+            .find(|line| line.starts_with("正文（内容有节选）："))
+            .expect("长素材无命中时仍应标注截断");
+        assert!(
+            body_line.chars().count() <= MAX_PROMPT_MATERIAL_CHARS + 12,
+            "{}",
+            body_line.chars().count()
+        );
+        assert!(!prompt.contains("尾部独有标记"), "{}", prompt);
+    }
+
+    #[test]
+    fn outline_prompt_keeps_material_budget_at_two_thousand() {
+        assert_eq!(MAX_PROMPT_MATERIAL_CHARS, 2_000);
+        assert_eq!(MAX_SECTION_MATERIAL_CHARS, 4_000);
+        let (fixture, task, _outline) = ready_fixture("outline-material-budget");
+        let mut material = material_store::read_material(fixture.work(), "m-607").unwrap();
+        material.content = format!("{}尾部独有标记", "开头素材正文".repeat(700));
+        let template = WritingTemplate {
+            key: "annual_summary".to_string(),
+            label: "年度总结".to_string(),
+            description: "合成模板".to_string(),
+            document_types: vec![task.document_type.clone()],
+            sections: vec![TemplateSection {
+                heading: "工作概况".to_string(),
+                sub_headings: Vec::new(),
+                focus: "概括试点进展".to_string(),
+            }],
+        };
+        let prompt =
+            writing_outline::build_outline_prompt(&task, &template, &[material], &[]);
+        assert!(prompt.contains("开头素材正文"), "{}", prompt);
+        assert!(!prompt.contains("尾部独有标记"), "{}", prompt);
     }
 }

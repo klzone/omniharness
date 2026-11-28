@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 
 import { host, shell } from "../api";
 import { TERMINAL_STATES } from "../types";
+import { useWritingSubmitSettings, type WritingSubmitSettings } from "./writingModelContext";
 import { WritingFactCheckPanel } from "./WritingFactCheckPanel";
 import { WritingOutlineEditor } from "./WritingOutlineEditor";
 import { WritingSectionEditor } from "./WritingSectionEditor";
@@ -12,6 +13,8 @@ import type {
   WritingRequirementDraft,
   WritingTask,
   WritingTaskStatus,
+  WritingThinkPrompt,
+  WritingThinkResult,
 } from "../types";
 
 type Notice = { kind: "ok" | "err"; text: string };
@@ -223,6 +226,7 @@ export function WritingWorkbench({
   /** 只显示新建需求这一段，不显示任务列表与类型筛选。 */
   composeOnly?: boolean;
 } = {}) {
+  const submitSettings = useWritingSubmitSettings();
   const [items, setItems] = useState<WritingTask[]>([]);
   const [broken, setBroken] = useState(0);
   const [loading, setLoading] = useState(true);
@@ -334,7 +338,14 @@ export function WritingWorkbench({
         intent: "material_writing",
         workspaceDir: workspace.workspace_dir,
         userInputText: prep.user_input_text,
+        engineSessionId: submitSettings.engineSessionId,
+        provider: submitSettings.provider,
+        model: submitSettings.model,
+        reasoningEffort: submitSettings.reasoningEffort,
+        effortEvidence: submitSettings.effortEvidence,
       });
+      if (receipt.engine_session_id) submitSettings.onEngineSession?.(receipt.engine_session_id);
+      submitSettings.onSubmitStarted?.();
       const taskId = receipt.omni_task_id;
       let status = await host.taskStatus(taskId);
       for (let i = 0; i < 900 && !TERMINAL_STATES.includes(status.status); i += 1) {
@@ -796,7 +807,393 @@ export function WritingWorkbench({
   );
 }
 
-type DetailTab = "outline" | "section" | "factcheck" | "versions" | "archive";
+async function runThinkPrompt(
+  prompt: string,
+  onTick: (seconds: number) => void,
+  settings: WritingSubmitSettings,
+): Promise<string> {
+  const workspace = await shell.prepareWorkspaceDir();
+  if (!workspace.ok || !workspace.workspace_dir) {
+    throw new Error(workspace.error || "宿主未返回可用工作目录。");
+  }
+  const receipt = await host.submitTask({
+    promptText: prompt,
+    intent: "material_writing",
+    workspaceDir: workspace.workspace_dir,
+    engineSessionId: settings.engineSessionId,
+    provider: settings.provider,
+    model: settings.model,
+    reasoningEffort: settings.reasoningEffort,
+    effortEvidence: settings.effortEvidence,
+  });
+  if (receipt.engine_session_id) settings.onEngineSession?.(receipt.engine_session_id);
+  settings.onSubmitStarted?.();
+  let status = await host.taskStatus(receipt.omni_task_id);
+  for (let i = 0; i < 900 && !TERMINAL_STATES.includes(status.status); i += 1) {
+    await sleep(1000);
+    status = await host.taskStatus(receipt.omni_task_id);
+    if (i % 10 === 0) onTick(i + 1);
+  }
+  if (status.status !== "succeeded") {
+    throw new Error(
+      "写前思考未完成：" + status.status + (status.note ? " · " + status.note : ""),
+    );
+  }
+  const output = await host.taskResult(receipt.omni_task_id);
+  if (!output.content.trim()) throw new Error("模型没有返回写前思考结果。");
+  return output.content;
+}
+
+export interface WritingThinkPanelProps {
+  writingId: string;
+  /** 采纳后返回更新后的任务；父页面据此刷新简报。 */
+  onAdopted?: (task: WritingTask) => void;
+  /** 大纲方案展示后的跳转入口；不传则只展示参考结构。 */
+  onOpenOutline?: () => void;
+  className?: string;
+}
+
+const THINK_BASIS_SKIN: Record<string, string> = {
+  事实: "bg-primary/10 text-primary",
+  分析: "bg-amber-500/10 text-amber-700",
+  判断: "bg-surface-container text-on-surface-variant",
+};
+
+/**
+ * 写前思考（OD-WT-712）：核心问题、观点候选、材料缺口与大纲方案。
+ * 结果只在界面展示，勾选后经 writing_think_adopt 追加到需求要点；
+ * 不自动改大纲、不自动落正文。
+ */
+export function WritingThinkPanel({
+  writingId,
+  onAdopted,
+  onOpenOutline,
+  className,
+}: WritingThinkPanelProps) {
+  const submitSettings = useWritingSubmitSettings();
+  const [instruction, setInstruction] = useState("");
+  const [phase, setPhase] = useState<"idle" | "prepare" | "model" | "validate">("idle");
+  const [result, setResult] = useState<WritingThinkResult | null>(null);
+  const [meta, setMeta] = useState<WritingThinkPrompt | null>(null);
+  const [notice, setNotice] = useState<Notice | null>(null);
+  const [adopting, setAdopting] = useState(false);
+  const [viewpointChoice, setViewpointChoice] = useState<number[]>([]);
+  const [pointChoice, setPointChoice] = useState<number[]>([]);
+  const busy = phase !== "idle";
+
+  useEffect(() => {
+    setResult(null);
+    setMeta(null);
+    setNotice(null);
+    setViewpointChoice([]);
+    setPointChoice([]);
+  }, [writingId]);
+
+  function toggle(selected: number[], index: number): number[] {
+    return selected.includes(index)
+      ? selected.filter((value) => value !== index)
+      : [...selected, index];
+  }
+
+  async function start() {
+    if (busy) return;
+    setNotice(null);
+    setResult(null);
+    setPhase("prepare");
+    try {
+      const prompt = await shell.writingThink({
+        writing_id: writingId,
+        instruction: instruction.trim() || null,
+      });
+      setMeta(prompt);
+      setPhase("model");
+      setNotice({
+        kind: "ok",
+        text:
+          "模型思考中… 素材 " + prompt.material_count + " 条 · 知识 " + prompt.knowledge_count + " 条",
+      });
+      const text = await runThinkPrompt(
+        prompt.prompt,
+        (seconds) => setNotice({ kind: "ok", text: "模型思考中… " + seconds + " 秒" }),
+        submitSettings,
+      );
+      setPhase("validate");
+      const parsed = await shell.writingThinkApply(text);
+      setResult(parsed);
+      setViewpointChoice([]);
+      setPointChoice([]);
+      const masked = prompt.masked ? "（输入已做过隐私掩码）" : "";
+      setNotice({
+        kind: "ok",
+        text: "思考完成" + masked + "。勾选要保留的观点或要点，再采纳到需求。",
+      });
+    } catch (e) {
+      setNotice({ kind: "err", text: errText(e) });
+    } finally {
+      setPhase("idle");
+    }
+  }
+
+  async function adopt() {
+    if (!result || adopting) return;
+    const viewpoints = viewpointChoice
+      .map((index) => result.viewpoints[index]?.text.trim() ?? "")
+      .filter(Boolean);
+    const keyPoints = pointChoice
+      .map((index) => result.core_questions[index]?.trim() ?? "")
+      .filter(Boolean);
+    if (viewpoints.length + keyPoints.length === 0) {
+      setNotice({ kind: "err", text: "请先勾选至少一条观点或要点。" });
+      return;
+    }
+    setAdopting(true);
+    try {
+      const task = await shell.writingThinkAdopt({
+        writing_id: writingId,
+        viewpoints,
+        key_points: keyPoints,
+      });
+      setViewpointChoice([]);
+      setPointChoice([]);
+      setNotice({
+        kind: "ok",
+        text: "已采纳 " + (viewpoints.length + keyPoints.length) + " 条，只更新了需求要点。",
+      });
+      onAdopted?.(task);
+    } catch (e) {
+      setNotice({ kind: "err", text: errText(e) });
+    } finally {
+      setAdopting(false);
+    }
+  }
+
+  const choiceCount = viewpointChoice.length + pointChoice.length;
+
+  return (
+    <div className={"flex min-h-0 flex-col gap-3 " + (className ?? "")} data-writing-think="">
+      <section className="rounded-2xl border border-[color:var(--od-neu-line)] bg-[color:var(--od-neu-surface-high)] p-3 shadow-[var(--od-neu-raise-2)]">
+        <div className="flex items-baseline gap-2">
+          <h3 className="text-[13px] font-semibold text-on-surface">写前思考</h3>
+          {meta ? (
+            <span className="text-[10.5px] text-outline" data-writing-think-meta="">
+              素材 {meta.material_count} · 知识 {meta.knowledge_count}
+            </span>
+          ) : null}
+          <button
+            type="button"
+            className={BTN_PRIMARY + " ml-auto"}
+            disabled={busy}
+            onClick={() => void start()}
+            data-writing-think-start=""
+          >
+            {busy ? (phase === "model" ? "思考中…" : "准备中…") : result ? "重新思考" : "开始思考"}
+          </button>
+        </div>
+        <textarea
+          className={FIELD + " mt-2 resize-none"}
+          rows={2}
+          value={instruction}
+          disabled={busy}
+          placeholder="可选：写一句你想重点关注的角度，例如最担心材料不足的部分"
+          onChange={(event) => setInstruction(event.target.value)}
+          data-writing-think-instruction=""
+        />
+        <p className="mt-1.5 text-[10.5px] leading-relaxed text-outline">
+          会给出核心问题、观点候选、材料缺口与 2–3 个大纲方案。AI 只给建议，采纳只写入需求要点。
+        </p>
+      </section>
+
+      {notice ? (
+        <p
+          className={
+            "rounded-lg px-2.5 py-1.5 text-[11px] leading-relaxed " +
+            (notice.kind === "err"
+              ? "bg-red-500/10 text-red-700"
+              : "bg-primary/10 text-primary")
+          }
+          role="status"
+          data-writing-think-notice={notice.kind}
+        >
+          {notice.text}
+        </p>
+      ) : null}
+
+      {result ? (
+        <div className="flex min-h-0 flex-col gap-3 overflow-y-auto pr-0.5">
+          <section data-writing-think-section="questions">
+            <div className="flex items-baseline gap-2 px-0.5">
+              <h4 className="text-[12px] font-semibold text-on-surface">核心问题</h4>
+              <span className="text-[10.5px] text-outline">勾选即作为要点采纳</span>
+            </div>
+            <ul className="mt-1.5 space-y-1.5">
+              {result.core_questions.map((question, index) => {
+                const checked = pointChoice.includes(index);
+                return (
+                  <li key={index}>
+                    <button
+                      type="button"
+                      aria-pressed={checked}
+                      onClick={() => setPointChoice(toggle(pointChoice, index))}
+                      className={
+                        "flex w-full items-start gap-2 rounded-xl border px-2.5 py-2 text-left text-[11.5px] leading-relaxed transition " +
+                        (checked
+                          ? "border-[color:var(--od-neu-accent)] bg-primary/10 text-on-surface"
+                          : "border-[color:var(--od-neu-line)] bg-[color:var(--od-neu-surface)] text-on-surface-variant")
+                      }
+                      data-writing-think-question={index}
+                    >
+                      <span className="mt-0.5 text-[10px] text-outline">{checked ? "已选" : "选"}</span>
+                      <span className="min-w-0 flex-1">{question}</span>
+                    </button>
+                  </li>
+                );
+              })}
+            </ul>
+          </section>
+
+          <section data-writing-think-section="viewpoints">
+            <div className="flex items-baseline gap-2 px-0.5">
+              <h4 className="text-[12px] font-semibold text-on-surface">观点候选</h4>
+              <span className="text-[10.5px] text-outline">事实 / 分析 / 判断</span>
+            </div>
+            <ul className="mt-1.5 space-y-2">
+              {result.viewpoints.map((viewpoint, index) => {
+                const checked = viewpointChoice.includes(index);
+                return (
+                  <li key={index}>
+                    <button
+                      type="button"
+                      aria-pressed={checked}
+                      onClick={() => setViewpointChoice(toggle(viewpointChoice, index))}
+                      className={
+                        "w-full rounded-xl border px-2.5 py-2 text-left transition " +
+                        (checked
+                          ? "border-[color:var(--od-neu-accent)] bg-primary/10"
+                          : "border-[color:var(--od-neu-line)] bg-[color:var(--od-neu-surface)]")
+                      }
+                      data-writing-think-viewpoint={index}
+                    >
+                      <span className="flex items-center gap-1.5">
+                        <span
+                          className={
+                            "rounded-full px-1.5 py-0.5 text-[10px] " +
+                            (THINK_BASIS_SKIN[viewpoint.basis] ?? THINK_BASIS_SKIN["判断"])
+                          }
+                          data-writing-think-basis={viewpoint.basis}
+                        >
+                          {viewpoint.basis}
+                        </span>
+                        {viewpoint.support_material_ids.length > 0 ? (
+                          <span className="truncate text-[10px] text-outline">
+                            支撑 {viewpoint.support_material_ids.join("、")}
+                          </span>
+                        ) : null}
+                        <span className="ml-auto text-[10px] text-outline">
+                          {checked ? "已选" : "选"}
+                        </span>
+                      </span>
+                      <span className="mt-1 block text-[11.5px] leading-relaxed text-on-surface">
+                        {viewpoint.text}
+                      </span>
+                    </button>
+                  </li>
+                );
+              })}
+            </ul>
+          </section>
+
+          <section data-writing-think-section="gaps">
+            <div className="flex items-baseline gap-2 px-0.5">
+              <h4 className="text-[12px] font-semibold text-on-surface">材料缺口</h4>
+              <span className="text-[10.5px] text-outline">{result.material_gaps.length} 条</span>
+            </div>
+            {result.material_gaps.length === 0 ? (
+              <p className="mt-1.5 text-[11px] text-outline">没有列出缺口。</p>
+            ) : (
+              <ul className="mt-1.5 space-y-1.5">
+                {result.material_gaps.map((gap, index) => (
+                  <li
+                    key={index}
+                    className="rounded-xl border border-amber-500/20 bg-amber-500/10 px-2.5 py-2"
+                    data-writing-think-gap={index}
+                  >
+                    <div className="text-[11.5px] leading-relaxed text-on-surface">{gap.gap}</div>
+                    <div className="mt-1 text-[10.5px] leading-relaxed text-outline">
+                      建议：{gap.suggestion}
+                    </div>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </section>
+
+          <section data-writing-think-section="options">
+            <div className="flex items-baseline gap-2 px-0.5">
+              <h4 className="text-[12px] font-semibold text-on-surface">大纲方案</h4>
+              <span className="text-[10.5px] text-outline">只作结构参考</span>
+            </div>
+            <div className="mt-1.5 space-y-2">
+              {result.outline_options.map((option, index) => (
+                <div
+                  key={index}
+                  className="rounded-xl border border-[color:var(--od-neu-line)] bg-[color:var(--od-neu-surface)] p-2.5"
+                  data-writing-think-option={index}
+                >
+                  <div className="flex items-baseline gap-2">
+                    <span className="text-[10.5px] text-outline">方案 {index + 1}</span>
+                    <span className="min-w-0 flex-1 text-[12px] font-semibold text-on-surface">
+                      {option.title}
+                    </span>
+                    {onOpenOutline ? (
+                      <button
+                        type="button"
+                        className="shrink-0 text-[10.5px] text-[color:var(--od-neu-accent-ink)]"
+                        onClick={onOpenOutline}
+                        data-writing-think-outline=""
+                      >
+                        去写大纲
+                      </button>
+                    ) : null}
+                  </div>
+                  <p className="mt-1 text-[10.5px] leading-relaxed text-on-surface-variant">
+                    {option.approach}
+                  </p>
+                  <ol className="mt-1.5 space-y-1">
+                    {option.sections.map((section, sectionIndex) => (
+                      <li key={sectionIndex} className="text-[10.5px] leading-relaxed">
+                        <span className="text-on-surface">{sectionIndex + 1}. {section.heading}</span>
+                        <span className="text-outline"> — {section.focus}</span>
+                      </li>
+                    ))}
+                  </ol>
+                </div>
+              ))}
+            </div>
+          </section>
+        </div>
+      ) : null}
+
+      {result ? (
+        <div className="mt-auto flex items-center gap-2 border-t border-[color:var(--od-neu-line)] pt-2.5">
+          <span className="text-[11px] text-outline" data-writing-think-choice="">
+            已选 {choiceCount} 条
+          </span>
+          <button
+            type="button"
+            className={BTN_PRIMARY + " ml-auto"}
+            disabled={adopting || choiceCount === 0}
+            onClick={() => void adopt()}
+            data-writing-think-adopt=""
+          >
+            {adopting ? "正在采纳…" : "采纳到需求"}
+          </button>
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
+type DetailTab = "think" | "outline" | "section" | "factcheck" | "versions" | "archive";
 
 const DETAIL_TABS: { key: DetailTab; label: string }[] = [
   { key: "outline", label: "大纲" },
@@ -819,9 +1216,23 @@ function TaskDetail({
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
-    setTab("outline");
+    setTab(
+      task.status === "需求待整理" ||
+        task.status === "素材收集中" ||
+        task.status === "大纲待确认"
+        ? "think"
+        : "outline",
+    );
     setError(null);
-  }, [task.writing_id]);
+  }, [task.writing_id, task.status]);
+
+  const canThink =
+    task.status === "需求待整理" ||
+    task.status === "素材收集中" ||
+    task.status === "大纲待确认";
+  const tabs = canThink
+    ? [{ key: "think" as DetailTab, label: "思考" }, ...DETAIL_TABS]
+    : DETAIL_TABS;
 
   async function finalizeTask() {
     setError(null);
@@ -865,7 +1276,7 @@ function TaskDetail({
         aria-label="写作任务视图"
         data-writing-detail-tabs=""
       >
-        {DETAIL_TABS.map((item) => (
+        {tabs.map((item) => (
           <button
             key={item.key}
             type="button"
@@ -892,7 +1303,9 @@ function TaskDetail({
       ) : null}
 
       <div className="mt-2.5 min-h-0">
-        {tab === "outline" ? (
+        {tab === "think" ? (
+          <WritingThinkPanel writingId={task.writing_id} onAdopted={() => onChanged?.()} />
+        ) : tab === "outline" ? (
           <WritingOutlineEditor writingId={task.writing_id} onOutlineConfirmed={() => onChanged?.()} />
         ) : tab === "section" ? (
           <WritingSectionEditor writingId={task.writing_id} onSectionConfirmed={() => onChanged?.()} />

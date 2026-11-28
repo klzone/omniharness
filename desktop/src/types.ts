@@ -1345,6 +1345,8 @@ export interface MaterialDeleteOutcome {
   trashed_path: string;
   tasks_updated: number;
   outlines_updated: number;
+  /** 被标记为已停用的历史引用 / 核验记录行数（OD-WT-718）。 */
+  references_superseded?: number;
 }
 
 /** 第四阶段素材查询入参（OD-KM-509）。审核状态省略时只返回已确认素材。 */
@@ -1493,6 +1495,35 @@ export interface WritingCollectResponse {
   knowledge_note: string | null;
 }
 
+/** 从工作记录带入选材候选：只读摘要，正文在勾选后按编号读取。 */
+export interface WritingWorklogCandidate {
+  record_id: string;
+  title: string;
+  record_date: string;
+  /** 正文前 200 字以内摘要。 */
+  summary: string;
+}
+
+export interface WritingWorklogCandidates {
+  keyword: string;
+  items: WritingWorklogCandidate[];
+  broken: number;
+}
+
+/** 从工作任务带入选材候选：标题、状态与最近进展摘要。 */
+export interface WritingTaskCandidate {
+  task_id: string;
+  title: string;
+  state: WorkTaskState;
+  progress_summary: string;
+}
+
+export interface WritingTaskCandidates {
+  keyword: string;
+  items: WritingTaskCandidate[];
+  broken: number;
+}
+
 /** 用户采纳/排除/标注重点。说明会过宿主闸门并写入追加状态记录。 */
 export interface WritingSelectInput {
   writing_id: string;
@@ -1600,6 +1631,21 @@ export interface WritingTask {
   updated_at: string;
   /** 状态记录只追加；不落 frontmatter。 */
   status_records: WritingStatusRecord[];
+  /** 本稿件模型偏好（OD-WT-812）；空表示跟随引擎当前路由。 */
+  model_preference?: WritingModelPreference | null;
+}
+
+/**
+ * 本稿件的模型偏好（OD-WT-812）。
+ *
+ * provider/model 是选模的必要条件；effort 可选，空表示跟随模型默认。
+ * scope 记录偏好的作用域，任务文件里只有「本任务」。
+ */
+export interface WritingModelPreference {
+  provider: string;
+  model: string;
+  effort?: string | null;
+  scope?: string | null;
 }
 
 /**
@@ -1641,6 +1687,26 @@ export interface WritingTaskCreated {
   masked: boolean;
   masked_id_card: number;
   masked_phone: number;
+}
+
+/** 需求简报编辑（OD-WT-702）：只改允许的字段，状态经迁移命令单独处理。 */
+export interface WritingBriefPatch {
+  title?: string;
+  document_type?: WritingDocumentType;
+  writing_purpose?: string;
+  audience?: string;
+  writing_period?: string;
+  topic?: string;
+  requirements?: string;
+  expected_length?: string;
+  writing_style?: string;
+  /** 写入状态记录的用户说明。 */
+  reason?: string;
+}
+
+export interface WritingUpdateInput {
+  writing_id: string;
+  patch: WritingBriefPatch;
 }
 
 /** 大纲单章（OD-WT-606）：每章带写作重点、素材映射与预计字数。 */
@@ -1789,6 +1855,70 @@ export interface WritingSectionConfirmed {
   masked_phone: number;
 }
 
+/** 草稿层单章（OD-WT-802）：章节号沿用大纲，正文按空行分段，纯文本。 */
+export interface WritingDraftSection {
+  section_no: number;
+  content: string;
+}
+
+export interface WritingDraftGetInput {
+  writing_id: string;
+}
+
+/** 草稿读取回执：draft 只含已写章节；base_version 用于保存时冲突检测。 */
+export interface WritingDraftState {
+  writing_id: string;
+  base_version: number;
+  current_version: number;
+  updated_at?: string | null;
+  draft: { sections: WritingDraftSection[] } | null;
+  sections: WritingDraftSection[];
+  has_conflict: boolean;
+}
+
+export interface WritingDraftSaveInput {
+  writing_id: string;
+  base_version: number;
+  sections: WritingDraftSection[];
+}
+
+/** 保存回执沿用读取口径；has_conflict 为 true 时界面必须让用户重新载入或复制草稿。 */
+export interface WritingDraftSaveResult {
+  writing_id: string;
+  base_version: number;
+  current_version: number;
+  has_conflict: boolean;
+  updated_at: string;
+  section_count: number;
+}
+
+export interface WritingDraftCommitInput {
+  writing_id: string;
+  note?: string | null;
+}
+
+export interface WritingDraftCommitResult {
+  version: number;
+  at: string;
+  note?: string;
+}
+
+export interface WritingDraftDiscardInput {
+  writing_id: string;
+}
+
+export interface WritingDraftDiscardResult {
+  writing_id: string;
+  discarded: boolean;
+  at: string;
+}
+
+export interface WritingQuickStartInput {
+  title?: string | null;
+  document_type?: WritingDocumentType | null;
+  seed_text?: string | null;
+}
+
 export type WritingReviseKind = "精简" | "扩展" | "语气" | "术语统一" | "消除重复";
 
 export interface WritingSectionReviseInput {
@@ -1808,6 +1938,147 @@ export interface WritingSectionRevisePrompt {
   masked: boolean;
   masked_id_card: number;
   masked_phone: number;
+}
+
+/** 助手动作白名单（OD-WT-811）：宿主与前端共用首批八项。 */
+export type WritingAssistantActionName =
+  | "search_knowledge"
+  | "search_worklog"
+  | "search_tasks"
+  | "search_web"
+  | "save_material"
+  | "generate_outline"
+  | "generate_section"
+  | "revise_selection";
+
+export interface WritingAssistantAction {
+  name: WritingAssistantActionName;
+  params: Record<string, unknown>;
+}
+
+/** 助手提示词回执：宿主负责上下文裁剪与风格注入，模型调用由界面提交。 */
+export interface WritingAssistantPrompt {
+  prompt: string;
+  context_digest?: unknown;
+}
+
+/** 模型输出落地回执：reply 始终展示，action 只允许白名单动作。 */
+export interface WritingAssistantParsed {
+  reply: string;
+  action?: WritingAssistantAction | null;
+}
+
+/** 对话记录（assistant.jsonl）：前端只读展示，不本地持久化。 */
+export interface WritingAssistantMessage {
+  at?: string | null;
+  role: "user" | "assistant" | "system";
+  text: string;
+  action?: WritingAssistantAction | null;
+  result?: unknown;
+  model?: string | null;
+}
+
+export interface WritingAssistantMessageDraft {
+  role: "user" | "assistant";
+  text: string;
+  action?: WritingAssistantAction | null;
+  result?: unknown;
+  model?: string | null;
+}
+
+/** 消息日志回执；truncated 表示更早的记录被读取上限截掉。 */
+export interface WritingAssistantHistory {
+  messages: WritingAssistantMessage[];
+  truncated?: boolean;
+}
+
+/** 一致性检查问题：kind 由宿主定义，界面按 severity 排序展示。 */
+export interface WritingConsistencyIssue {
+  kind: string;
+  section_no: number;
+  /** 段落序号，1 起；0 表示章节级问题。 */
+  paragraph_no: number;
+  description: string;
+  severity: string;
+}
+
+export interface WritingConsistencyReport {
+  writing_id: string;
+  issues: WritingConsistencyIssue[];
+  must_count?: number;
+  important_count?: number;
+  optional_count?: number;
+}
+
+/** 专题研究提示词与落地回执。 */
+export interface WritingResearchPrompt {
+  prompt: string;
+  stage?: string;
+  schema?: string;
+}
+
+export interface WritingResearchApplied {
+  stage?: string;
+  topic?: string;
+  brief?: {
+    summary: string;
+    findings: Array<{ text: string; source_refs?: string[] }>;
+    open_questions?: string[];
+  } | string;
+  plan?: { queries?: string[] };
+  sources?: unknown[];
+  [key: string]: unknown;
+}
+
+/** 写前思考（OD-WT-712）：观点依据只允许三类。 */
+export type WritingThinkBasis = "事实" | "分析" | "判断";
+
+export interface WritingThinkViewpoint {
+  text: string;
+  basis: WritingThinkBasis;
+  /** 支撑素材编号；「事实」应有编号，分析与判断可为空。 */
+  support_material_ids: string[];
+}
+
+export interface WritingThinkMaterialGap {
+  gap: string;
+  suggestion: string;
+}
+
+export interface WritingThinkOutlineSection {
+  heading: string;
+  focus: string;
+}
+
+/** 一个大纲方案，只作建议；不自动写入 outline.md。 */
+export interface WritingThinkOutlineOption {
+  title: string;
+  approach: string;
+  sections: WritingThinkOutlineSection[];
+}
+
+export interface WritingThinkResult {
+  core_questions: string[];
+  viewpoints: WritingThinkViewpoint[];
+  material_gaps: WritingThinkMaterialGap[];
+  outline_options: WritingThinkOutlineOption[];
+}
+
+export interface WritingThinkPrompt {
+  prompt: string;
+  writing_id: string;
+  title: string;
+  material_count: number;
+  knowledge_count: number;
+  masked: boolean;
+  masked_id_card: number;
+  masked_phone: number;
+}
+
+export interface WritingThinkAdoptInput {
+  writing_id: string;
+  viewpoints: string[];
+  key_points: string[];
 }
 
 /** 核验对象十类（D-086，与 603 CheckObject 同口径）。 */
@@ -1853,6 +2124,8 @@ export interface FactCheckRecord {
   fact_text: string | null;
   resolution: FactCheckResolution;
   checked_at: string;
+  /** 依据中有素材被移出素材库时由标记行合并而来。 */
+  superseded?: WritingSupersededSource | null;
 }
 
 /** 章节生成侧四分法标注；607 未落盘，界面把最近稿件的标注随核验传入。 */
@@ -1978,6 +2251,8 @@ export interface WritingReviewPrompt {
   masked: boolean;
   masked_id_card: number;
   masked_phone: number;
+  /** 写作审阅顺带执行的习惯检查；命中只附则，不阻断审阅。 */
+  habits?: HabitCheckReport;
 }
 
 export interface WritingReviewApplyInput {
@@ -2004,6 +2279,71 @@ export interface WritingReviewApplied {
   masked: boolean;
   masked_id_card: number;
   masked_phone: number;
+}
+
+/** 个人写作风格卡（OD-WT-708/709）：每类文稿一张，候选须用户确认才生效。 */
+export type WritingStyleCardStatus = "candidate" | "active" | "disabled";
+
+/** 单个风格维度：概述 ≤200 字，规则每条 ≤80 字、最多 8 条。 */
+export interface WritingStyleDimension {
+  summary: string;
+  rules: string[];
+}
+
+/** 六类维度键名为契约中文名，与宿主 JSON 一一对应。 */
+export interface WritingStyleDimensions {
+  "用词": WritingStyleDimension;
+  "句式": WritingStyleDimension;
+  "段落结构": WritingStyleDimension;
+  "论述方式": WritingStyleDimension;
+  "格式惯例": WritingStyleDimension;
+  "禁忌": WritingStyleDimension;
+}
+
+export interface WritingStyleExample {
+  quote: string;
+  source_note: string;
+}
+
+export interface WritingStyleAntiExample {
+  quote: string;
+  note: string;
+}
+
+export interface WritingStyleCard {
+  schema: string;
+  document_type: WritingDocumentType;
+  dimensions: WritingStyleDimensions;
+  examples: WritingStyleExample[];
+  anti_examples: WritingStyleAntiExample[];
+  status: WritingStyleCardStatus;
+  created_at: string;
+  updated_at: string;
+  confirmed_at: string | null;
+}
+
+/** 候选草稿：状态与时间戳由宿主写入。 */
+export interface WritingStyleCardDraft {
+  document_type: WritingDocumentType;
+  dimensions: WritingStyleDimensions;
+  examples: WritingStyleExample[];
+  anti_examples: WritingStyleAntiExample[];
+}
+
+export interface WritingStyleCardIssue {
+  file: string;
+  reason: string;
+}
+
+export interface WritingStyleCardList {
+  items: WritingStyleCard[];
+  broken: number;
+  issues: WritingStyleCardIssue[];
+}
+
+export interface WritingStyleCardDeleted {
+  document_type: WritingDocumentType;
+  slug: string;
 }
 
 export type WritingVersionSource = "user" | "ai";
@@ -2183,6 +2523,13 @@ export interface WritingStatusTransitionInput {
   reason?: string | null;
 }
 
+/** 来源停用派生状态（OD-WT-718）：素材移出素材库后按追加标记合并，历史行不改写。 */
+export interface WritingSupersededSource {
+  at: string;
+  material_id: string;
+  reason: string;
+}
+
 /** citations.jsonl 的单条记录（603 结构）。 */
 export interface WritingCitationRecord {
   record_id: string;
@@ -2192,6 +2539,8 @@ export interface WritingCitationRecord {
   source_id: string;
   quote: string;
   linked_at: string;
+  /** 读取时合并出的派生状态；有值时来源已停用。 */
+  superseded?: WritingSupersededSource | null;
 }
 
 /** citations / factcheck 只读查询（OD-WT-613）。 */
@@ -4349,6 +4698,19 @@ export type HabitCheck =
   | { type: "banned_phrases"; phrases: string[] }
   | { type: "paragraph_max_chars"; limit: number }
   | { type: "required_phrases"; phrases: string[] };
+
+/** 习惯检查命中：只含卡片编号、检查类型与原因代码，不含正文。 */
+export interface HabitCheckViolation {
+  card_id: string;
+  kind: string;
+  detail_code: string;
+}
+
+/** 习惯检查回执；checked_cards 只列真正参与检查的生效卡编号。 */
+export interface HabitCheckReport {
+  checked_cards: string[];
+  violations: HabitCheckViolation[];
+}
 
 export interface HabitEvidence { thread_id: string; message_id: string; date: string; }
 

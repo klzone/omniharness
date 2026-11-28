@@ -1332,36 +1332,46 @@ class WebApiAdapter(TaskCoreBase):
             return value
         return {"ok": True}
 
-    def _apply_reasoning_effort(
+    def _apply_session_model(
         self, session_id: str, request: SubmitTaskRequest
     ) -> None:
-        """在 session/prompt 之前把本轮显式档位装到会话（OD-ARCH-176）。
+        """在 session/prompt 之前按会话应用模型与档位（OD-WT-812）。
 
-        DSH 的 session/prompt 请求只带 content，不支持按次 reasoningEffort；
-        因此这里走 session/selectModel 的会话级通道。档位为空表示跟随模型默认，
-        不改会话选择。provider/model 缺一不调用，避免把档位装到错误路由上。
+        DSH 的 session/prompt 请求只带 content，不支持按次改模型或档位；
+        因此这里走 session/selectModel 的会话级通道。
+
+        provider 与 model 是选模的必要条件：都有值才调用，缺一保持会话现状。
+        reasoning_effort 可选：为空表示跟随模型默认，仍然切模型。
+        缓存键为 (provider, model, effort) 三元组，effort 空串也参与比较——
+        从显式档位切回默认时会重新 selectModel，让会话真正回到模型默认。
         """
-        effort = str(request.reasoning_effort or "").strip()
         provider = str(request.provider or "").strip()
         model = str(request.model or "").strip()
-        if not effort or not provider or not model:
+        effort = str(request.reasoning_effort or "").strip()
+        if not provider or not model:
             return
         key = (provider, model, effort)
         with self._lock:
             if self._applied_effort.get(session_id) == key:
                 return
         try:
-            self.select_model(
-                session_id, provider=provider, model=model, reasoning_effort=effort
-            )
+            if effort:
+                self.select_model(
+                    session_id,
+                    provider=provider,
+                    model=model,
+                    reasoning_effort=effort,
+                )
+            else:
+                self.select_model(session_id, provider=provider, model=model)
         except EngineError as error:
             # OD-ARCH-176 线上回归：DSH session/selectModel 会拒绝未声明档位
-            # 模型的任何显式档位（含 off）。装不上档位只是失去直出优化，
-            # 不能炸掉整轮任务；记一条 stderr 后按「跟随模型默认」继续。
+            # 模型的任何显式档位（含 off）。切模型或装档位失败只是失去本轮
+            # 的直出优化，不能炸掉整轮任务；记一条 stderr 后按原路由继续。
             print(
-                "[OmniDesk][effort] select_model 被拒，按模型默认继续："
+                "[OmniDesk][model] select_model 被拒，按原路由继续："
                 f"session={session_id} provider={provider} model={model} "
-                f"effort={effort}: {error}",
+                f"effort={effort or '(default)'}: {error}",
                 file=sys.stderr,
                 flush=True,
             )
@@ -1585,9 +1595,9 @@ class WebApiAdapter(TaskCoreBase):
                 )
             if follow is None:
                 follow = self._open_follow(session_id, workspace_dir)
-            # OD-ARCH-176：显式档位在 prompt 之前按会话装好；失败如实报错，
-            # 不悄悄按默认档跑完再让用户以为选择生效了。
-            self._apply_reasoning_effort(session_id, request)
+            # OD-WT-812：任务级模型与可选档位在 prompt 之前按会话装好。
+            # selectModel 被拒时方法内留日志并按原路由继续，不阻塞本轮任务。
+            self._apply_session_model(session_id, request)
         except EngineError as error:
             if follow is not None:
                 self._drop_follow(follow)

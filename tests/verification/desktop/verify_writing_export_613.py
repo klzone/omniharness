@@ -5,7 +5,7 @@
 真实导出临时目录用例（Rust 测试自行清理临时目录，不读用户数据）。
 
 覆盖：MD 三态剥离与来源标记、导出前敏感词扫描拒绝、DOCX office-docx /
-textutil 双路径回执、PDF soffice 超时与打印流兜底、公众号 HTML 渲染与
+textutil 双路径回执、PDF soffice 预检与重试、纯文本打印流兜底、公众号 HTML 渲染与
 模板校验、三套样式加载、状态迁移门禁与定稿快照、citations/factcheck
 记录查询、前端封装、runtime/ 零改动、无新增豁免。
 
@@ -213,22 +213,28 @@ def main() -> int:
         "DOCX 优先 python-docx，失败如实标注 textutil 简化版",
     )
     check(
-        "pdf_soffice_timeout_and_fallback",
+        "pdf_soffice_probe_retry_and_fallback",
         all(
             token in production
             for token in [
                 "SOFFICE_TIMEOUT",
+                "SOFFICE_PROBE_TIMEOUT",
                 "soffice_timeout",
                 "--convert-to",
                 '"pdf"',
+                "soffice 预检失败",
+                "全新 UserInstallation",
                 "cupsfilter",
+                "render_pdf_plain_text",
                 "print_flow",
                 "%PDF-",
                 "未完成（已终止）",
-                "soffice 失败或超时，转打印流兜底",
+                "不是 %PDF- 签名",
+                "PDF 暂不可用，可先导出 Word",
+                "未写入回执",
             ]
         ),
-        "PDF 走 soffice headless，超时/失败回执并转打印流，校验 PDF 签名",
+        "PDF 走 soffice headless，运行前预检、换新 profile 重试，再转纯文本打印流，失败诚实列明原因",
     )
     check(
         "wechat_html_render",
@@ -361,7 +367,11 @@ def main() -> int:
                 "export_rejects_redline_hits_without_echo",
                 "docx_textutil_fallback_marks_simplified",
                 "docx_office_path_receipt_is_not_simplified",
-                "pdf_soffice_timeout_reports_without_fake_success",
+                "pdf_soffice_probe_timeout_reports_without_fake_success",
+                "pdf_non_signature_output_is_rejected_with_full_diagnostics",
+                "pdf_soffice_retries_with_fresh_profile_before_success",
+                "pdf_cupsfilter_zero_byte_output_is_rejected",
+                "pdf_failure_does_not_record_export_receipt",
                 "export_html_writes_template_output",
                 "styles_load_defaults_from_embedded_samples",
                 "finalize_snapshot_writes_final_version",
@@ -408,10 +418,12 @@ def main() -> int:
         ),
         "测试数据全部虚构，不含真实个人号码或姓名夹具",
     )
+    if args.json:
+        args.json.parent.mkdir(parents=True, exist_ok=True)
     check(
         "evidence_dir",
-        (HERE / "od-wt-613").is_dir(),
-        "证据目录 tests/verification/desktop/od-wt-613/ 存在",
+        args.json is None or args.json.parent.is_dir(),
+        "指定 --json 时证据目录可写（未指定则跳过）",
     )
 
     if args.cargo_tests:

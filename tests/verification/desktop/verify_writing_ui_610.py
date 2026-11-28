@@ -39,6 +39,10 @@ def main() -> int:
     outline_editor = (SRC / "shell" / "WritingOutlineEditor.tsx").read_text(encoding="utf-8")
     section_editor = (SRC / "shell" / "WritingSectionEditor.tsx").read_text(encoding="utf-8")
     studio = (SRC / "shell" / "WritingStudio.tsx").read_text(encoding="utf-8")
+    desk = (SRC / "shell" / "WritingDesk.tsx").read_text(encoding="utf-8")
+    canvas = (SRC / "shell" / "WritingCanvas.tsx").read_text(encoding="utf-8")
+    assistant_rail = (SRC / "shell" / "WritingAssistantRail.tsx").read_text(encoding="utf-8")
+    theme = (SRC / "theme.css").read_text(encoding="utf-8")
     api = (SRC / "api.ts").read_text(encoding="utf-8")
     lib = (REPO / "desktop" / "src-tauri" / "src" / "lib.rs").read_text(encoding="utf-8")
 
@@ -84,6 +88,17 @@ def main() -> int:
         and "writing_list," in lib
         and "list_writing_tasks" in lib,
         "api 封装 writingList 与宿主 writing_list 命令注册齐全",
+    )
+    check(
+        "brief_editor_editable",
+        "<WritingBriefPanel" in desk
+        and "shell.writingUpdate({" in desk
+        and 'data-writing-brief-edit=""' in desk
+        and 'task.status !== "已归档" && task.status !== "已取消"' in desk
+        and '"writing_update"' in api
+        and "fn writing_update(" in lib
+        and "writing_update," in lib,
+        "文档简报可编辑；终态隐藏编辑入口；命令封装与注册齐全",
     )
     check(
         "status_grouping_all_nine",
@@ -177,6 +192,17 @@ def main() -> int:
         and "task.writing_period" in workbench,
         "详情显示状态/类型/周期/素材与知识数量",
     )
+    can_think_at = workbench.find("const canThink")
+    can_think_block = workbench[can_think_at:can_think_at + 220] if can_think_at >= 0 else ""
+    default_tab_at = workbench.find("setTab(")
+    default_tab_block = workbench[default_tab_at:default_tab_at + 260] if default_tab_at >= 0 else ""
+    check(
+        "detail_think_for_demand",
+        "需求待整理" in can_think_block
+        and "需求待整理" in default_tab_block
+        and '[{ key: "think" as DetailTab, label: "思考" }' in workbench,
+        "需求待整理也显示思考页签，并默认停在思考",
+    )
     check(
         "detail_outline_entry",
         "<WritingOutlineEditor writingId={task.writing_id}" in workbench
@@ -245,6 +271,125 @@ def main() -> int:
         "style_uses_theme_tokens",
         "neu-inset-field" in workbench,
         "输入与新建表单使用既有 theme.css 新拟物令牌",
+    )
+    check(
+        "canvas_three_column_layout",
+        "wd-canvas-shell" in desk
+        and "OutlineRail" in desk
+        and "AssistantRail" in desk
+        and "CanvasStatusBar" in desk
+        and 'data-writing-canvas=""' in canvas
+        and ".wd-canvas-shell" in theme
+        and ".wd-canvas-statusbar" in theme,
+        "写作台改为正文画布三栏与底部状态条",
+    )
+    check(
+        "canvas_draft_layer",
+        "writingDraftGet" in api
+        and "writingDraftSave" in api
+        and "writingDraftCommit" in api
+        and "writingQuickStart" in api
+        and "WritingDraftState" in (SRC / "types.ts").read_text(encoding="utf-8")
+        and "画布需要新宿主" in desk
+        and "writingCanvasWords" in desk,
+        "草稿读取/保存/提交/快速开始有前端封装，宿主缺失时诚实降级",
+    )
+    check(
+        "canvas_focus_mode",
+        "setFullscreen" in desk
+        and "Cmd+Shift+F" in desk
+        and "wd-canvas-focus-para" in theme
+        and "wd-canvas-save-dot" in theme,
+        "专注模式全屏、快捷键与段落聚焦样式就位",
+    )
+    check(
+        "canvas_assistant_rail",
+        "WritingAssistantRail" in desk
+        and 'data-writing-assistant-rail=""' in assistant_rail
+        and all(token in assistant_rail for token in ("对话", "资料", "审校"))
+        and 'data-writing-assistant-context=' in assistant_rail
+        and ".wd-assist-rail" in theme,
+        "右栏占位升级为三页签 AI 助手侧栏",
+    )
+    check(
+        "canvas_assistant_actions",
+        all(
+            name in assistant_rail
+            for name in (
+                "search_knowledge",
+                "search_worklog",
+                "search_tasks",
+                "search_web",
+                "save_material",
+                "generate_outline",
+                "generate_section",
+                "revise_selection",
+            )
+        )
+        and "writingSectionRevise" in assistant_rail
+        and "materialCreate" in assistant_rail
+        and "writingSelectMaterials" in assistant_rail,
+        "首批八动作路由到既有命令；资料一次采纳",
+    )
+    check(
+        "canvas_assistant_stop",
+        'data-writing-assistant-stop=""' in assistant_rail
+        and "host.cancelTask" in assistant_rail
+        and "助手需要新宿主" in assistant_rail
+        and "assistantFocusTick" in desk
+        and "runWritingPrompt" in assistant_rail,
+        "生成过程有停止与已用时；宿主缺失时降级；Cmd+K 聚焦",
+    )
+    check(
+        "canvas_selection_toolbar",
+        'data-writing-selection-toolbar=""' in canvas
+        and 'data-writing-selection-preview=""' in desk
+        and "writingAssistantPrompt" in assistant_rail
+        and all(action in canvas for action in ("润色", "精简", "扩写", "查证", "改写")),
+        "选中文字轻量工具条与对照预览",
+    )
+    check(
+        "canvas_assistant_review_tab",
+        "writingConsistencyCheck" in assistant_rail
+        and 'data-writing-consistency-item=' in assistant_rail
+        and "深度审阅" in assistant_rail
+        and 'data-writing-assistant-deep-review=""' in assistant_rail,
+        "审校页签展示一致性问题并可跳深度审阅",
+    )
+    check(
+        "canvas_entry_sources_and_research",
+        'data-writing-entry="library"' in desk
+        and 'data-writing-entry="research"' in desk
+        and "data-writing-source-panel" in desk
+        and 'setDrawer({ kind: "sources" })' in desk
+        and "assistantResearchTick" in desk,
+        "入口页「带入内容」接来源面板，「专题研究」切右栏研究页签",
+    )
+    research_panel_path = SRC / "shell" / "WritingResearchPanel.tsx"
+    research_panel = (
+        research_panel_path.read_text(encoding="utf-8")
+        if research_panel_path.exists()
+        else ""
+    )
+    check(
+        "research_panel_contract",
+        research_panel_path.exists()
+        and "WritingResearchPanel" in assistant_rail
+        and "writingResearchPrompt" in research_panel
+        and "writingResearchApply" in research_panel
+        and "writingWebSearch" in research_panel
+        and "materialCreate" in research_panel,
+        "研究面板复用宿主计划/合成提示词与素材创建通道",
+    )
+    home_chat = (SRC / "shell" / "HomeChat.tsx").read_text(encoding="utf-8")
+    check(
+        "home_writing_scene_entry",
+        'data-testid="home-writing-entry"' in home_chat
+        and "最近稿件" in home_chat
+        and "writingList({})" in home_chat
+        and "带入写作" in home_chat
+        and "想先聊聊思路" in home_chat,
+        "首页写作场景显示入口页与最近稿件，保留带入写作",
     )
 
     failed = [name for name, ok, _ in CHECKS if not ok]

@@ -2,7 +2,8 @@
 //!
 //! 架构契合：Markdown 导出是纯宿主函数；DOCX 优先走 office-docx /
 //! python-docx 的确定性脚本，失败时退回 macOS textutil 并标注 simplified；
-//! PDF 走 soffice headless，失败时退回 CUPS 打印流；公众号 HTML 由宿主
+//! PDF 走 soffice headless，失败时换全新 profile 重试，再退回 CUPS 纯文本
+//! 打印流；公众号 HTML 由宿主
 //! 确定性渲染。所有输入都来自本机文稿目录，导出过程不发起网络请求。
 //!
 //! 样式包读取 <应用数据根>/config/writing-export-styles/ 下的可编辑副本；
@@ -50,6 +51,7 @@ const MAX_TARGET_CHARS: usize = 2048;
 const DEFAULT_TOOL_TIMEOUT: Duration = Duration::from_secs(90);
 const PROBE_TIMEOUT: Duration = Duration::from_secs(8);
 const SOFFICE_TIMEOUT: Duration = Duration::from_secs(120);
+const SOFFICE_PROBE_TIMEOUT: Duration = Duration::from_secs(10);
 
 static TEMP_SEQ: AtomicU64 = AtomicU64::new(0);
 
@@ -136,20 +138,7 @@ impl ExportTools {
                 let path = PathBuf::from("/usr/bin/textutil");
                 path.is_file().then(|| path.to_string_lossy().to_string())
             });
-        let soffice = std::env::var("OMNIDESK_SOFFICE")
-            .ok()
-            .filter(|v| Path::new(v).is_file())
-            .or_else(|| find_on_path("soffice"))
-            .or_else(|| {
-                [
-                    "/Applications/LibreOffice.app/Contents/MacOS/soffice",
-                    "/opt/homebrew/bin/soffice",
-                    "/usr/local/bin/soffice",
-                ]
-                .iter()
-                .find(|path| Path::new(path).is_file())
-                .map(|path| path.to_string())
-            });
+        let soffice = soffice_candidates().into_iter().next();
         let cupsfilter = std::env::var("OMNIDESK_CUPSFILTER")
             .ok()
             .filter(|v| Path::new(v).is_file())
@@ -184,6 +173,47 @@ fn find_on_path(name: &str) -> Option<String> {
         }
     }
     None
+}
+
+/// soffice 候选路径。GUI 启动的应用往往拿不到登录 shell 的 PATH，
+/// 因此除 PATH 与常见安装位置外，还显式检查 Codex runtime override 目录。
+fn soffice_candidates() -> Vec<String> {
+    let mut candidates: Vec<String> = Vec::new();
+    let mut push_if_file = |path: PathBuf| {
+        if path.is_file() {
+            let value = path.to_string_lossy().to_string();
+            if !candidates.contains(&value) {
+                candidates.push(value);
+            }
+        }
+    };
+    if let Ok(value) = std::env::var("OMNIDESK_SOFFICE") {
+        let value = value.trim().to_string();
+        if !value.is_empty() {
+            push_if_file(PathBuf::from(value));
+        }
+    }
+    if let Some(path) = find_on_path("soffice") {
+        push_if_file(PathBuf::from(path));
+    }
+    if let Some(home) = std::env::var_os("HOME") {
+        let runtime = PathBuf::from(home)
+            .join(".cache/codex-runtimes/codex-primary-runtime/dependencies");
+        push_if_file(runtime.join("bin/override/soffice"));
+        push_if_file(
+            runtime.join(
+                "native/libreoffice-headless/libreoffice/LibreOfficeDev.app/Contents/MacOS/soffice",
+            ),
+        );
+    }
+    for path in [
+        "/Applications/LibreOffice.app/Contents/MacOS/soffice",
+        "/opt/homebrew/bin/soffice",
+        "/usr/local/bin/soffice",
+    ] {
+        push_if_file(PathBuf::from(path));
+    }
+    candidates
 }
 
 #[derive(Debug, Clone)]
@@ -1180,24 +1210,43 @@ fn convert_pdf(
     let out_dir = temp.join("pdf-out");
     fs::create_dir_all(&out_dir).map_err(|e| format!("创建 PDF 临时目录失败：{e}"))?;
 
+    let mut diagnostics = Vec::new();
+
     if let Some(soffice) = tools.soffice.as_deref() {
-        let profile = temp.join("profile");
-        let args = vec![
-            "--headless".to_string(),
-            "--norestore".to_string(),
-            format!("-env:UserInstallation=file://{}", profile.display()),
-            "--convert-to".to_string(),
-            "pdf".to_string(),
-            "--outdir".to_string(),
-            out_dir.to_string_lossy().to_string(),
-            docx_path.to_string_lossy().to_string(),
-        ];
-        match run_process(soffice, &args, tools.soffice_timeout, None, None) {
-            Ok(_) => {
+        let probe_timeout = SOFFICE_PROBE_TIMEOUT.min(tools.soffice_timeout);
+        let probe_ok = match probe_soffice(soffice, probe_timeout) {
+            Ok(version) => {
+                notes.push(format!("soffice 预检通过：{version}"));
+                true
+            }
+            Err(error) => {
+                diagnostics.push(format!("soffice 预检失败（{soffice}）：{error}"));
+                false
+            }
+        };
+        if probe_ok {
+            // 首跑 profile 初始化失败很常见：重试时换一个全新的 UserInstallation。
+            for round in 1..=2 {
+                if round == 2 {
+                    notes.push(
+                        "soffice 首次转换未产出有效 PDF，已换全新 UserInstallation 重试一次。"
+                            .to_string(),
+                    );
+                }
+                let profile = temp.join(format!("profile-{round}"));
+                let _ = fs::remove_dir_all(&profile);
                 let pdf_path = out_dir.join("reading.pdf");
-                if pdf_path.is_file() && pdf_path.metadata().map(|m| m.len() > 0).unwrap_or(false) {
-                    let bytes = fs::read(&pdf_path).map_err(|e| format!("读取 soffice PDF 失败：{e}"))?;
-                    if bytes.starts_with(b"%PDF-") {
+                let _ = fs::remove_file(&pdf_path);
+                let result = run_soffice_convert(
+                    soffice,
+                    &docx_path,
+                    &out_dir,
+                    &profile,
+                    round,
+                    tools.soffice_timeout,
+                );
+                match result {
+                    Ok(bytes) => {
                         let _ = fs::remove_dir_all(&temp);
                         return Ok(Rendered {
                             bytes,
@@ -1206,56 +1255,178 @@ fn convert_pdf(
                             notes,
                         });
                     }
-                    notes.push("soffice 产出的文件不是 PDF 签名，转打印流兜底。".to_string());
-                } else {
-                    notes.push("soffice 未产出 PDF，转打印流兜底。".to_string());
+                    Err(detail) => diagnostics.push(detail),
                 }
-            }
-            Err(error) => {
-                notes.push(format!("soffice 失败或超时，转打印流兜底：{}", clip_text(&error, 120)));
             }
         }
     } else {
-        notes.push("未找到 soffice，直接使用打印流兜底。".to_string());
+        diagnostics.push(
+            "未找到 soffice：已检查 OMNIDESK_SOFFICE、PATH、/Applications/LibreOffice.app、Homebrew 与 Codex runtime override 目录。"
+                .to_string(),
+        );
     }
 
-    let Some(cupsfilter) = tools.cupsfilter.as_deref() else {
-        let _ = fs::remove_dir_all(&temp);
-        return Err(format!("{}\n且本机没有 cupsfilter 打印流兜底。", notes.join(" ")));
-    };
-    let html_path = temp.join("reading.html");
-    fs::write(&html_path, render_docx_html(title, markdown, &style))
-        .map_err(|e| format!("写入打印流 HTML 中间件失败：{e}"))?;
-    let pdf_out = temp.join("print.pdf");
-    let args = vec![
-        "-m".to_string(),
-        "application/pdf".to_string(),
-        html_path.to_string_lossy().to_string(),
-    ];
-    match run_process(cupsfilter, &args, tools.tool_timeout, Some(&pdf_out), None) {
-        Ok(_) if pdf_out.is_file() => {
-            let bytes = fs::read(&pdf_out).map_err(|e| format!("读取打印流 PDF 失败：{e}"))?;
-            if bytes.starts_with(b"%PDF-") {
-                let _ = fs::remove_dir_all(&temp);
-                return Ok(Rendered {
-                    bytes,
-                    engine: "print_flow".to_string(),
-                    simplified: true,
-                    notes,
-                });
+    // cupsfilter 在当前 macOS 不支持 text/html 输入，会静默产出 0 字节文件；
+    // 改为纯文本输入，明确标注简化，并逐一校验大小与 PDF 签名。
+    match tools.cupsfilter.as_deref() {
+        Some(cupsfilter) => {
+            let text_path = temp.join("reading.txt");
+            fs::write(&text_path, render_pdf_plain_text(title, markdown))
+                .map_err(|e| format!("写入打印流纯文本中间件失败：{e}"))?;
+            let pdf_out = temp.join("print.pdf");
+            let _ = fs::remove_file(&pdf_out);
+            let args = vec![
+                "-m".to_string(),
+                "application/pdf".to_string(),
+                text_path.to_string_lossy().to_string(),
+            ];
+            match run_process(cupsfilter, &args, tools.tool_timeout, Some(&pdf_out), None) {
+                Ok(output) if output.success => match inspect_pdf_artifact(&pdf_out) {
+                    Ok(bytes) => {
+                        let _ = fs::remove_dir_all(&temp);
+                        notes.push("打印流纯文本版：不含公文版式与字体层级。".to_string());
+                        return Ok(Rendered {
+                            bytes,
+                            engine: "print_flow".to_string(),
+                            simplified: true,
+                            notes,
+                        });
+                    }
+                    Err(reason) => diagnostics.push(format!("cupsfilter 打印流：{reason}")),
+                },
+                Ok(output) => diagnostics.push(format!(
+                    "cupsfilter 打印流退出码 {}：stderr {}，{}",
+                    output.code.map(|code| code.to_string()).unwrap_or_else(|| "未知".to_string()),
+                    clip_text(&output.stderr, 200),
+                    describe_pdf_artifact(&pdf_out)
+                )),
+                Err(error) => diagnostics.push(format!(
+                    "cupsfilter 打印流失败：{error}，{}",
+                    describe_pdf_artifact(&pdf_out)
+                )),
             }
-            let _ = fs::remove_dir_all(&temp);
-            Err("打印流产出的文件不是 PDF 签名。".to_string())
         }
-        Ok(_) => {
-            let _ = fs::remove_dir_all(&temp);
-            Err("打印流没有产出 PDF。".to_string())
-        }
-        Err(error) => {
-            let _ = fs::remove_dir_all(&temp);
-            Err(format!("{}\n打印流失败：{error}", notes.join(" ")))
-        }
+        None => diagnostics.push("未找到 cupsfilter 打印流兜底。".to_string()),
     }
+
+    let _ = fs::remove_dir_all(&temp);
+    Err(format!(
+        "PDF 导出失败，未写入回执。\n尝试记录：\n- {}\nPDF 暂不可用，可先导出 Word（DOCX）。",
+        diagnostics.join("\n- ")
+    ))
+}
+
+fn probe_soffice(soffice: &str, timeout: Duration) -> Result<String, String> {
+    // 与正式转换使用同一套临时 UserInstallation，避免探测时锁定或写入默认 profile。
+    let temp = temp_dir("soffice-probe")?;
+    let profile = temp.join("profile");
+    let args = vec![
+        format!("-env:UserInstallation=file://{}", profile.display()),
+        "--version".to_string(),
+    ];
+    let result = run_process(soffice, &args, timeout, None, None).and_then(|output| {
+        if !output.success {
+            return Err(format!(
+                "退出码 {}，stderr：{}",
+                output.code.map(|code| code.to_string()).unwrap_or_else(|| "未知".to_string()),
+                clip_text(&output.stderr, 200)
+            ));
+        }
+        let version = output
+            .stdout
+            .lines()
+            .chain(output.stderr.lines())
+            .next()
+            .unwrap_or("版本未知");
+        Ok(clip_text(version, 120))
+    });
+    let _ = fs::remove_dir_all(&temp);
+    result
+}
+
+fn run_soffice_convert(
+    soffice: &str,
+    docx_path: &Path,
+    out_dir: &Path,
+    profile: &Path,
+    round: u32,
+    timeout: Duration,
+) -> Result<Vec<u8>, String> {
+    let args = vec![
+        "--headless".to_string(),
+        "--norestore".to_string(),
+        format!("-env:UserInstallation=file://{}", profile.display()),
+        "--convert-to".to_string(),
+        "pdf".to_string(),
+        "--outdir".to_string(),
+        out_dir.to_string_lossy().to_string(),
+        docx_path.to_string_lossy().to_string(),
+    ];
+    let pdf_path = out_dir.join("reading.pdf");
+    let output = run_process(soffice, &args, timeout, None, None)
+        .map_err(|error| format!("soffice 第 {round} 次转换失败（{soffice}）：{error}"))?;
+    let artifact = describe_pdf_artifact(&pdf_path);
+    let detail = format!(
+        "soffice 第 {round} 次转换（{soffice}，退出码 {}，stderr：{}）",
+        output.code.map(|code| code.to_string()).unwrap_or_else(|| "未知".to_string()),
+        clip_text(&output.stderr, 200)
+    );
+    if !output.success {
+        return Err(format!("{detail}，{artifact}"));
+    }
+    inspect_pdf_artifact(&pdf_path).map_err(|reason| {
+        format!("{detail}：{reason}（{artifact}）")
+    })
+}
+
+fn describe_pdf_artifact(path: &Path) -> String {
+    match fs::metadata(path) {
+        Ok(meta) if meta.len() == 0 => "输出文件 0 字节".to_string(),
+        Ok(meta) => match fs::read(path) {
+            Ok(bytes) if bytes.starts_with(b"%PDF-") => {
+                format!("输出 {} 字节，带 %PDF- 签名", meta.len())
+            }
+            Ok(_) => format!("输出 {} 字节，不是 %PDF- 签名", meta.len()),
+            Err(error) => format!("输出 {} 字节，读取失败：{error}", meta.len()),
+        },
+        Err(_) => "没有产出输出文件".to_string(),
+    }
+}
+
+fn inspect_pdf_artifact(path: &Path) -> Result<Vec<u8>, String> {
+    match fs::metadata(path) {
+        Ok(meta) if meta.len() == 0 => Err("没有产出可用 PDF：文件为 0 字节".to_string()),
+        Ok(meta) => {
+            let bytes = fs::read(path).map_err(|e| format!("读取 PDF 产物失败：{e}"))?;
+            if bytes.starts_with(b"%PDF-") {
+                Ok(bytes)
+            } else {
+                Err(format!("产物 {} 字节，不是 %PDF- 签名", meta.len()))
+            }
+        }
+        Err(_) => Err("没有产出 PDF 文件".to_string()),
+    }
+}
+
+fn render_pdf_plain_text(title: &str, markdown: &str) -> String {
+    let mut out = String::new();
+    let title = plain_text(title.trim());
+    if !title.is_empty() {
+        out.push_str(&title);
+        out.push_str("\n\n");
+    }
+    for block in parse_blocks(markdown) {
+        let text = plain_text(&block.text);
+        if text.trim().is_empty() {
+            continue;
+        }
+        if block.kind == "bullet" {
+            out.push_str("• ");
+        }
+        out.push_str(text.trim());
+        out.push_str("\n\n");
+    }
+    out
 }
 
 fn python_has_docx(python: &str) -> bool {
@@ -1271,12 +1442,8 @@ fn python_has_docx(python: &str) -> bool {
 
 struct ProcessOutput {
     success: bool,
-    #[allow(dead_code)]
     code: Option<i32>,
-    #[allow(dead_code)]
     stdout: String,
-    /// 保留给诊断；当前调用方不读取（只用于排查外部进程失败）。
-    #[allow(dead_code)]
     stderr: String,
 }
 
@@ -1593,6 +1760,15 @@ mod tests {
         writing_store::transition_writing_status(
             &fixture.work,
             &task.writing_id,
+            writing_store::STATUS_FACT_CHECKING,
+            false,
+            Some("虚构章节确认完成"),
+            NOW + 3.5,
+        )
+        .unwrap();
+        writing_store::transition_writing_status(
+            &fixture.work,
+            &task.writing_id,
             writing_store::STATUS_PENDING_REVIEW,
             false,
             Some("虚构核验完成"),
@@ -1683,6 +1859,7 @@ mod tests {
             source_id: "m-613".to_string(),
             quote: "完成三处试点".to_string(),
             linked_at: "2026-11-09T00:00:00Z".to_string(),
+            superseded: None,
         }
     }
 
@@ -1719,6 +1896,7 @@ mod tests {
                 fact_text: Some("这是虚构判断".to_string()),
                 resolution: writing_records::ResolutionStatus::Unresolved,
                 checked_at: "2026-11-09T00:00:00Z".to_string(),
+                superseded: None,
             },
             writing_records::FactCheckRecord {
                 record_id: "fc-2".to_string(),
@@ -1730,6 +1908,7 @@ mod tests {
                 fact_text: Some("虚构数字 3 处".to_string()),
                 resolution: writing_records::ResolutionStatus::Accepted,
                 checked_at: "2026-11-09T00:00:00Z".to_string(),
+                superseded: None,
             },
         ];
         let out = build_working_markdown(markdown, &records);
@@ -2103,7 +2282,7 @@ mod tests {
 
     #[cfg(unix)]
     #[test]
-    fn pdf_soffice_timeout_reports_without_fake_success() {
+    fn pdf_soffice_probe_timeout_reports_without_fake_success() {
         let fixture = Fixture::new("pdf-timeout");
         let textutil = fixture.base.join("textutil.sh");
         write_script(&textutil, "printf 'PK-fake-docx' > \"$5\"");
@@ -2117,9 +2296,184 @@ mod tests {
             ..idle_tools()
         };
         let error = convert_pdf("虚构标题", "虚构正文。", &fixture.config, &tools).unwrap_err();
+        assert!(error.contains("soffice 预检失败"), "{error}");
         assert!(error.contains("未完成"), "{error}");
-        assert!(error.contains("cupsfilter"), "{error}");
-        assert!(error.contains("超时"), "{error}");
+        assert!(error.contains("未找到 cupsfilter"), "{error}");
+        assert!(error.contains("未写入回执"), "{error}");
+        assert!(error.contains("可先导出 Word"), "{error}");
+    }
+
+    #[cfg(unix)]
+    fn failing_soffice_script() -> String {
+        "for arg in \"$@\"; do\n\
+if [ \"$arg\" = \"--version\" ]; then echo 'LibreOfficeTest 9.9'; exit 0; fi\n\
+done\n\
+outdir=\"\"\n\
+while [ $# -gt 0 ]; do\n\
+  if [ \"$1\" = \"--outdir\" ]; then outdir=\"$2\"; shift; fi\n\
+  shift\n\
+done\n\
+echo 'fake stderr detail' >&2\n\
+printf 'not-a-pdf' > \"$outdir/reading.pdf\""
+            .to_string()
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn pdf_non_signature_output_is_rejected_with_full_diagnostics() {
+        let fixture = Fixture::new("pdf-non-signature");
+        let textutil = fixture.base.join("textutil.sh");
+        write_script(&textutil, "printf 'PK-fake-docx' > \"$5\"");
+        let soffice = fixture.base.join("soffice.sh");
+        write_script(&soffice, &failing_soffice_script());
+        let tools = ExportTools {
+            textutil: Some(textutil.to_string_lossy().to_string()),
+            soffice: Some(soffice.to_string_lossy().to_string()),
+            soffice_timeout: Duration::from_secs(5),
+            tool_timeout: Duration::from_secs(5),
+            ..idle_tools()
+        };
+        let error = convert_pdf("虚构标题", "虚构正文。", &fixture.config, &tools).unwrap_err();
+        let soffice_path = soffice.to_string_lossy().to_string();
+        assert!(error.contains("第 1 次转换"), "{error}");
+        assert!(error.contains("第 2 次转换"), "{error}");
+        assert!(error.contains(&soffice_path), "{error}");
+        assert!(error.contains("退出码 0"), "{error}");
+        assert!(error.contains("fake stderr detail"), "{error}");
+        assert!(error.contains("输出 9 字节"), "{error}");
+        assert!(error.contains("不是 %PDF- 签名"), "{error}");
+        assert!(error.contains("未写入回执"), "{error}");
+        assert!(error.contains("可先导出 Word"), "{error}");
+        assert!(!error.contains("%PDF-1"), "错误信息不应伪装成功：{error}");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn pdf_soffice_retries_with_fresh_profile_before_success() {
+        let fixture = Fixture::new("pdf-retry");
+        let textutil = fixture.base.join("textutil.sh");
+        write_script(&textutil, "printf 'PK-fake-docx' > \"$5\"");
+        let soffice = fixture.base.join("soffice.sh");
+        let counter = fixture.base.join("soffice-calls");
+        let body = format!(
+            "for arg in \"$@\"; do\n\
+if [ \"$arg\" = \"--version\" ]; then echo 'LibreOfficeTest 9.9'; exit 0; fi\n\
+done\n\
+outdir=\"\"\n\
+while [ $# -gt 0 ]; do\n\
+  if [ \"$1\" = \"--outdir\" ]; then outdir=\"$2\"; shift; fi\n\
+  shift\n\
+done\n\
+n=0\n\
+if [ -f \"{counter}\" ]; then n=$(cat \"{counter}\"); fi\n\
+n=$((n + 1))\n\
+echo \"$n\" > \"{counter}\"\n\
+if [ \"$n\" -eq 1 ]; then printf 'not-a-pdf' > \"$outdir/reading.pdf\"; exit 0; fi\n\
+printf '%%PDF-1.7 retry-ok' > \"$outdir/reading.pdf\"",
+            counter = counter.display()
+        );
+        write_script(&soffice, &body);
+        let tools = ExportTools {
+            textutil: Some(textutil.to_string_lossy().to_string()),
+            soffice: Some(soffice.to_string_lossy().to_string()),
+            soffice_timeout: Duration::from_secs(5),
+            tool_timeout: Duration::from_secs(5),
+            ..idle_tools()
+        };
+        let rendered = convert_pdf("虚构标题", "虚构正文。", &fixture.config, &tools).unwrap();
+        assert_eq!(rendered.engine, "soffice");
+        assert!(rendered.bytes.starts_with(b"%PDF-"));
+        assert!(rendered.notes.iter().any(|note| note.contains("重试")), "{:?}", rendered.notes);
+        assert_eq!(fs::read_to_string(&counter).unwrap().trim(), "2");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn pdf_cupsfilter_zero_byte_output_is_rejected() {
+        let fixture = Fixture::new("pdf-cups-zero");
+        let textutil = fixture.base.join("textutil.sh");
+        write_script(&textutil, "printf 'PK-fake-docx' > \"$5\"");
+        let cupsfilter = fixture.base.join("cupsfilter.sh");
+        write_script(&cupsfilter, "exit 0");
+        let tools = ExportTools {
+            textutil: Some(textutil.to_string_lossy().to_string()),
+            cupsfilter: Some(cupsfilter.to_string_lossy().to_string()),
+            tool_timeout: Duration::from_secs(5),
+            ..idle_tools()
+        };
+        let error = convert_pdf("虚构标题", "虚构正文。", &fixture.config, &tools).unwrap_err();
+        assert!(error.contains("cupsfilter 打印流"), "{error}");
+        assert!(error.contains("0 字节"), "{error}");
+        assert!(error.contains("未写入回执"), "{error}");
+        assert!(error.contains("可先导出 Word"), "{error}");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn pdf_failure_does_not_record_export_receipt() {
+        let (fixture, task) = finalized_fixture(
+            "pdf-no-receipt",
+            "本期完成三处试点，数据仅用于测试。",
+            false,
+        );
+        let textutil = fixture.base.join("textutil.sh");
+        write_script(&textutil, "printf 'PK-fake-docx' > \"$5\"");
+        let soffice = fixture.base.join("soffice.sh");
+        write_script(&soffice, &failing_soffice_script());
+        let tools = ExportTools {
+            textutil: Some(textutil.to_string_lossy().to_string()),
+            soffice: Some(soffice.to_string_lossy().to_string()),
+            soffice_timeout: Duration::from_secs(5),
+            tool_timeout: Duration::from_secs(5),
+            ..idle_tools()
+        };
+        let dir = target_dir(&fixture);
+        let request = export_request(&task, FORMAT_PDF, None, &dir);
+        let error = export_writing(
+            &fixture.work,
+            &fixture.base,
+            &fixture.config,
+            &request,
+            &RulePolicy::clean(),
+            &tools,
+            NOW + 10.0,
+        )
+        .unwrap_err();
+        assert!(error.contains("可先导出 Word"), "{error}");
+        let manifest = document_store::read_manifest(&fixture.work, &task.writing_id).unwrap();
+        assert!(manifest.export_receipts.is_empty(), "失败不得写入回执");
+        assert_eq!(fs::read_dir(fixture.base.join("out")).unwrap().count(), 0);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    #[ignore = "需要本机真实 soffice 与 textutil，仅在人工验收时运行"]
+    fn pdf_real_soffice_smoke_on_this_machine() {
+        let (fixture, task) = finalized_fixture(
+            "pdf-real",
+            "本期完成三处试点，数据仅用于测试。\n\n第二段虚构说明。",
+            false,
+        );
+        let tools = ExportTools::discover();
+        assert!(tools.soffice.is_some(), "本机应能发现 soffice");
+        let dir = target_dir(&fixture);
+        let request = export_request(&task, FORMAT_PDF, None, &dir);
+        let outcome = export_writing(
+            &fixture.work,
+            &fixture.base,
+            &fixture.config,
+            &request,
+            &RulePolicy::clean(),
+            &tools,
+            NOW + 10.0,
+        )
+        .unwrap();
+        let bytes = fs::read(&outcome.path).unwrap();
+        assert_eq!(outcome.engine, "soffice");
+        assert!(bytes.starts_with(b"%PDF-"));
+        assert!(outcome.notes.iter().any(|note| note.contains("预检通过")), "{:?}", outcome.notes);
+        let manifest = document_store::read_manifest(&fixture.work, &task.writing_id).unwrap();
+        assert_eq!(manifest.export_receipts.last().unwrap().path, outcome.path);
     }
 
     #[test]

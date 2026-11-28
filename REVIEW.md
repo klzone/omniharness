@@ -1,3 +1,15 @@
+## OD-WT-800 沉浸式写作工作台 6A-6E 验收（2026-11-29，ARCHITECT）：通过（源码 diff + 全量复跑；真实窗口体验验收待用户）
+
+**范围：** 写作分页按专项评估（docs/od-wt-800-immersive-writing-evaluation.md）完成 6A 正文画布与草稿层、6B AI 助手侧栏、6C 模型解耦与三层风格、6D 审校模式与 PDF 修复、6E 三入口与专题研究。Phase 1-5（知识候选、简报编辑、审阅接入、状态断点、素材停用、知识/素材选段注入、风格卡基座、写前思考）已含在内。版本 0.2.69。
+
+**复跑（script，ARCHITECT 亲自）：** cargo test --lib 1486 passed / 0 failed / 2 ignored；npx tsc --noEmit 0；npm run test 150/150；npm run build 0；engine adapter unittest 107/107；verify_writing_094 145/145；verify_writing_store_601 25/25；verify_writing_ui_610 39/39；verify_writing_editor_611 28/28；verify_writing_review_612 40/40；verify_writing_export_613 29/29；verify_writing_archive_614 23/23；verify_hardening_2043 77/77（命令基线 324）；verify_security_phase4 43/43。
+
+**主要取舍（均已记录）：** 批量审校用「逐条版本+整体恢复」替代后端单版本提交；流式输出留后续（轮询+停止）；「默认」模型作用域诚实降级为跳首页设置（不在写作页重启引擎）；对话来源记录用需求首行降级方案；助手上下文裁剪优先级与严重度映射由实施确定并经主 Agent 认可。
+
+**未验证：** 真实 Tauri 窗口全流程点击（专注模式/草稿恢复/助手动作/批量审校/研究链路/PDF 导出）；真实模型各能力输出质量；Windows 实机；真实数据根未写入。
+
+---
+
 ## OD-PRJ-602 复核（2026-11-23，ARCHITECT 复核 BUILDER 交付）：通过（源码 diff + 本机复跑）
 ## OD-0255 复核（2026-11-24，主 Agent 实施并自检）：通过（源码 diff + 本机复跑）
 

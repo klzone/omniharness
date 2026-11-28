@@ -9,6 +9,10 @@
 //! 其余行字节不动。recompute_hint 是纯函数，只返回应存在的引用记录骨架，
 //! 不落盘（609 消费）。
 //!
+//! OD-WT-718：素材移出素材库时，为引用它的历史记录追加 superseded 标记行
+//! （{"supersedes":{record_id,at,material_id,reason}}）。历史行不改写，读取时
+//! 按 record_id 合并成派生状态；把素材文件放回素材库不会自动清除标记。
+//!
 //! 证据等级：本文件为 static（源码事实）；模块内测试为 script（cargo test 运行）。
 
 use std::fs;
@@ -245,6 +249,8 @@ fn labels_of<T: Copy>(items: &[T], label: fn(T) -> &'static str) -> String {
 }
 
 /// 段落引用记录（citations.jsonl 的一行）。
+///
+/// `superseded` 是读取时按追加标记合并出的派生状态，历史行本身不写这个字段。
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct CitationRecord {
     pub record_id: String,
@@ -258,7 +264,23 @@ pub struct CitationRecord {
     /// 引用原文（连续片段）。
     pub quote: String,
     pub linked_at: String,
+    /// 来源已停用时为 Some；由 superseded 标记行合并，不写回历史行。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub superseded: Option<SupersededSource>,
 }
+
+/// 来源停用派生状态：素材移出素材库后，历史引用按此标记显示「已停用」。
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SupersededSource {
+    /// 停用时间（UTC ISO 8601）。
+    pub at: String,
+    /// 被移出的素材编号。
+    pub material_id: String,
+    /// 停用原因：用户删除理由或默认说明。
+    pub reason: String,
+}
+
+const MAX_SUPERSEDE_REASON_CHARS: usize = 200;
 
 /// 追加引用的输入；record_id 缺省时由宿主生成。
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -294,6 +316,9 @@ pub struct FactCheckRecord {
     pub fact_text: Option<String>,
     pub resolution: ResolutionStatus,
     pub checked_at: String,
+    /// 依据中有素材被移出素材库时由追加标记合并而来，不写回历史行。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub superseded: Option<SupersededSource>,
 }
 
 /// 追加核验的输入；resolution 固定从「未处理」开始。
@@ -346,6 +371,7 @@ impl CitationSkeleton {
             source_id: self.source_id.clone(),
             quote: self.quote.clone(),
             linked_at: linked_at.to_string(),
+            superseded: None,
         }
     }
 }
@@ -468,15 +494,23 @@ fn append_json_line(path: &Path, line: &str) -> Result<(), String> {
         .map_err(|e| format!("追加记录失败（{}）：{e}", path.display()))
 }
 
-fn read_jsonl<T: DeserializeOwned>(path: &Path) -> Result<Vec<T>, String> {
+/// 读取带 superseded 标记的 JSONL：记录与标记分开返回，标记不冒充记录。
+fn read_marked_jsonl<T: DeserializeOwned>(
+    path: &Path,
+) -> Result<(Vec<T>, Vec<SupersedeMark>), String> {
     if !path.exists() {
-        return Ok(Vec::new());
+        return Ok((Vec::new(), Vec::new()));
     }
     let raw = fs::read_to_string(path)
         .map_err(|e| format!("读取写作记录失败（{}）：{e}", path.display()))?;
     let mut items = Vec::new();
+    let mut marks = Vec::new();
     for (index, line) in raw.lines().enumerate() {
         if line.trim().is_empty() {
+            continue;
+        }
+        if let Ok(mark) = serde_json::from_str::<SupersedeLine>(line) {
+            marks.push(mark.supersedes);
             continue;
         }
         let item = serde_json::from_str::<T>(line).map_err(|e| {
@@ -488,7 +522,34 @@ fn read_jsonl<T: DeserializeOwned>(path: &Path) -> Result<Vec<T>, String> {
         })?;
         items.push(item);
     }
-    Ok(items)
+    Ok((items, marks))
+}
+
+/// superseded 标记行：`{"supersedes":{"record_id":...,"at":...,"material_id":...,"reason":...}}`。
+#[derive(Debug, Clone, Serialize, Deserialize)]
+struct SupersedeLine {
+    supersedes: SupersedeMark,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+struct SupersedeMark {
+    record_id: String,
+    at: String,
+    material_id: String,
+    reason: String,
+}
+
+/// 一条记录对应最早一次停用标记；同一记录被多次标记时以停用时间为准取最早。
+fn superseded_for(marks: &[SupersedeMark], record_id: &str) -> Option<SupersededSource> {
+    marks
+        .iter()
+        .filter(|mark| mark.record_id == record_id)
+        .min_by(|a, b| a.at.cmp(&b.at))
+        .map(|mark| SupersededSource {
+            at: mark.at.clone(),
+            material_id: mark.material_id.clone(),
+            reason: mark.reason.clone(),
+        })
 }
 
 fn validate_basis(
@@ -534,6 +595,7 @@ pub fn append_citation(
         source_id,
         quote,
         linked_at: crate::task_shell::utc_iso8601(now),
+        superseded: None,
     };
     let line = serde_json::to_string(&record).map_err(|e| format!("序列化引用记录失败：{e}"))?;
     append_json_line(&citations_path(root, writing_id)?, &line)?;
@@ -582,14 +644,102 @@ pub fn append_fact_check(
         fact_text,
         resolution: ResolutionStatus::Unresolved,
         checked_at: crate::task_shell::utc_iso8601(now),
+        superseded: None,
     };
     let line = serde_json::to_string(&record).map_err(|e| format!("序列化核验记录失败：{e}"))?;
     append_json_line(&factcheck_path(root, writing_id)?, &line)?;
     Ok(record)
 }
 
+/// material_delete 级联：把引用被移出素材的历史记录追加 superseded 标记。
+///
+/// 只追加标记行，不改写历史行；同一记录同一素材重复调用不重复追加。
+/// 返回本次新增的标记行数。把素材文件放回素材库不会自动清除标记。
+pub fn mark_material_references_superseded(
+    root: &Path,
+    writing_id: &str,
+    material_id: &str,
+    reason: &str,
+    now: f64,
+) -> Result<usize, String> {
+    let material_id = validate_source_id(material_id)?;
+    let trimmed: String = reason.trim().chars().take(MAX_SUPERSEDE_REASON_CHARS).collect();
+    let reason = if trimmed.is_empty() {
+        "素材已移出素材库".to_string()
+    } else {
+        trimmed
+    };
+    let at = crate::task_shell::utc_iso8601(now);
+    let mut appended = 0usize;
+
+    let citation_path = citations_path(root, writing_id)?;
+    let (citations, marks) = read_marked_jsonl::<CitationRecord>(&citation_path)?;
+    for record in &citations {
+        if record.source_kind == CitationSourceKind::Material && record.source_id == material_id {
+            appended += append_supersede_mark(
+                &citation_path,
+                &record.record_id,
+                &material_id,
+                &at,
+                &reason,
+                &marks,
+            )?;
+        }
+    }
+
+    let fact_path = factcheck_path(root, writing_id)?;
+    let (checks, marks) = read_marked_jsonl::<FactCheckRecord>(&fact_path)?;
+    for record in &checks {
+        let references_material = record.basis.iter().any(|basis| {
+            basis.source_kind == CitationSourceKind::Material && basis.source_id == material_id
+        });
+        if references_material {
+            appended += append_supersede_mark(
+                &fact_path,
+                &record.record_id,
+                &material_id,
+                &at,
+                &reason,
+                &marks,
+            )?;
+        }
+    }
+    Ok(appended)
+}
+
+fn append_supersede_mark(
+    path: &Path,
+    record_id: &str,
+    material_id: &str,
+    at: &str,
+    reason: &str,
+    existing: &[SupersedeMark],
+) -> Result<usize, String> {
+    if existing
+        .iter()
+        .any(|mark| mark.record_id == record_id && mark.material_id == material_id)
+    {
+        return Ok(0);
+    }
+    let line = serde_json::to_string(&SupersedeLine {
+        supersedes: SupersedeMark {
+            record_id: record_id.to_string(),
+            at: at.to_string(),
+            material_id: material_id.to_string(),
+            reason: reason.to_string(),
+        },
+    })
+    .map_err(|e| format!("序列化停用标记失败：{e}"))?;
+    append_json_line(path, &line)?;
+    Ok(1)
+}
+
 pub fn list_citations(root: &Path, writing_id: &str) -> Result<Vec<CitationRecord>, String> {
-    read_jsonl(&citations_path(root, writing_id)?)
+    let (mut records, marks) = read_marked_jsonl::<CitationRecord>(&citations_path(root, writing_id)?)?;
+    for record in &mut records {
+        record.superseded = superseded_for(&marks, &record.record_id);
+    }
+    Ok(records)
 }
 
 /// 按段落查询引用；章节号与段落序号都精确匹配。
@@ -621,7 +771,12 @@ pub fn list_citations_for_source(
 }
 
 pub fn list_fact_checks(root: &Path, writing_id: &str) -> Result<Vec<FactCheckRecord>, String> {
-    read_jsonl(&factcheck_path(root, writing_id)?)
+    let (mut records, marks) =
+        read_marked_jsonl::<FactCheckRecord>(&factcheck_path(root, writing_id)?)?;
+    for record in &mut records {
+        record.superseded = superseded_for(&marks, &record.record_id);
+    }
+    Ok(records)
 }
 
 pub fn list_fact_checks_for_paragraph(
@@ -1042,6 +1197,7 @@ mod tests {
             fact_text: None,
             resolution: ResolutionStatus::Unresolved,
             checked_at: crate::task_shell::utc_iso8601(NOW),
+            superseded: None,
         };
         let malformed = "not-json-tail";
         let raw = format!(
@@ -1190,6 +1346,117 @@ mod tests {
             },
         ];
         assert!(recompute_hint(&paragraphs, &citations).is_empty());
+    }
+
+    #[test]
+    fn material_delete_marks_references_without_rewriting_history() {
+        let temp = TempRoot::new("supersede");
+        let affected =
+            append_citation(&temp.path, "wt-718-a", &citation(1, 1, "被删素材引用。"), NOW)
+                .unwrap();
+        let mut other = citation(1, 2, "其它素材引用。");
+        other.source_id = "mat-synthetic-002".to_string();
+        let untouched = append_citation(&temp.path, "wt-718-a", &other, NOW).unwrap();
+        let check = append_fact_check(
+            &temp.path,
+            "wt-718-a",
+            &fact(CheckConclusion::DirectSource),
+            NOW,
+        )
+        .unwrap();
+        let citation_path = citations_path(&temp.path, "wt-718-a").unwrap();
+        let fact_path = factcheck_path(&temp.path, "wt-718-a").unwrap();
+        let citation_history = fs::read_to_string(&citation_path).unwrap();
+        let fact_history = fs::read_to_string(&fact_path).unwrap();
+
+        let appended = mark_material_references_superseded(
+            &temp.path,
+            "wt-718-a",
+            "mat-synthetic-001",
+            "使用中剔除",
+            NOW,
+        )
+        .unwrap();
+        assert_eq!(appended, 2, "一条引用与一条核验各追加一条标记");
+
+        let citation_after = fs::read_to_string(&citation_path).unwrap();
+        assert!(
+            citation_after.starts_with(&citation_history),
+            "历史行必须保持原样：{citation_after}"
+        );
+        assert_eq!(citation_after.lines().count(), 3, "两条引用 + 一条标记");
+        let fact_after = fs::read_to_string(&fact_path).unwrap();
+        assert!(
+            fact_after.starts_with(&fact_history),
+            "历史行必须保持原样：{fact_after}"
+        );
+        assert_eq!(fact_after.lines().count(), 2, "一条核验 + 一条标记");
+        assert!(citation_after.contains("\"supersedes\""), "{citation_after}");
+        assert!(fact_after.contains("\"supersedes\""), "{fact_after}");
+
+        let listed = list_citations(&temp.path, "wt-718-a").unwrap();
+        assert_eq!(listed.len(), 2, "标记行不能冒充引用记录");
+        let affected_view = listed
+            .iter()
+            .find(|record| record.record_id == affected.record_id)
+            .unwrap();
+        let superseded = affected_view.superseded.as_ref().unwrap();
+        assert_eq!(superseded.material_id, "mat-synthetic-001");
+        assert_eq!(superseded.reason, "使用中剔除");
+        assert_eq!(superseded.at, crate::task_shell::utc_iso8601(NOW));
+        assert_eq!(affected_view.quote, affected.quote, "引用原文不变");
+        assert_eq!(affected_view.linked_at, affected.linked_at);
+        let untouched_view = listed
+            .iter()
+            .find(|record| record.record_id == untouched.record_id)
+            .unwrap();
+        assert!(untouched_view.superseded.is_none());
+
+        let checks = list_fact_checks(&temp.path, "wt-718-a").unwrap();
+        assert_eq!(checks.len(), 1);
+        assert_eq!(checks[0].record_id, check.record_id);
+        assert_eq!(checks[0].conclusion, CheckConclusion::DirectSource);
+        assert!(checks[0].superseded.is_some());
+
+        let again = mark_material_references_superseded(
+            &temp.path,
+            "wt-718-a",
+            "mat-synthetic-001",
+            "使用中剔除",
+            NOW + 1.0,
+        )
+        .unwrap();
+        assert_eq!(again, 0, "重复标记不追加新行");
+        assert_eq!(fs::read_to_string(&citation_path).unwrap().lines().count(), 3);
+    }
+
+    #[test]
+    fn update_resolution_keeps_supersede_marks() {
+        let temp = TempRoot::new("supersede-resolve");
+        let record = append_fact_check(
+            &temp.path,
+            "wt-718-c",
+            &fact(CheckConclusion::DirectSource),
+            NOW,
+        )
+        .unwrap();
+        mark_material_references_superseded(
+            &temp.path,
+            "wt-718-c",
+            "mat-synthetic-001",
+            "使用中剔除",
+            NOW,
+        )
+        .unwrap();
+        let updated =
+            update_resolution(&temp.path, "wt-718-c", &record.record_id, "已接受").unwrap();
+        assert_eq!(updated.resolution, ResolutionStatus::Accepted);
+        let raw = fs::read_to_string(factcheck_path(&temp.path, "wt-718-c").unwrap()).unwrap();
+        assert!(raw.contains("\"supersedes\""), "标记行不能被处理动作丢掉：{raw}");
+        assert_eq!(raw.lines().count(), 2);
+        let listed = list_fact_checks(&temp.path, "wt-718-c").unwrap();
+        assert_eq!(listed.len(), 1);
+        assert!(listed[0].superseded.is_some());
     }
 
     #[test]

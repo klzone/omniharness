@@ -5,6 +5,7 @@
 
 覆盖：两个新组件的导出接口、609 核验 IPC 复用、八类结论筛选与统计条、
 单条定位与三种处理动作、口径冲突显式并列不合并、608 版本列表/对比/恢复、
+十维审阅面板的提示词/模型/修订预览/确认应用闭环、habit 检查类型补齐、
 恢复确认弹窗、定稿按钮门禁与缺失状态迁移通道的诚实标记、三类空态、
 四组件已挂载任务详情、runtime/ 零改动、无新增豁免、无 AI 定稿写通道。
 
@@ -49,10 +50,15 @@ def main() -> int:
 
     fact_path = SRC / "shell" / "WritingFactCheckPanel.tsx"
     version_path = SRC / "shell" / "WritingVersionPanel.tsx"
+    review_path = SRC / "shell" / "WritingReviewPanel.tsx"
     studio_path = SRC / "shell" / "WritingStudio.tsx"
     workbench_path = SRC / "shell" / "WritingWorkbench.tsx"
     fact = fact_path.read_text(encoding="utf-8")
     version = version_path.read_text(encoding="utf-8")
+    review = review_path.read_text(encoding="utf-8") if review_path.exists() else ""
+    types = (SRC / "types.ts").read_text(encoding="utf-8")
+    desk_tsx = (SRC / "shell" / "WritingDesk.tsx").read_text(encoding="utf-8")
+    assistant_rail = (SRC / "shell" / "WritingAssistantRail.tsx").read_text(encoding="utf-8")
     studio = studio_path.read_text(encoding="utf-8")
     workbench = workbench_path.read_text(encoding="utf-8")
     lib = (REPO / "desktop" / "src-tauri" / "src" / "lib.rs").read_text(encoding="utf-8")
@@ -184,6 +190,93 @@ def main() -> int:
             "prompt",
         ]),
         "核验面板不碰审阅、生成或模型通道",
+    )
+    dimensions = [
+        "事实准确性",
+        "数据准确性",
+        "政策制度表述",
+        "逻辑结构",
+        "章节衔接",
+        "内容重复",
+        "语言表达",
+        "文字规范",
+        "篇幅",
+        "与写作要求一致性",
+    ]
+    check(
+        "review_panel_api_reuse",
+        review_path.exists()
+        and "export function WritingReviewPanel" in review
+        and "shell.writingReview" in review
+        and "shell.writingSectionRevise" in review
+        and "shell.writingReviewApplyFinding" in review
+        and "invoke(" not in review
+        and "@tauri-apps/api" not in review,
+        "审阅面板只经 api 复用 writing_review / 607 修订 / apply_finding，无直连 IPC",
+    )
+    check(
+        "review_panel_model_flow",
+        "host.submitTask" in review
+        and 'intent: "material_writing"' in review
+        and "shell.prepareWorkspaceDir" in review
+        and "TERMINAL_STATES" in review
+        and "taskResult(receipt.omni_task_id)" in review,
+        "界面侧按章节生成同款流程提交模型并轮询任务结果",
+    )
+    check(
+        "review_panel_dimensions_and_fields",
+        all(label in review for label in dimensions)
+        and "data-review-dimension" in review
+        and "data-review-description" in review
+        and "data-review-suggestion" in review
+        and "第 {finding.section_no} 章 · 第 {finding.paragraph_no} 段" in review,
+        "十维白名单与维度徽标、章节/段落定位、描述、建议均上屏",
+    )
+    check(
+        "review_panel_empty_state",
+        'data-review-empty="no-findings"' in review
+        and "未发现十维问题" in review
+        and "未发现十维问题。" in review,
+        "无问题时给「未发现十维问题」真实空态",
+    )
+    review_start = review.split("const startReview = async", 1)[1].split("const prepareRevision", 1)[0]
+    review_apply = review.split("const applyRevision = async", 1)[1].split("const appliedCount", 1)[0]
+    check(
+        "review_apply_not_automatic",
+        "writingReviewApplyFinding" not in review_start
+        and "useEffect" not in review
+        and "writingReviewApplyFinding" in review_apply
+        and 'data-review-confirm-apply' in review
+        and "确认后才写入正文并新建版本。" in review,
+        "审阅与修订都停在预览；只有用户点确认应用才落盘",
+    )
+    check(
+        "review_revision_kind_mapping",
+        "writingSectionRevise" in review
+        and "instruction_kind: reviseKindFor(finding)" in review
+        and "instruction: finding.suggestion" in review
+        and "paragraph_no: finding.paragraph_no" in review
+        and 'return "扩展"' in review,
+        "问题建议映射到 607 五类修订，默认扩展并带建议原文",
+    )
+    check(
+        "review_habits_type",
+        "interface HabitCheckReport" in types
+        and "interface HabitCheckViolation" in types
+        and "habits?: HabitCheckReport;" in types,
+        "types.ts 补齐 WritingReviewPrompt.habits 与习惯检查回执类型",
+    )
+    check(
+        "review_drawer_wired",
+        'kind: "review"' in desk_tsx
+        and 'import { WritingReviewPanel } from "./WritingReviewPanel";' in desk_tsx
+        and "<WritingReviewPanel" in desk_tsx
+        and "onOpenVersions={() => setDrawer({ kind: \"versions\" })}" in desk_tsx
+        and "data-review-open-versions" in review
+        and 'run: () => setDrawer({ kind: "review" })' in desk_tsx
+        and 'case "review"' in desk_tsx
+        and 'case "versions"' in desk_tsx,
+        "写作台新增审阅抽屉：待审核下一步与提交审阅进入审阅，版本面板入口保留",
     )
     check(
         "version_api_reuse",
@@ -322,6 +415,48 @@ def main() -> int:
         "no_fake_test_data",
         all(token not in fact + version for token in ["13800138000", "110101", "张三", "李四"]),
         "组件源码不含真实或虚构的个人数据夹具",
+    )
+    check(
+        "assistant_consistency_and_deep_review",
+        "writingConsistencyCheck" in assistant_rail
+        and 'data-writing-consistency-item=' in assistant_rail
+        and "深度审阅" in assistant_rail
+        and "onOpenReview" in assistant_rail
+        and 'kind: "review"' in desk_tsx
+        and "WritingAssistantRail" in desk_tsx,
+        "助手审校页签复用一致性检查并跳转十维审阅",
+    )
+
+    review_workspace_path = SRC / "shell" / "WritingReviewWorkspace.tsx"
+    review_workspace = (
+        review_workspace_path.read_text(encoding="utf-8")
+        if review_workspace_path.exists()
+        else ""
+    )
+    check(
+        "review_workspace_single_apply_path",
+        "export function WritingReviewWorkspace" in review_workspace
+        and "writingSectionRevise" in review_workspace
+        and "writingReviewApplyFinding" in review_workspace
+        and "data-review-confirm-apply" in review_workspace,
+        "审校工作区逐条应用沿用 607 修订预览与 608 确认应用",
+    )
+    check(
+        "review_workspace_batch_single_version_undo",
+        "writingVersionList" in review_workspace
+        and "writingVersionRestore" in review_workspace
+        and "data-review-batch-progress" in review_workspace
+        and "data-review-batch-undo" in review_workspace
+        and "confirmed: true" in review_workspace,
+        "批量前记录当前版本号，结束后可显式恢复到该版本",
+    )
+    check(
+        "review_mode_switch_and_readonly",
+        'data-writing-mode={key}' in desk_tsx
+        and 'readOnly={readOnly || viewMode === "review"}' in desk_tsx
+        and "WritingReviewWorkspace" in desk_tsx
+        and "locateTarget" in (SRC / "shell" / "WritingCanvas.tsx").read_text(encoding="utf-8"),
+        "写作 / 审校分段开关；审校模式正文只读并可定位",
     )
 
     failed = [name for name, ok, _ in CHECKS if not ok]

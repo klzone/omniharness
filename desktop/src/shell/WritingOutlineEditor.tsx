@@ -11,6 +11,7 @@ import { useEffect, useMemo, useState } from "react";
 
 import { host, shell } from "../api";
 import { Icon } from "../components/Icon";
+import { useWritingSubmitSettings, type WritingSubmitSettings } from "./writingModelContext";
 import {
   TERMINAL_STATES,
   type WritingCollectItem,
@@ -134,7 +135,11 @@ function normalizeOutline(outline: WritingOutline): WritingOutline {
 }
 
 /** 606 只返回提示词；模型调用与等待仍由界面侧承担。 */
-async function runOutlinePrompt(prompt: string, onTick: (seconds: number) => void): Promise<string> {
+async function runOutlinePrompt(
+  prompt: string,
+  onTick: (seconds: number) => void,
+  settings: WritingSubmitSettings,
+): Promise<string> {
   const workspace = await shell.prepareWorkspaceDir();
   if (!workspace.ok || !workspace.workspace_dir) {
     throw new Error(workspace.error || "宿主未返回可用工作目录。");
@@ -143,7 +148,14 @@ async function runOutlinePrompt(prompt: string, onTick: (seconds: number) => voi
     promptText: prompt,
     intent: "material_writing",
     workspaceDir: workspace.workspace_dir,
+    engineSessionId: settings.engineSessionId,
+    provider: settings.provider,
+    model: settings.model,
+    reasoningEffort: settings.reasoningEffort,
+    effortEvidence: settings.effortEvidence,
   });
+  if (receipt.engine_session_id) settings.onEngineSession?.(receipt.engine_session_id);
+  settings.onSubmitStarted?.();
   let status = await host.taskStatus(receipt.omni_task_id);
   for (let i = 0; i < 900 && !TERMINAL_STATES.includes(status.status); i += 1) {
     await sleep(1000);
@@ -253,6 +265,7 @@ export function WritingOutlineEditor({
   onOutlineConfirmed,
   className,
 }: WritingOutlineEditorProps) {
+  const submitSettings = useWritingSubmitSettings();
   const [mode, setMode] = useState<Mode>("empty");
   const [phase, setPhase] = useState<Phase>("idle");
   const [outline, setOutline] = useState<WritingOutline | null>(null);
@@ -395,8 +408,10 @@ export function WritingOutlineEditor({
       setMessage(
         "模型生成中… " + prompt.material_count + " 条素材 · " + prompt.knowledge_count + " 条知识",
       );
-      const text = await runOutlinePrompt(prompt.prompt, (seconds) =>
-        setMessage("模型生成大纲中… " + seconds + " 秒"),
+      const text = await runOutlinePrompt(
+        prompt.prompt,
+        (seconds) => setMessage("模型生成大纲中… " + seconds + " 秒"),
+        submitSettings,
       );
       const parsed = parseOutlineResult(text);
       if (partialFrom && outline) {

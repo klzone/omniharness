@@ -372,12 +372,21 @@ pub fn build_review_prompt(
             }
         }
     }
+    // OD-WT-813：审校只取格式惯例与禁忌，并叠加本次要求。
+    let style = crate::style_card::style_layers_for(
+        root,
+        &task.document_type,
+        &task.writing_style,
+        &task.requirements,
+        crate::style_card::StylePurpose::Review,
+    )?;
     let prompt = render_review_prompt(
         &task,
         &outline,
         &numbered,
         !instruction.is_empty(),
         &instruction,
+        style.as_deref(),
     );
     let habits = habit_checks::store_for_work_root(root)
         .map(|store| {
@@ -404,6 +413,7 @@ fn render_review_prompt(
     numbered_text: &str,
     has_instruction: bool,
     instruction: &str,
+    style: Option<&str>,
 ) -> String {
     let mut prompt = String::new();
     let _ = writeln!(
@@ -432,6 +442,11 @@ fn render_review_prompt(
         for line in requirement_lines {
             let _ = writeln!(prompt, "  - {line}");
         }
+    }
+    if let Some(style) = style.map(str::trim).filter(|value| !value.is_empty()) {
+        let _ = writeln!(prompt);
+        prompt.push_str(style);
+        prompt.push('\n');
     }
     let _ = writeln!(prompt);
     let _ = writeln!(prompt, "## 二、审阅口径");
@@ -1383,6 +1398,15 @@ mod tests {
         let task = writing_store::read_writing_task(fixture.work(), &task.writing_id).unwrap();
         confirm(&fixture, &task, draft(2, "仍有三项试点待补齐。"), NOW + 5.0);
         let task = writing_store::read_writing_task(fixture.work(), &task.writing_id).unwrap();
+        let task = writing_store::transition_writing_status(
+            fixture.work(),
+            &task.writing_id,
+            writing_store::STATUS_FACT_CHECKING,
+            false,
+            Some("章节确认完成"),
+            NOW + 5.5,
+        )
+        .unwrap();
         assert_eq!(task.status, writing_store::STATUS_FACT_CHECKING);
         let error = restore_version(
             fixture.work(),
@@ -1436,6 +1460,15 @@ mod tests {
         let task = writing_store::read_writing_task(fixture.work(), &task.writing_id).unwrap();
         confirm(&fixture, &task, draft(2, "仍有三项试点待补齐。"), NOW + 5.0);
         let task = writing_store::read_writing_task(fixture.work(), &task.writing_id).unwrap();
+        let task = writing_store::transition_writing_status(
+            fixture.work(),
+            &task.writing_id,
+            writing_store::STATUS_FACT_CHECKING,
+            false,
+            Some("章节确认完成"),
+            NOW + 5.5,
+        )
+        .unwrap();
         let first = apply(
             &fixture,
             &task,
@@ -1529,5 +1562,77 @@ mod tests {
         )
         .unwrap_err();
         assert!(error.contains("就是当前版本"), "{error}");
+    }
+
+    fn activate_style(work: &Path, document_type: &str, summary: &str) {
+        use crate::style_card::{StyleCardDraft, StyleDimension, StyleDimensions, StyleStore};
+        let store = StyleStore::for_work_root(work);
+        fs::create_dir_all(store.root()).unwrap();
+        let dim = || StyleDimension {
+            summary: summary.to_string(),
+            rules: vec!["合成规则：一句话一层意思。".to_string()],
+        };
+        let draft = StyleCardDraft {
+            document_type: document_type.to_string(),
+            dimensions: StyleDimensions {
+                wording: dim(),
+                sentence: dim(),
+                paragraph: dim(),
+                argument: dim(),
+                format: dim(),
+                taboo: dim(),
+            },
+            examples: Vec::new(),
+            anti_examples: Vec::new(),
+        };
+        store.save_candidate(draft, NOW).unwrap();
+        store.confirm(document_type, NOW + 1.0).unwrap();
+    }
+
+    #[test]
+    fn review_prompt_injects_active_style_card_and_default_reference() {
+        let (fixture, task, _outline) = ready_fixture("style-prompt");
+        let default_prompt = build_review_prompt(
+            fixture.work(),
+            &ReviewRequest {
+                writing_id: task.writing_id.clone(),
+                instruction: String::new(),
+            },
+        )
+        .unwrap()
+        .prompt;
+        assert!(
+            default_prompt.contains("## 风格要求（三层组合）"),
+            "{}",
+            default_prompt
+        );
+        assert!(
+            default_prompt.contains("#### 默认底稿：style-guide.md"),
+            "{}",
+            default_prompt
+        );
+
+        activate_style(fixture.work(), "年度总结", "合成审阅风格：先看事实再看文风");
+        let styled = build_review_prompt(
+            fixture.work(),
+            &ReviewRequest {
+                writing_id: task.writing_id.clone(),
+                instruction: String::new(),
+            },
+        )
+        .unwrap()
+        .prompt;
+        assert!(
+            styled.contains("### 文稿类型风格：年度总结"),
+            "{}",
+            styled
+        );
+        assert!(
+            styled.contains("合成审阅风格：先看事实再看文风"),
+            "{}",
+            styled
+        );
+        assert!(styled.contains("### 个人通用风格"), "{}", styled);
+        assert!(!styled.contains("## 风格参考（默认底稿）"), "{}", styled);
     }
 }

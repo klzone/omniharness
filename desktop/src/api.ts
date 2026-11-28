@@ -78,6 +78,8 @@ import type {
   MaterialQueryResponse,
   MaterialReviewAction,
   WritingCollectInput,
+  WritingTaskCandidates,
+  WritingWorklogCandidates,
   WritingCollectResponse,
   WritingSelectInput,
   WritingSelectResult,
@@ -88,6 +90,7 @@ import type {
   WritingRequirementDraft,
   WritingRequirementPrompt,
   WritingTask,
+  WritingModelPreference,
   WritingTaskCreated,
   WritingOutlineConfirmInput,
   WritingOutlineConfirmed,
@@ -101,6 +104,24 @@ import type {
   WritingSectionReviseInput,
   WritingSectionRevisePrompt,
   WritingSectionState,
+  WritingAssistantHistory,
+  WritingAssistantMessageDraft,
+  WritingAssistantParsed,
+  WritingAssistantPrompt,
+  WritingConsistencyReport,
+  WritingResearchApplied,
+  WritingResearchPrompt,
+  WritingDraftCommitInput,
+  WritingDraftCommitResult,
+  WritingDraftDiscardInput,
+  WritingDraftDiscardResult,
+  WritingDraftSaveInput,
+  WritingDraftSaveResult,
+  WritingDraftState,
+  WritingQuickStartInput,
+  WritingThinkAdoptInput,
+  WritingThinkPrompt,
+  WritingThinkResult,
   FactCheckRunInput,
   FactCheckRunResult,
   FactCheckResolveInput,
@@ -109,6 +130,10 @@ import type {
   WritingReviewApplied,
   WritingReviewInput,
   WritingReviewPrompt,
+  WritingStyleCard,
+  WritingStyleCardDeleted,
+  WritingStyleCardDraft,
+  WritingStyleCardList,
   WritingVersionDiff,
   WritingVersionDiffInput,
   WritingVersionList,
@@ -121,6 +146,7 @@ import type {
   WritingKnowledgeFeedbackInput,
   WritingKnowledgeFeedbackOutcome,
   WritingStatusTransitionInput,
+  WritingUpdateInput,
   WritingRecordsQueryInput,
   WritingRecordsQueryResult,
   ProfileDeclPayload,
@@ -2968,6 +2994,22 @@ export const shell = {
     );
   },
 
+  /** 从工作记录选材：只读检索，返回 200 字以内摘要；不落盘、不采纳。 */
+  writingWorklogCandidates(keyword: string): Promise<WritingWorklogCandidates> {
+    return invoke<WritingWorklogCandidates>("writing_worklog_candidates", { keyword }).catch(
+      (e) => {
+        throw new Error(normalizeError(e));
+      },
+    );
+  },
+
+  /** 从工作任务选材：只读检索；用户勾选后才经素材创建通道进入待审核。 */
+  writingTaskCandidates(keyword: string): Promise<WritingTaskCandidates> {
+    return invoke<WritingTaskCandidates>("writing_task_candidates", { keyword }).catch((e) => {
+      throw new Error(normalizeError(e));
+    });
+  },
+
   /** 用户采纳/排除/标注重点：写回素材包，状态记录只追加。 */
   writingSelectMaterials(input: WritingSelectInput): Promise<WritingSelectResult> {
     return invoke<WritingSelectResult>("writing_select_materials", { request: input }).catch(
@@ -3043,6 +3085,55 @@ export const shell = {
   },
 
   /**
+   * 需求简报编辑（OD-WT-702）：宿主校验字段与状态，写 frontmatter 并追加
+   * 「更新简报」记录；已归档/已取消任务会被拒绝。
+   */
+  writingUpdate(input: WritingUpdateInput): Promise<WritingTask> {
+    return invoke<WritingTask>("writing_update", { request: input }).catch((e) => {
+      throw new Error(normalizeError(e));
+    });
+  },
+
+  /**
+   * 读取本稿件的模型偏好（OD-WT-812）。没有偏好时返回 null。
+   * 只读 frontmatter，不启动引擎、不改任务。
+   */
+  writingModelPreferenceGet(writingId: string): Promise<WritingModelPreference | null> {
+    return invoke<WritingModelPreference | null>("writing_model_preference_get", {
+      writingId,
+    }).catch((e) => {
+      throw new Error(normalizeError(e));
+    });
+  },
+
+  /**
+   * 保存或清除本稿件的模型偏好（OD-WT-812）。
+   *
+   * provider/model 由宿主白名单校验（字母、数字与 - _ / .）；
+   * 两者都留空表示清除偏好。effort 为空表示跟随模型默认。
+   * 只写任务 JSON，不重启引擎。
+   */
+  writingModelPreferenceSave(input: {
+    writing_id: string;
+    provider?: string | null;
+    model?: string | null;
+    effort?: string | null;
+    scope?: string | null;
+  }): Promise<WritingTask> {
+    return invoke<WritingTask>("writing_model_preference_save", {
+      request: {
+        writing_id: input.writing_id,
+        provider: input.provider ?? null,
+        model: input.model ?? null,
+        effort: input.effort ?? null,
+        scope: input.scope ?? null,
+      },
+    }).catch((e) => {
+      throw new Error(normalizeError(e));
+    });
+  },
+
+  /**
    * 大纲生成准备（OD-WT-606）：宿主校验任务状态与素材包后返回提示词。
    * 模型调用仍由界面侧提交；本命令不写文件。
    */
@@ -3111,6 +3202,64 @@ export const shell = {
     );
   },
 
+  /**
+   * 草稿层读取（OD-WT-802）：正文画布打开时先取草稿，再回退到已确认正文。
+   * 宿主尚未提供该命令时如实抛错，界面据此降级到只读纸面。
+   */
+  writingDraftGet(writingId: string): Promise<WritingDraftState> {
+    return invoke<WritingDraftState>("writing_draft_get", {
+      writingId,
+      writing_id: writingId,
+    }).catch((e) => {
+      throw new Error(normalizeError(e));
+    });
+  },
+
+  /** 草稿自动保存：base_version 由宿主比对，冲突时返回 has_conflict，界面不覆盖远端。 */
+  writingDraftSave(input: WritingDraftSaveInput): Promise<WritingDraftSaveResult> {
+    return invoke<WritingDraftSaveResult>("writing_draft_save", {
+      request: input,
+      writingId: input.writing_id,
+      baseVersion: input.base_version,
+      sections: input.sections,
+    }).catch((e) => {
+      throw new Error(normalizeError(e));
+    });
+  },
+
+  /** 提交草稿为正式版本（Cmd+S）；版本快照由宿主写入。 */
+  writingDraftCommit(input: WritingDraftCommitInput): Promise<WritingDraftCommitResult> {
+    return invoke<WritingDraftCommitResult>("writing_draft_commit", {
+      request: input,
+      writingId: input.writing_id,
+      note: input.note ?? null,
+    }).catch((e) => {
+      throw new Error(normalizeError(e));
+    });
+  },
+
+  /** 丢弃草稿：仅在用户明确选择时调用，界面先保留可复制的草稿文本。 */
+  writingDraftDiscard(input: WritingDraftDiscardInput): Promise<WritingDraftDiscardResult> {
+    return invoke<WritingDraftDiscardResult>("writing_draft_discard", {
+      request: input,
+      writingId: input.writing_id,
+    }).catch((e) => {
+      throw new Error(normalizeError(e));
+    });
+  },
+
+  /** 三入口之一「直接开始写」：无简报也能建任务，首句进入草稿层。 */
+  writingQuickStart(input: WritingQuickStartInput = {}): Promise<WritingTask> {
+    return invoke<WritingTask>("writing_quick_start", {
+      request: input,
+      title: input.title ?? null,
+      document_type: input.document_type ?? null,
+      seed_text: input.seed_text ?? null,
+    }).catch((e) => {
+      throw new Error(normalizeError(e));
+    });
+  },
+
   /** 构建章节修订提示词；应用修订仍走 writingSectionConfirm。 */
   writingSectionRevise(input: WritingSectionReviseInput): Promise<WritingSectionRevisePrompt> {
     return invoke<WritingSectionRevisePrompt>("writing_section_revise", { request: input }).catch(
@@ -3118,6 +3267,101 @@ export const shell = {
         throw new Error(normalizeError(e));
       },
     );
+  },
+
+  /**
+   * 助手提示词（OD-WT-811）：宿主按 4.3 预算裁剪当前文稿上下文并注入风格。
+   * 宿主未提供该命令时界面显示「助手需要新宿主」降级。
+   */
+  writingAssistantPrompt(input: {
+    writing_id: string;
+    section_no?: number | null;
+    selection?: string | null;
+    user_text: string;
+  }): Promise<WritingAssistantPrompt> {
+    return invoke<WritingAssistantPrompt>("writing_assistant_prompt", { request: input }).catch((e) => {
+      throw new Error(normalizeError(e));
+    });
+  },
+
+  /** 校验助手模型输出（reply/action JSON），动作白名单由宿主强制。 */
+  writingAssistantParse(resultText: string): Promise<WritingAssistantParsed> {
+    return invoke<WritingAssistantParsed>("writing_assistant_parse", { resultText }).catch((e) => {
+      throw new Error(normalizeError(e));
+    });
+  },
+
+  /** 读取 assistant.jsonl 对话记录；前端只读展示，不本地持久化。 */
+  writingAssistantMessages(
+    writingId: string,
+    message?: WritingAssistantMessageDraft,
+  ): Promise<WritingAssistantHistory> {
+    return invoke<WritingAssistantHistory>("writing_assistant_messages", {
+      request: { writing_id: writingId, message: message ?? null },
+    }).catch((e) => {
+      throw new Error(normalizeError(e));
+    });
+  },
+
+  /** 一致性检查（只读）：问题清单供审校页签展示。 */
+  writingConsistencyCheck(writingId: string): Promise<WritingConsistencyReport> {
+    return invoke<WritingConsistencyReport>("writing_consistency_check", {
+      writing_id: writingId,
+    }).catch((e) => {
+      throw new Error(normalizeError(e));
+    });
+  },
+
+  /** 专题研究提示词；stage 由宿主校验。 */
+  writingResearchPrompt(input: {
+    writing_id: string;
+    topic: string;
+    stage: string;
+  }): Promise<WritingResearchPrompt> {
+    return invoke<WritingResearchPrompt>("writing_research_prompt", { request: input }).catch((e) => {
+      throw new Error(normalizeError(e));
+    });
+  },
+
+  /** 研究简报落地（用户明确保存时调用）。 */
+  writingResearchApply(
+    resultText: string,
+    stage = "synthesize",
+  ): Promise<WritingResearchApplied> {
+    return invoke<WritingResearchApplied>("writing_research_apply", {
+      request: { stage, result_text: resultText },
+    }).catch((e) => {
+      throw new Error(normalizeError(e));
+    });
+  },
+
+  /**
+   * 写前思考准备（OD-WT-712）：素材收集中/大纲待确认时可用。
+   * 宿主读素材摘要、知识节选与风格段后返回提示词；本命令不写文件。
+   */
+  writingThink(input: {
+    writing_id: string;
+    instruction?: string | null;
+  }): Promise<WritingThinkPrompt> {
+    return invoke<WritingThinkPrompt>("writing_think", {
+      request: { writing_id: input.writing_id, instruction: input.instruction ?? null },
+    }).catch((e) => {
+      throw new Error(normalizeError(e));
+    });
+  },
+
+  /** 校验模型思考 JSON；只返回展示结果，不落盘。 */
+  writingThinkApply(resultText: string): Promise<WritingThinkResult> {
+    return invoke<WritingThinkResult>("writing_think_apply", { resultText }).catch((e) => {
+      throw new Error(normalizeError(e));
+    });
+  },
+
+  /** 用户勾选后才把观点/要点追加进需求要点，并留「写前思考采纳」记录。 */
+  writingThinkAdopt(input: WritingThinkAdoptInput): Promise<WritingTask> {
+    return invoke<WritingTask>("writing_think_adopt", { request: input }).catch((e) => {
+      throw new Error(normalizeError(e));
+    });
   },
 
   /**
@@ -3160,6 +3404,40 @@ export const shell = {
     return invoke<WritingReviewApplied>("writing_review_apply_finding", {
       request: input,
     }).catch((e) => {
+      throw new Error(normalizeError(e));
+    });
+  },
+
+  /**
+   * 个人写作风格卡（OD-WT-708/709）：列表、保存候选、确认、停用、删除。
+   * 候选卡不会注入提示词；只有 styleCardConfirm 之后才生效。
+   */
+  styleCardList(): Promise<WritingStyleCardList> {
+    return invoke<WritingStyleCardList>("style_card_list").catch((e) => {
+      throw new Error(normalizeError(e));
+    });
+  },
+
+  styleCardSave(input: WritingStyleCardDraft): Promise<WritingStyleCard> {
+    return invoke<WritingStyleCard>("style_card_save", { request: input }).catch((e) => {
+      throw new Error(normalizeError(e));
+    });
+  },
+
+  styleCardConfirm(documentType: string): Promise<WritingStyleCard> {
+    return invoke<WritingStyleCard>("style_card_confirm", { documentType }).catch((e) => {
+      throw new Error(normalizeError(e));
+    });
+  },
+
+  styleCardDisable(documentType: string): Promise<WritingStyleCard> {
+    return invoke<WritingStyleCard>("style_card_disable", { documentType }).catch((e) => {
+      throw new Error(normalizeError(e));
+    });
+  },
+
+  styleCardDelete(documentType: string): Promise<WritingStyleCardDeleted> {
+    return invoke<WritingStyleCardDeleted>("style_card_delete", { documentType }).catch((e) => {
       throw new Error(normalizeError(e));
     });
   },

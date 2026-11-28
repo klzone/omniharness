@@ -22,12 +22,17 @@ use crate::material_query::{self, MaterialQueryInput, MaterialQueryRelations, Ma
 use crate::material_store::{
     self, MaterialFilter, REVIEW_CONFIRMED, REVIEW_PENDING, SOURCE_KNOWLEDGE, SOURCE_USER,
 };
+use crate::task_store::{self, Task, TaskFilter};
 use crate::vault_search::{self, SearchQuery};
+use crate::worklog_records::{self, RecordFilter, WorkRecord};
 use crate::writing_store::{self, WritingTask, WritingTaskPatch};
 
 const SUMMARY_CHARS: usize = 120;
+const CANDIDATE_SUMMARY_CHARS: usize = 200;
 const MAX_TERMS: usize = 24;
 const MAX_LINK_ID_CHARS: usize = 200;
+const MAX_CANDIDATE_ITEMS: usize = 12;
+const MAX_CANDIDATE_TERMS: usize = 8;
 
 /// 五类区分标注。序列化值直接给界面使用。
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -157,6 +162,38 @@ pub struct CollectRequest {
     pub include_pending: bool,
 }
 
+/// 工作记录候选：标题、日期与摘要，正文由界面在用户勾选后按编号只读取出。
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct WorklogCandidate {
+    pub record_id: String,
+    pub title: String,
+    pub record_date: String,
+    pub summary: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct WorklogCandidates {
+    pub keyword: String,
+    pub items: Vec<WorklogCandidate>,
+    pub broken: usize,
+}
+
+/// 工作任务候选：标题、状态与最近进展摘要。
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct TaskCandidate {
+    pub task_id: String,
+    pub title: String,
+    pub state: String,
+    pub progress_summary: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct TaskCandidates {
+    pub keyword: String,
+    pub items: Vec<TaskCandidate>,
+    pub broken: usize,
+}
+
 /// 素材选择入参。采纳加入可信素材包；排除移除；重点标注写入追加状态记录。
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(default)]
@@ -191,12 +228,16 @@ fn normalize_opt(value: Option<&str>) -> Option<String> {
 }
 
 fn summary_of(content: &str) -> String {
+    summary_of_chars(content, SUMMARY_CHARS)
+}
+
+fn summary_of_chars(content: &str, limit: usize) -> String {
     let trimmed = content.trim();
     let chars: Vec<char> = trimmed.chars().collect();
-    if chars.len() <= SUMMARY_CHARS {
+    if chars.len() <= limit {
         trimmed.to_string()
     } else {
-        let mut out: String = chars[..SUMMARY_CHARS].iter().collect();
+        let mut out: String = chars[..limit.saturating_sub(1)].iter().collect();
         out.push('…');
         out
     }
@@ -262,6 +303,163 @@ fn term_hit(terms: &[String], item: &material_query::MaterialQueryItem) -> Optio
         }
     }
     None
+}
+
+/// 候选检索词：整句优先，再按分隔符拆 2–32 字短语；只做本地词面检索。
+fn candidate_terms(keyword: &str) -> Vec<String> {
+    let mut terms: Vec<String> = Vec::new();
+    let mut push = |text: &str| {
+        let trimmed = text.trim();
+        if trimmed.is_empty() || terms.len() >= MAX_CANDIDATE_TERMS {
+            return;
+        }
+        if !terms.iter().any(|existing| existing.to_lowercase() == trimmed.to_lowercase()) {
+            terms.push(trimmed.to_string());
+        }
+    };
+    push(keyword);
+    for part in keyword.split(|ch: char| !ch.is_alphanumeric()) {
+        let part = part.trim();
+        if part.chars().count() >= 2 && part.chars().count() <= 32 {
+            push(part);
+        }
+    }
+    terms
+}
+
+/// 按主题词在工作记录中做只读检索。候选只带 200 字以内摘要，正文由界面
+/// 在用户勾选后按 record_id 读取；不建索引、不落盘。
+pub fn worklog_candidates(root: &Path, keyword: &str) -> Result<WorklogCandidates, String> {
+    let terms = candidate_terms(keyword);
+    if terms.is_empty() {
+        return Ok(WorklogCandidates {
+            keyword: keyword.trim().to_string(),
+            items: Vec::new(),
+            broken: 0,
+        });
+    }
+    let mut broken = 0usize;
+    let mut seen: BTreeSet<String> = BTreeSet::new();
+    let mut items: Vec<WorklogCandidate> = Vec::new();
+    for term in &terms {
+        let listing = worklog_records::list_records(
+            root,
+            &RecordFilter {
+                keyword: Some(term.clone()),
+                draft: Some(false),
+                ..Default::default()
+            },
+        )?;
+        broken = broken.max(listing.broken);
+        for record in listing.items {
+            if !seen.insert(record.id.clone()) {
+                continue;
+            }
+            if items.len() >= MAX_CANDIDATE_ITEMS {
+                continue;
+            }
+            items.push(worklog_candidate(&record));
+        }
+    }
+    items.sort_by(|left, right| {
+        right
+            .record_date
+            .cmp(&left.record_date)
+            .then_with(|| left.record_id.cmp(&right.record_id))
+    });
+    Ok(WorklogCandidates {
+        keyword: keyword.trim().to_string(),
+        items,
+        broken,
+    })
+}
+
+fn worklog_candidate(record: &WorkRecord) -> WorklogCandidate {
+    WorklogCandidate {
+        record_id: record.id.clone(),
+        title: record.title.clone(),
+        record_date: record.record_date.clone(),
+        summary: summary_of_chars(&record.body, CANDIDATE_SUMMARY_CHARS),
+    }
+}
+
+fn task_progress_summary(task: &Task) -> String {
+    let recent: Vec<&str> = task
+        .progress
+        .iter()
+        .rev()
+        .take(2)
+        .map(|entry| entry.text.trim())
+        .filter(|text| !text.is_empty())
+        .collect();
+    if recent.is_empty() {
+        let quote = task.source_quote.as_deref().unwrap_or("").trim();
+        if quote.is_empty() {
+            return "暂无进展记录。".to_string();
+        }
+        return summary_of_chars(quote, CANDIDATE_SUMMARY_CHARS);
+    }
+    let mut text = recent.join("；");
+    if let Some(quote) = task.source_quote.as_deref().map(str::trim).filter(|quote| !quote.is_empty()) {
+        if !recent.iter().any(|entry| entry.contains(quote)) {
+            text = format!("{quote}；{text}");
+        }
+    }
+    summary_of_chars(&text, CANDIDATE_SUMMARY_CHARS)
+}
+
+/// 按主题词在工作任务中做只读检索；候选只带状态与进展摘要。
+pub fn task_candidates(root: &Path, keyword: &str) -> Result<TaskCandidates, String> {
+    let terms = candidate_terms(keyword);
+    if terms.is_empty() {
+        return Ok(TaskCandidates {
+            keyword: keyword.trim().to_string(),
+            items: Vec::new(),
+            broken: 0,
+        });
+    }
+    let mut broken = 0usize;
+    let mut seen: BTreeSet<String> = BTreeSet::new();
+    let mut hits: Vec<(String, TaskCandidate)> = Vec::new();
+    for term in &terms {
+        let listing = task_store::list_tasks(
+            root,
+            &TaskFilter {
+                keyword: Some(term.clone()),
+                ..Default::default()
+            },
+        )?;
+        broken = broken.max(listing.broken);
+        for task in listing.items {
+            if !seen.insert(task.id.clone()) {
+                continue;
+            }
+            if hits.len() >= MAX_CANDIDATE_ITEMS {
+                continue;
+            }
+            hits.push((
+                task.updated_at.clone(),
+                TaskCandidate {
+                    task_id: task.id.clone(),
+                    title: task.title.clone(),
+                    state: task.state.clone(),
+                    progress_summary: task_progress_summary(&task),
+                },
+            ));
+        }
+    }
+    hits.sort_by(|left, right| {
+        right
+            .0
+            .cmp(&left.0)
+            .then_with(|| left.1.task_id.cmp(&right.1.task_id))
+    });
+    let items = hits.into_iter().map(|(_, item)| item).collect();
+    Ok(TaskCandidates {
+        keyword: keyword.trim().to_string(),
+        items,
+        broken,
+    })
 }
 
 fn title_key(title: &str) -> Option<String> {
@@ -425,11 +623,11 @@ fn material_to_item(
 
 fn knowledge_items(
     vault: Option<&Path>,
-    knowledge_hints: &[String],
+    hint_terms: &[String],
     selected_knowledge: &[String],
 ) -> (Vec<CollectedItem>, Option<String>) {
     let mut terms: Vec<String> = Vec::new();
-    for hint in knowledge_hints {
+    for hint in hint_terms {
         let trimmed = hint.trim();
         if !trimmed.is_empty()
             && !terms.iter().any(|existing| existing.to_lowercase() == trimmed.to_lowercase())
@@ -450,14 +648,11 @@ fn knowledge_items(
         );
     };
 
-    let mut items: Vec<CollectedItem> = Vec::new();
-    let mut seen: BTreeSet<String> = BTreeSet::new();
+    // 同一知识条目可能被多个主题词命中。先累计命中词，再按命中数排序，
+    // 让同时支撑多个主题的条目排在前面；不建索引，也不新增依赖。
+    let mut hits: Vec<(vault_search::SearchHit, Vec<String>)> = Vec::new();
     let mut note: Option<String> = None;
     for term in &terms {
-        if items.len() >= MAX_LINK_CANDIDATES {
-            note = Some(format!("知识支撑候选已封顶 {} 条。", MAX_LINK_CANDIDATES));
-            break;
-        }
         let response = match vault_search::search_vault(
             vault_root,
             &SearchQuery {
@@ -472,21 +667,52 @@ fn knowledge_items(
             }
         };
         for hit in response.hits {
-            if items.len() >= MAX_LINK_CANDIDATES {
-                note = Some(format!("知识支撑候选已封顶 {} 条。", MAX_LINK_CANDIDATES));
-                break;
-            }
-            if !seen.insert(hit.relative_path.clone()) {
+            if let Some((existing, matched)) = hits
+                .iter_mut()
+                .find(|(existing, _)| existing.relative_path == hit.relative_path)
+            {
+                matched.push(term.clone());
+                if existing.snippet.is_none() && hit.snippet.is_some() {
+                    existing.snippet = hit.snippet;
+                    existing.snippet_line = hit.snippet_line;
+                }
                 continue;
             }
+            if hits.len() >= MAX_LINK_CANDIDATES * 4 {
+                note = Some(format!("知识支撑候选已封顶 {} 条。", MAX_LINK_CANDIDATES));
+                continue;
+            }
+            hits.push((hit, vec![term.clone()]));
+        }
+    }
+    hits.sort_by(|left, right| {
+        right
+            .1
+            .len()
+            .cmp(&left.1.len())
+            .then_with(|| left.0.file_name.cmp(&right.0.file_name))
+            .then_with(|| left.0.relative_path.cmp(&right.0.relative_path))
+    });
+    if hits.len() > MAX_LINK_CANDIDATES && note.is_none() {
+        note = Some(format!("知识支撑候选已封顶 {} 条。", MAX_LINK_CANDIDATES));
+    }
+
+    let items: Vec<CollectedItem> = hits
+        .into_iter()
+        .take(MAX_LINK_CANDIDATES)
+        .map(|(hit, matched)| {
             let line = hit.snippet_line;
             let location = line.map(|line| format!("第 {line} 行"));
             let snippet = hit
                 .snippet
                 .clone()
                 .unwrap_or_else(|| "知识条目与主题词相关。".to_string());
+            let mut matched_label = matched.iter().take(4).cloned().collect::<Vec<_>>().join("、");
+            if matched.len() > 4 {
+                matched_label.push_str(" 等");
+            }
             let selected = selected_knowledge.iter().any(|id| id == &hit.relative_path);
-            items.push(CollectedItem {
+            CollectedItem {
                 kind: "knowledge".to_string(),
                 class: MaterialClass::AiRecommended,
                 class_label: MaterialClass::AiRecommended.label().to_string(),
@@ -506,19 +732,17 @@ fn knowledge_items(
                 related: MaterialQueryRelations::default(),
                 reasons: vec![RecommendationReason {
                     basis: RecommendationBasis::KnowledgeSupport,
-                    detail: format!("AI 主题提示词「{term}」命中知识库。"),
+                    detail: format!("主题词「{matched_label}」命中知识库。"),
                 }],
-                reason_text: format!(
-                    "知识支撑：AI 主题提示词「{term}」命中知识库。"
-                ),
+                reason_text: format!("知识支撑：主题词「{matched_label}」命中知识库。"),
                 conflict_ids: Vec::new(),
                 conflict_hint: None,
                 suitable_for_direct_quote: false,
                 pending_review: false,
                 selected,
-            });
-        }
-    }
+            }
+        })
+        .collect();
     (items, note)
 }
 
@@ -533,7 +757,7 @@ fn query_for(filter: &MaterialFilter, status: &str) -> MaterialQueryInput {
     }
 }
 
-/// 默认口径：只查已确认素材；知识库检索只在显式需要知识支撑时传入时执行。
+/// 默认口径：只查已确认素材；知识库检索使用任务主题词与显式提示词的合并结果。
 /// 这个入口不接收 vault，也不能打开待审核，适合独立调用或测试默认边界。
 pub fn collect_materials(
     root: &Path,
@@ -597,7 +821,9 @@ pub fn collect_materials_from(
         }
     }
 
-    let (knowledge, knowledge_note) = knowledge_items(vault, knowledge_hints, &task.selected_knowledge_ids);
+    // 知识侧与素材侧共用主题词：任务主题、标题、写作目的与显式主题提示词合并后
+    // 去重去空。调用方漏传提示词时也能产出知识候选。
+    let (knowledge, knowledge_note) = knowledge_items(vault, &terms, &task.selected_knowledge_ids);
     let knowledge_ids: BTreeSet<String> = knowledge
         .iter()
         .filter_map(|item| item.knowledge_id.clone())
@@ -667,12 +893,20 @@ pub fn collect_materials_from(
             MaterialClass::AiRecommended => 3u8,
             MaterialClass::PendingReview => 4u8,
         };
-        right
+        let base = right
             .selected
             .cmp(&left.selected)
             .then_with(|| rank(left.class).cmp(&rank(right.class)))
-            .then_with(|| right.event_date.cmp(&left.event_date))
-            .then_with(|| left.title.cmp(&right.title))
+            .then_with(|| right.event_date.cmp(&left.event_date));
+        if base != std::cmp::Ordering::Equal {
+            return base;
+        }
+        // knowledge_items 已按命中主题词数量排序；同为知识候选时保留该顺序。
+        if left.kind == "knowledge" && right.kind == "knowledge" {
+            return std::cmp::Ordering::Equal;
+        }
+        left.title
+            .cmp(&right.title)
             .then_with(|| left.source.source_id.cmp(&right.source.source_id))
     });
 
@@ -955,6 +1189,43 @@ mod tests {
         .unwrap()
     }
 
+    fn seed_record(fx: &Fixture, title: &str, body: &str, date: &str, draft_flag: bool) -> String {
+        worklog_records::create_record(
+            fx.root(),
+            &worklog_records::RecordDraft {
+                title: Some(title.to_string()),
+                record_date: Some(date.to_string()),
+                category: Some("文案".to_string()),
+                tags: vec!["季度总结".to_string()],
+                draft: draft_flag,
+                body: body.to_string(),
+                ..Default::default()
+            },
+            NOW,
+            480,
+        )
+        .unwrap()
+        .id
+    }
+
+    fn seed_task(fx: &Fixture, title: &str, progress: &[&str]) -> String {
+        let task = task_store::create_task(
+            fx.root(),
+            &task_store::TaskDraft {
+                title: title.to_string(),
+                initial_state: Some("待开始".to_string()),
+                category: Some("文案".to_string()),
+                ..Default::default()
+            },
+            NOW,
+        )
+        .unwrap();
+        for text in progress {
+            task_store::append_progress(fx.root(), &task.id, text, NOW + 1.0).unwrap();
+        }
+        task.id
+    }
+
     #[test]
     fn defaults_to_confirmed_only_and_never_surfaces_pending() {
         let fx = Fixture::new("default-confirmed");
@@ -1168,6 +1439,69 @@ mod tests {
     }
 
     #[test]
+    fn knowledge_items_fall_back_to_task_fields_when_hints_missing() {
+        let fx = Fixture::new("knowledge-fallback");
+        fx.write_vault(
+            "notes/topic.md",
+            "---\ntitle: 虚构主题知识\n---\n\n季度工作总结的相关条目。\n",
+        );
+        // 调用方不传任何提示词，任务主题应作为兜底主题词产出知识候选。
+        let response = collect(&fx, MaterialFilter::default(), &[], false);
+        assert!(response.knowledge_count >= 1, "任务字段应派生兜底主题词");
+        assert!(response.items.iter().any(|item| {
+            item.kind == "knowledge" && item.knowledge_id.as_deref() == Some("notes/topic.md")
+        }));
+        assert!(response
+            .items
+            .iter()
+            .any(|item| item.kind == "knowledge"
+                && item.reason_text.contains("季度工作总结")));
+    }
+
+    #[test]
+    fn knowledge_items_rank_multi_hint_hits_first() {
+        let fx = Fixture::new("knowledge-rank");
+        fx.write_vault(
+            "notes/zz-multi.md",
+            "---\ntitle: 多词命中\n---\n\n季度工作总结与虚构季度工作总结的对照条目。\n",
+        );
+        fx.write_vault(
+            "notes/aa-single.md",
+            "---\ntitle: 单词命中\n---\n\n虚构汇报用途说明。\n",
+        );
+        let response = collect(&fx, MaterialFilter::default(), &[], false);
+        let knowledge: Vec<&CollectedItem> = response
+            .items
+            .iter()
+            .filter(|item| item.kind == "knowledge")
+            .collect();
+        assert!(knowledge.len() >= 2);
+        assert_eq!(knowledge[0].knowledge_id.as_deref(), Some("notes/zz-multi.md"));
+        assert!(knowledge[0].reason_text.contains("虚构季度工作总结"));
+    }
+
+    #[test]
+    fn explicit_ui_topic_hint_returns_knowledge_candidates() {
+        let fx = Fixture::new("knowledge-ui-hint");
+        fx.write_vault(
+            "notes/ui.md",
+            "---\ntitle: 界面提示词知识\n---\n\n虚构季度工作总结知识条目。\n",
+        );
+        // 界面传入 searchTopic（任务标题）时的调用形状。
+        let response = collect(
+            &fx,
+            MaterialFilter::default(),
+            &["虚构季度工作总结".to_string()],
+            false,
+        );
+        assert!(response.knowledge_count >= 1);
+        assert!(response
+            .items
+            .iter()
+            .any(|item| item.knowledge_id.as_deref() == Some("notes/ui.md")));
+    }
+
+    #[test]
     fn knowledge_source_material_is_reference_only_and_not_direct_quote_target() {
         let fx = Fixture::new("reference-only");
         let id = create(
@@ -1350,5 +1684,100 @@ mod tests {
         .unwrap();
         assert!(!outcome.changed);
         assert_eq!(outcome.status_records.len(), before.status_records.len());
+    }
+
+    #[test]
+    fn worklog_candidates_are_read_only_summaries_and_skip_drafts() {
+        let fx = Fixture::new("worklog-candidates");
+        let body = "季度工作总结素材：".to_string() + &"虚构正文".repeat(120);
+        let record_id = seed_record(&fx, "季度工作总结复盘", &body, "2026-10-02", false);
+        seed_record(&fx, "值班安排", "下周值班表已确认。", "2026-10-03", false);
+        let draft_id = seed_record(&fx, "季度工作总结草稿", "尚未完成。", "2026-10-04", true);
+
+        let candidates = worklog_candidates(fx.root(), "季度工作总结").unwrap();
+        assert_eq!(candidates.items.len(), 1, "草稿与无关记录不进入候选");
+        let hit = &candidates.items[0];
+        assert_eq!(hit.record_id, record_id);
+        assert_eq!(hit.record_date, "2026-10-02");
+        assert!(!hit.record_id.contains(&draft_id));
+        assert!(hit.summary.chars().count() <= CANDIDATE_SUMMARY_CHARS, "摘要不超过 200 字");
+        assert!(hit.summary.starts_with("季度工作总结素材"));
+
+        let empty = worklog_candidates(fx.root(), "   ").unwrap();
+        assert!(empty.items.is_empty());
+    }
+
+    #[test]
+    fn task_candidates_include_state_and_recent_progress() {
+        let fx = Fixture::new("task-candidates");
+        let task_id = seed_task(&fx, "季度工作总结撰写", &["完成初稿", "补充季度数据"]);
+        seed_task(&fx, "值班安排", &["排班已确认"]);
+
+        let candidates = task_candidates(fx.root(), "季度工作总结").unwrap();
+        assert_eq!(candidates.items.len(), 1);
+        let hit = &candidates.items[0];
+        assert_eq!(hit.task_id, task_id);
+        assert_eq!(hit.state, "待开始");
+        assert!(hit.progress_summary.contains("补充季度数据"));
+        assert!(hit.progress_summary.chars().count() <= CANDIDATE_SUMMARY_CHARS);
+
+        let empty = task_candidates(fx.root(), "不存在的主题").unwrap();
+        assert!(empty.items.is_empty());
+    }
+
+    #[test]
+    fn candidate_material_stays_pending_and_cannot_be_adopted_before_review() {
+        let fx = Fixture::new("candidate-pending");
+        let record_id = seed_record(&fx, "季度工作总结复盘", "本季度虚构工作过程与结果。", "2026-10-02", false);
+        let candidates = worklog_candidates(fx.root(), "季度工作总结").unwrap();
+        let hit = &candidates.items[0];
+
+        let created = material_store::create_material(
+            fx.root(),
+            &material_store::MaterialDraft {
+                title: hit.title.clone(),
+                content: hit.summary.clone(),
+                material_type: material_store::TYPE_WORK_FACT.to_string(),
+                source_type: material_store::SOURCE_WORK_RECORD.to_string(),
+                source_id: hit.record_id.clone(),
+                source_quote: hit.summary.clone(),
+                ..Default::default()
+            },
+            NOW + 2.0,
+        )
+        .unwrap();
+        assert_eq!(created.review_status, REVIEW_PENDING);
+        assert_eq!(created.confirmation_status, "未确认");
+
+        let task = writing_store::read_writing_task(fx.root(), &fx.writing_id).unwrap();
+        assert!(!task.selected_material_ids.contains(&created.material_id));
+        let err = apply_selection(
+            fx.root(),
+            &SelectionRequest {
+                writing_id: fx.writing_id.clone(),
+                adopt_material_ids: vec![created.material_id.clone()],
+                ..Default::default()
+            },
+            NOW + 3.0,
+        )
+        .unwrap_err();
+        assert!(err.contains("只有已确认素材"), "{err}");
+        assert_eq!(record_id, hit.record_id);
+
+        let duplicate = material_store::create_material(
+            fx.root(),
+            &material_store::MaterialDraft {
+                title: hit.title.clone(),
+                content: hit.summary.clone(),
+                material_type: material_store::TYPE_WORK_FACT.to_string(),
+                source_type: material_store::SOURCE_WORK_RECORD.to_string(),
+                source_id: hit.record_id.clone(),
+                source_quote: hit.summary.clone(),
+                ..Default::default()
+            },
+            NOW + 4.0,
+        )
+        .unwrap_err();
+        assert!(duplicate.contains("同指纹素材"), "{duplicate}");
     }
 }

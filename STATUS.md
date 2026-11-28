@@ -1,5 +1,131 @@
 # 执行状态
 
+## 材料写作专项升级：Phase 1 审计与实施计划（2026-11-28，未改产品代码）
+
+- **事实（file fact）：** 基于 0.2.68（HEAD 26d842b60e）完成材料写作模块 Phase 1 只读静态审计，输出 docs/od-wt-700-writing-upgrade-audit.md。核心事实：简报数据模型已实现但无编辑命令与界面；知识候选参数链路存在但 UI 不传、宿主不兜底；审阅命令与 API 已实现但写作台零调用；素材提示词截断常量在 writing_outline.rs:54 与 writing_section.rs:40 重复定义；状态机后端完整但「待核验→待审核」UI 断死；G9 知识回流命令/API/界面均已实现。
+- **计划（file fact）：** 文档含六阶段 17 项任务（OD-WT-701～717）与 7 条架构裁定（简报编辑复用 WritingTaskPatch；知识接入两层、不建向量索引；审阅编排闭环；素材按章节选段 ≤4000 字；风格体系新建 style_card.rs 复用 habit 模式；状态机后端不加边；命令基线同步纪律）。
+- **对齐（file fact）：** 用户确认 GPT 正式实施顺序（39 步）后，审计文档第七节完成逐条对齐：审阅界面（OD-WT-711）提前到 Phase 1；新增 OD-WT-718「素材停用与引用保全」（citations/factcheck 追加 superseded 标记，不改写历史行）；OD-WT-704 并入 713；Phase 5 三栏布局与已确认单列 UI 基线冲突，维持现有骨架、导航与助手以抽屉/面板融入；Phase 2 新增工作记录/任务检索接入（复用 worklog_search 与 task_store 查询，候选只读、勾选后走素材通道）。Phase 1 执行序列定为 703 → 702 → 718 → 701 → 711（前三者可并行，701/711 串行）。
+- **未验证：** 全部为静态检查，cargo/npm 基线在实施阶段实跑；专项规划正文在 ChatGPT 会话中截断（约 2000 字后缺失），Phase 2-5 细节待用户补全后锁定任务书。
+
+## OD-WT-703/702/718：知识候选、简报编辑、素材停用引用保全（2026-11-28，0.2.69 未定版）
+
+- **知识候选接通（file fact）：** WritingCollectPanel 调用传 knowledge_hints=searchTopic；writing_collect.rs 知识检索改用 topic_terms 合并任务主题/标题/目的与显式提示词，命中多词的知识条目按命中数降序排序后取前 8 条；新增 3 个单测（兜底派生、多词命中优先、界面传参非空）。
+- **简报编辑（file fact）：** 新增 writing_update 命令（复用 WritingTaskPatch，编号/标题/类型/目的/受众/周期/主题/要点/篇幅/风格/说明全过 gate_user_text；已归档/已取消拒绝；素材/知识/文稿编号字段在该命令拒绝）；writing_store 新增 update_writing_brief（无变化不写盘、留痕含标题/类型前后值）；WritingDesk 简报抽屉改可编辑表单（终态隐藏编辑入口）；类型/单测/IPC 清单/命令基线（300→301）同步。
+- **素材停用引用保全（file fact）：** writing_records 新增 superseded 追加标记行方案——material_delete 级联时对引用被删素材的 citations/factcheck 记录追加 {"supersedes":{...}} 标记行，历史行不改写，list 读取合并派生状态，界面显示「来源已停用/来源已移出」，恢复素材文件不自动清除标记；MaterialDeleteOutcome 新增 references_superseded 计数；新增 3+1 单测。
+- **验证（script，ARCHITECT 复跑）：** cargo test --lib → 1399 passed / 0 failed / 1 ignored；npx tsc --noEmit → 0；npm run test → 150/150；npm run build → 0；verify_writing_094 → 87/87；verify_writing_ui_610 → 27/27；verify_writing_store_601 → 23/23；verify_writing_review_612 → 28/28；verify_writing_archive_614 → 23/23；verify_hardening_2043 → 77/77；verify_security_phase4 → 32/36（4 项失败经 git stash 干净树复跑确认同为既有债务：gate_covers_section/review、export_receipt、no_sensitive_logs）；verify_writing_editor_611 → 25/28（3 项失败 stash 复跑同样存在：outline_uses_606_api、section_uses_607_api、section_generate_preview_confirm，为断言文本与 0.2.68 既有代码形态不匹配的既有债务）；verify_writing_export_613 → 28/29（缺 od-wt-613 证据目录，既有）。
+- **既有债务修复（script，ARCHITECT 亲自）：** verify_writing_editor_611 三项断言与 0.2.68 实际代码形态不匹配（多行调用、参数展开），修正断言文本后 28/28；verify_security_phase4 的 gate_covers_section/review 两项因 _with_stage 泛型签名（fn name<F>(）导致 function_block 找不到函数体、export_receipt 断言的 resolve_target_dir 签名多 config_dir 参数，修正 function_block 泛型匹配与断言 token 后通过；no_sensitive_logs 的 eprintln!（writing_section.rs:991 范例暂存失败日志，会把错误原文打进通用日志）移除并注释原因。修复后 verify_security_phase4 → 36/36。全部 cargo/npm 基线复跑通过（cargo 1399 passed）。
+- **未验证：** 真实 Tauri 窗口点击流（简报编辑保存、知识候选展示、素材停用标签）；Windows 实机；真实数据根未写入。
+- **Git：** 未 commit / push；全部改动在工作区，等 OD-WT-701/711 完成后统一验收提交。
+
+## OD-WT-701/711：状态断点修复与审阅界面接入（2026-11-28，Phase 1 完成）
+
+- **状态断点修复（file fact，OD-WT-701）：** WritingFactCheckPanel 新增 onReviewReady 回调与「提交审阅」主按钮（面板不直接调宿主）；WritingDesk 新增 submitForReview（待核验→待审核迁移，成功后切版本面板）；待审核下一步面板改为「打开审阅」；goToStep 待审核特判——第 5 步不再把状态退回待核验（sameLane 守卫），第 6 步可达并打开版本面板；步骤按钮可达性放开 待审核+第 6 步。后端 writing_store 状态机零改动。verify_writing_094 新增 writing_review_handoff 断言（88/88）。
+- **审阅界面（file fact，OD-WT-711）：** 新增 WritingReviewPanel.tsx（512 行）：writingReview 取提示词 → host.submitTask（intent=material_writing）调模型 → 容错解析 findings → 单列问题卡（维度徽标/章节段落定位/描述/建议，超 500 字截断）→ 应用修订走 writingSectionRevise（建议关键词映射五类修订，默认扩展，instruction=建议原文）→ 用户确认后 writingReviewApplyFinding 落盘。WritingDesk 新增 review 抽屉，待审核下一步/提交审阅/步骤 6 均指向审阅抽屉，版本入口保留。types.ts 补 habits?: HabitCheckReport（与 habit_checks.rs 对齐，新增 HabitCheckViolation/HabitCheckReport 类型）。无直连 invoke。verify_writing_review_612 新增 8 项审阅面板断言（36/36）；verify_writing_094 新增审阅抽屉路由断言（89/89）。
+- **验证（script，ARCHITECT 集成复跑，全部实际执行）：** cargo test --lib → 1399 passed / 0 failed / 1 ignored；npx tsc --noEmit → 0；npm run test → 150/150；npm run build → 0；verify_writing_094 → 89/89；verify_writing_ui_610 → 27/27；verify_writing_review_612 → 36/36；verify_writing_editor_611 → 28/28；verify_writing_store_601 → 23/23；verify_writing_archive_614 → 23/23；verify_hardening_2043 → 77/77；verify_security_phase4 → 36/36。
+- **未验证：** 真实模型审阅输出质量（host.submitTask 链路仅静态与编译覆盖）；真实 Tauri 窗口完整点击流（核验→提交审阅→审阅→应用→定稿）；Windows 实机。
+- **Git：** 未 commit / push。Phase 1 全部改动（702/703/718/701/711 + 既有脚本债务修复）在工作区，等待用户验收后统一提交。
+
+## Phase 1 真实窗口验收（2026-11-28，用户操作）
+
+- **用户实测（real window）：** ①知识库候选已可见；②简报编辑入口可用；③核验→审阅→定稿链路因材料尚未写完暂不能测，留待真实材料完成后回归；④素材移出/移入在右侧正常显示。Phase 1 通过用户现场验收（第 3 条链路待回归）。
+
+## Phase 2：知识正文选段注入与候选检索接入（2026-11-28）
+
+- **知识正文注入（file fact，OD-WT-705/706）：** writing_section.rs 新增 select_knowledge_excerpt/write_knowledge_sources/load_knowledge_sources——按章节关键词（heading/focus/小节）对知识正文空行分段词法计分选段，单条 ≤3000 字、单次合计 ≤12000 字，注入标注「内容有节选 · 依据条目」与时效（frontmatter updated_at/date，无则「时效未知」）；无命中回退编号引用。大纲提示词按标题/主题/目的同款注入。MAX_PROMPT_MATERIAL_CHARS 收敛到 writing_section.rs 单处。章节确认链路对 source_kind=knowledge 引用写入 citations.jsonl（补单测）。新增 9 个单测。
+- **候选检索接入（file fact，OD-WT-707/719）：** WritingCollectPanel 传 include_pending=true，待审核候选带徽标、禁用采纳、提供素材库审核跳转；新增 writing_worklog_candidates / writing_task_candidates 两个薄 IPC（复用 worklog_records::list_records 与 task_store::list_tasks，检索词过 gate_user_text，摘要 ≤200 字），面板折叠区块只读检索、勾选后走既有 materialCreate 通道存为待审核素材，不自动采纳；推荐摘要上限统一 120 字。命令基线 301→303。新增单测与静态断言。
+- **验证（script，ARCHITECT 集成复跑）：** cargo test --lib → 1412 passed / 0 failed / 1 ignored；npx tsc --noEmit → 0；npm run test → 150/150；npm run build → 0；verify_writing_094 → 97/97；verify_writing_ui_610 → 27/27；verify_writing_review_612 → 36/36；verify_writing_editor_611 → 28/28；verify_writing_store_601 → 23/23；verify_writing_archive_614 → 23/23；verify_hardening_2043 → 77/77；verify_security_phase4 → 38/38。
+- **未验证：** 真实模型对注入知识正文的引用质量；真实窗口候选区块点击流；Windows 实机。
+- **Git：** 未 commit / push。Phase 1+2 全部改动在工作区。
+
+## Phase 3：个人写作风格卡体系（2026-11-28）
+
+- **知识注入预算调整（file fact，用户指定）：** MAX_PROMPT_KNOWLEDGE_TOTAL_CHARS 12000 → 15000（用户要求单条 3000 字、总量支持 5-6 条知识注入）。knowledge 相关单测复跑通过。
+- **风格卡存储与注入（file fact，OD-WT-708/709）：** 新增 style_card.rs——<work_root>/风格卡/<slug>.json（十二类文稿 ASCII 代号命名，is_safe_id 兼容），schema omnidesk.style-card.v1，六维度（用词/句式/段落结构/论述方式/格式惯例/禁忌，每维度 summary ≤200 字 + rules ≤80 字×8），正例 ≤20 条（≤300 字）、反例 ≤10 条；候选→生效→停用生命周期，已生效卡再保存回候选须重新确认；损坏文件明确报错不静默回退；原子写。新增 5 个命令（list/save/confirm/disable/delete，全部过 gate_user_text），命令基线 303→308。大纲/章节/审阅三处提示词注入：有生效卡注入「风格要求（用户生效风格卡）」，无卡注入 knowledge/writing-style/ 默认底稿（include_str! 编译期嵌入，单文件截 1500 字，标「风格参考（默认底稿）」），都无则不注入该段。WritingDesk 简报抽屉与「更多」抽屉加「风格设置」入口（最小管理界面：选类型→编辑六维度→保存候选→确认生效/停用/删除）。AI 无自动沉淀通道。新增 15 个单测。
+- **验证（script，ARCHITECT 集成复跑）：** cargo test --lib → 1427 passed / 0 failed / 1 ignored；npx tsc --noEmit → 0；npm run test → 150/150；npm run build → 0；verify_writing_094 → 104/104；verify_writing_ui_610 → 27/27；verify_writing_review_612 → 36/36；verify_writing_editor_611 → 28/28；verify_writing_store_601 → 23/23；verify_writing_archive_614 → 23/23；verify_hardening_2043 → 77/77；verify_security_phase4 → 38/38。
+- **未验证：** 真实模型对风格段的遵循程度；真实窗口风格设置点击流；真实数据根风格卡创建；Windows 实机。
+- **Git：** 未 commit / push。Phase 1+2+3 全部改动在工作区。
+
+## Phase 4：写前思考与章节素材选段（2026-11-28）
+
+- **写前思考（file fact，OD-WT-712）：** 新增 writing_think.rs——build_think_prompt（任务+素材摘要+知识选段+风格参考）、validate_think_payload（JSON 白名单：核心问题≤4、观点≤6（basis 三分法+支撑素材编号）、材料缺口≤6、大纲方案 2-3 个）、merge_requirements（采纳条目以「——写前思考采纳」标记行追加到 requirements，重复跳过）。新命令 writing_think / writing_think_apply / writing_think_adopt（状态门禁：仅素材收集中/大纲待确认；全部过 gate_user_text），命令基线 308→311。前端 WritingWorkbench 新增 WritingThinkPanel（早期状态任务详情「思考」页签：开始思考→分区展示→勾选采纳），WritingDesk 下一步面板加「写前思考」入口与窄版思考抽屉，采纳后刷新。思考结果只存前端展示态，采纳才写盘。大纲方案只展示参考+「去写大纲」跳转（传分节预填需改 WritingOutlineEditor，属范围外，选择退化方案）。新增 11+4 个单测；verify_security_phase4 新增 gate_covers_think（39/39）。
+- **章节素材选段（file fact，OD-WT-713）：** writing_section.rs 新增 MAX_SECTION_MATERIAL_CHARS=4_000 与 section_material_excerpt——素材 ≤2000 字全文；>2000 字按章节关键词（heading/focus/sub_headings）选段累计 ≤4000 字标注「内容有节选」；无命中回退前 2000 字截断（不比现状差）。MAX_PROMPT_MATERIAL_CHARS=2_000 保留给大纲提示词引用，大纲行为不变。章节关键词与知识注入共用构造。新增 4 个单测；verify_writing_094 新增静态断言（105/105）。
+- **验证（script，ARCHITECT 集成复跑）：** cargo test --lib → 1446 passed / 0 failed / 1 ignored；npx tsc --noEmit → 0；npm run test → 150/150；npm run build → 0；verify_writing_094 → 105/105；verify_writing_ui_610 → 27/27；verify_writing_review_612 → 36/36；verify_writing_editor_611 → 28/28；verify_writing_store_601 → 23/23；verify_writing_archive_614 → 23/23；verify_hardening_2043 → 77/77（命令基线 311）；verify_security_phase4 → 39/39。
+- **未验证：** 真实模型思考输出质量与观点支撑准确性；真实窗口思考面板点击流；Windows 实机。
+- **Git：** 未 commit / push。Phase 1-4 全部改动在工作区。
+
+## Phase 5：写前思考前置到需求阶段（2026-11-28，OD-WT-720）
+
+- **用户反馈（real window）：** 风格卡保存与条数校验正常（风格对生成内容的实际影响待材料写完后验证）；写前思考入口不可见，且用户期望流程为「先思考再搜素材」。
+- **写前思考前置（file fact，OD-WT-720）：** writing_think.rs 新增统一门禁 status_allows_think，允许状态扩为「需求待整理/素材收集中/大纲待确认」（不新增状态值、不改状态机边）；lib.rs writing_think_adopt_impl 同步同门禁；WritingDesk「需求待整理」下一步面板改为双行动（主按钮「确认需求，开始收集素材」+ 上方「写前思考」次级主行动 + 「可选：先让 AI 帮你理清思路」说明）；素材收集中/大纲待确认的思考按钮保留；需求步骤提示补「可先写前思考」；WritingWorkbench 任务详情「思考」页签在需求待整理显示且为默认页签。新增 3+ 命令级/模块单测；verify_writing_094 106/106、verify_writing_ui_610 28/28（新断言）。
+- **验证（script，ARCHITECT 集成复跑）：** cargo test --lib → 1447 passed / 0 failed / 1 ignored；npx tsc --noEmit → 0；npm run test → 150/150；npm run build → 0；verify_writing_094 → 106/106；verify_writing_ui_610 → 28/28；verify_writing_review_612 → 36/36；verify_writing_editor_611 → 28/28；verify_writing_store_601 → 23/23；verify_writing_archive_614 → 23/23；verify_hardening_2043 → 77/77；verify_security_phase4 → 39/39。
+- **未验证：** 真实窗口点击流（需求阶段思考入口）；真实模型思考输出质量；Windows 实机。
+- **Git：** 未 commit / push。Phase 1-5 全部改动在工作区。
+
+## 用户实测问题四项（2026-11-28，诊断记录）
+
+1. **工作记录未导入素材库（事实+设计如此）：** 素材收集面板的「工作记录候选」是只读检索+勾选后创建待审核素材，不会自动导入；用户需要先在工作记录页生成周报/月报成果（成果保存到成果库），再到写作素材收集检索勾选存为素材（待审核→素材库确认→采纳进素材包）。这是治理口径（候选必须经用户确认），不是缺陷。改善方向（Phase 6 候选）：工作记录成果页加「存为写作素材」快捷动作。
+2. **导出 PDF 报「打印流产出的文件不是 PDF 签名」（file fact）：** PDF 链路是 DOCX→soffice headless→PDF，soffice 产出不是 %PDF- 签名时转 cupsfilter 打印流兜底；报错说明两条链路都失败。本机 soffice 存在（codex-runtime override 路径）。未在本机复现具体产物，需在真实窗口重试并保存 notes 诊断。改善方向（Phase 6 候选）：导出错误带 notes 明细与 soffice 版本信息，便于定位。
+3. **首页对话「文案写作」场景是否取消（产品问题，待用户裁决）：** 现状是首页写作场景提供「带入写作」入口（对话→写作台）与 material_writing 场景预设；写作分页已完整承接写作流程后，首页写作对话的价值主要是闲聊式收集需求与带入。撤销场景涉及 OD-ARCH-026/033 的 UI 基线与场景注册表，需用户明确批准后执行，不擅自删。
+4. **写作过程模型选择（file fact）：** 写作分页所有 AI 调用（大纲/章节/审阅/思考）走 host.submitTask({intent:"material_writing"})，不传 model——模型由宿主按 Profile 路由的 material_writing intent 默认模型决定；首页输入区有 ModelPicker（切换后写入路由覆盖），写作分页没有模型选择器。改善方向（Phase 6 候选）：写作分页头部加与首页同款的模型选择（复用 ModelPicker，选择写同一份路由覆盖）。
+
+## 专项评估：AI 助手型沉浸式写作工作台（2026-11-28，Phase 6 暂停，替换为 6A-6F）
+
+- **评估执行（file fact）：** 用户指令明确「评估优先级高于原定 Phase 6，暂停旧流程」。评估报告 docs/od-wt-800-immersive-writing-evaluation.md（774 行，七部分+证据索引+首轮清单），只读评估未改业务代码。
+- **核心诊断（file fact）：** 当前写作页实质是「六步导航+单列只读纸面+抽屉式 AI」；正文无任何可编辑入口（无 contenteditable/textarea/onChange），章节必须先生成再确认；AI 调用全部轮询批处理，无流式无停止；三栏样式是 theme.css 残留未使用；模型参数与 reasoning_effort 耦合（lib.rs:647-661，无档位不下发 provider/model；web_api_adapter 无档位跳过 selectModel）→ 任务级/仅本次模型切换今天不可用；风格是单卡替换非三层组合；cupsfilter 打印流兜底在本机实测失效（HTML→PDF 无滤镜、0 字节产物），soffice 手工转换成功——用户 PDF 报错的根因路径复现。
+- **最终建议（file fact）：** 原 Phase 6 替换为 6A 正文画布与草稿层（连续编辑/自动保存/恢复/专注模式/左栏）→ 6B AI 助手侧栏（对话+流式+动作白名单首批八项+选中工具条+资料一次采纳）→ 6C 模型与风格（四作用域模型芯片/任务级偏好/仅本次覆盖/三层风格组合+用途选维度）→ 6D 审校与交付（审校模式/问题分级/批量可撤销/PDF 修复）→ 6E 三入口与专题研究（直接写作/带入内容/专题研究，首页写作场景改为入口页）→ 6F 加固验收。最小可行版本=6A+6B 首批四动作+6C 模型解耦+6D PDF 修复。Phase 1-5 全部成果（状态机/版本/引用/选段/风格卡基座/思考/审阅/检索）作为地基直接复用，不重写底层。
+- **验证（script）：** 评估期间实跑 verify_writing_094 106/106、export_613 28/29（既有缺证据目录）、ui_610 28/28，与基线一致；cargo/npm 全量未跑（评估范围外）；未启动真实窗口。
+
+## 6A：正文画布与草稿层（2026-11-28/29）
+
+- **后端（file fact，OD-WT-801）：** 新增 writing_draft.rs——draft.json（schema omnidesk.writing-draft.v1，base_version+sections）原子写；draft_get/save/commit/discard 四函数（save 校验 base_version 与 manifest 一致、section_no 必须在已确认大纲内；commit 按大纲 render_body→save_with_snapshot(User/Full)→删草稿→返回版本；冲突拒绝不覆盖）；writing_quick_start 不调模型创建任务+单节大纲+状态三连迁；WritingTask 增 serde(default) quick_start 字段；移除「全部章节有内容即自动进待核验」隐式迁移（单测改为断言不迁移）；新命令 5 个注册，命令基线 311→316。计划偏差（已声明）：export_engine.rs 与 writing_review.rs 测试夹具补显式「写作中→待核验」迁移（自动推进移除后夹具需显式迁移，仅测试代码）。
+- **前端（file fact，OD-WT-802）：** 新增 WritingCanvas.tsx——三栏布局（左栏章节目录可收起/中央可编辑章节块 textarea/右栏助手占位+既有抽屉入口可收起/底部状态条：字数/保存状态/当前章节/阶段）；顶部简化（返回/就地标题/四段阶段标签「开始/写作/审校/交付」/专注/更多）；「下一步」大卡移除，早期阶段改单行行动条（确认需求/写前思考/收集素材保留）；草稿自动保存（停输 2 秒防抖，切章/失焦/Cmd+S/导出前 flush）；冲突诚实降级（重新载入/复制草稿）；专注模式（全屏+段落聚焦 100%/45%/70%+rAF 打字机滚动+Esc/Cmd+Shift+F）；空状态三入口（直接开始写=writingQuickStart/带入内容/打开任务）；旧任务无大纲只读+引导；草稿命令不可用降级旧纸面。theme.css 新增 .wd-canvas-* 段（--od-neu-* 令牌）。
+- **集成复跑（script，ARCHITECT）：** cargo test --lib → 1455 passed / 0 failed / 1 ignored；npx tsc --noEmit → 0；npm run test → 150/150；npm run build → 0；verify_writing_094 → 107/107；verify_writing_store_601 → 25/25；verify_writing_ui_610 → 31/31；verify_writing_review_612 → 36/36；verify_writing_editor_611 → 28/28；verify_writing_archive_614 → 23/23；verify_hardening_2043 → 77/77（基线 316）；verify_security_phase4 → 40/40。
+- **未验证：** 真实窗口全屏/打字机滚动/段落聚焦观感；草稿端到端联调（保存/提交/冲突的实机时序）；长文连续输入性能；Windows 实机。
+- **Git：** 未 commit / push。
+
+## 6B：AI 助手侧栏（2026-11-29）
+
+- **后端（file fact，OD-WT-810）：** 新增 writing_assistant.rs——assemble_assistant_prompt 上下文预算组装（简报 800/大纲 1500/当前章 8000/前后章摘要各 400/选中 3000/资料清单 1500/风格 2500/最近对话 4000，总 20000 超限按优先级裁剪标注节选）；validate_assistant_result 动作白名单八项（search_knowledge/worklog/tasks/web、save_material、generate_outline/section、revise_selection）校验动作名与必要参数；assistant.jsonl 追加+截断（200 条/2MB）；check_consistency 纯函数（字数偏离>40%、空章节、相邻重复段落、引用失配、来源停用、句末标点；severity 宿主映射：空章节与引用失配=必须处理）。新增 writing_research.rs（plan/synthesize 两段提示词+契约校验）。6 个新命令全过 gate_user_text+is_safe_id，基线 316→322。新增 15 个单测。
+- **前端（file fact，OD-WT-811）：** 新增 WritingAssistantRail.tsx 三页签（对话：上下文芯片+发送→prompt→调模型→parse→reply+action 自动执行结果卡；资料：检索结果卡一次采纳——工作记录/素材 materialCreate+writingSelectMaterials 两连、知识加入 selected_knowledge_ids；审校：一致性检查+跳深度审阅）。WritingCanvas 选中文字工具条五动作（润色/精简/扩写/查证/改写）+预览对照卡（应用/换一版/取消，应用替换选区+草稿保存，含引用原文时提示风险）。生成中已用时+停止（host.cancelTask 新封装），失败保留历史。Cmd+K 聚焦/Cmd+Enter 发送。theme.css .wd-assist-* 段。取舍（已声明）：流式订阅留后续，当前轮询+停止；revise_selection 走 writingSectionRevise 读已确认正文，草稿不一致时拒绝并提示。
+- **集成复跑（script，ARCHITECT）：** cargo test --lib → 1470 passed / 0 failed / 1 ignored；npx tsc → 0；npm run test → 150/150；build → 0；verify_writing_094 → 120/120；ui_610 → 36/36；review_612 → 37/37；editor_611 → 28/28；store_601 → 25/25；archive_614 → 23/23；hardening_2043 → 77/77（322）；security_phase4 → 42/42。
+- **未验证：** 真实模型动作执行质量；真实窗口助手交互；流式输出；Windows 实机。
+- **Git：** 未 commit / push。
+
+## 6C：模型选择解耦与三层风格（2026-11-29）
+
+- **模型链路（file fact，OD-WT-812）：** lib.rs 抽出 engine_submit_params——provider/model/reasoning_effort 三参数独立可选下发；web_api_adapter.py _apply_reasoning_effort 改 _apply_session_model（provider+model 有值即切，effort 可空，缓存键三元组）；WritingTask.model_preference（serde default，frontmatter model_preference_* 四键，provider/model 字符白名单，成对出现或同时为空）；新命令 writing_model_preference_get/save，基线 322→324；新增 shell/writingModelContext.ts 统一承载模型状态（五个写作调用点共享透传 provider/model/effort 证据/engine_session_id——每稿件内存固定会话）；WritingDesk 顶部模型芯片四作用域（默认=只读展示+跳首页设置诚实降级/当前只读/本任务写偏好/仅本次单次用后清）；ModelPicker 增可选 header/readOnly/dropUp/panelWidth/badge，首页调用不变。engine 测试 107/107（参数矩阵+三元组缓存）。
+- **风格三层（file fact，OD-WT-813）：** style_card.rs——DOCUMENT_SLUGS 加 ("通用","general")（通用卡复用既有命令，列表 scope=general 标记）；StylePurpose 五用途枚举（Outline/Section/Revise/Review/Think 按用途选维度）；render_style_layers（通用 1200/类型 2000/本次 400，总 3600，同规则去重，冲突 本次>类型>通用，截断标注，全空不注入）；五个调用点（outline/section/revise/review/think）改传用途+任务 writing_style/requirements。取舍（已声明）：正反例不进三层组合段（旧两态渲染保留正反例）；助手提示词暂用旧两态渲染（writing_assistant.rs 不在本任务范围）。
+- **集成复跑（script，ARCHITECT）：** cargo test --lib → 1482 passed / 0 failed / 1 ignored；npx tsc → 0；npm run test → 150/150；build → 0；engine unittest → 107/107；verify_writing_094 → 131/131；ui_610 → 36/36；review_612 → 37/37；editor_611 → 28/28；store_601 → 25/25；archive_614 → 23/23；hardening_2043 → 77/77（324）；security_phase4 → 43/43。
+- **未验证：** 真实端点跨模型切换与会话续接；真实窗口四作用域交互；三层组合的真实模型遵循度；Windows 实机。
+- **Git：** 未 commit / push。
+
+## 6D：审校模式与 PDF 修复（2026-11-29）
+
+- **PDF 修复（file fact，OD-WT-814）：** export_engine.rs——soffice 发现路径补 codex-runtime override（GUI 启动无登录 shell PATH 也能找到）；转换前 soffice --version 预检（10s 超时、临时 UserInstallation）；首败后清 profile+产物换新 UserInstallation 重试一次；诊断含路径/退出码/stderr 摘要/文件大小/签名结论；cupsfilter 兜底改纯文本输入（实测 HTML→PDF 无滤镜 0 字节，纯文本可产出有效 PDF，标注 simplified）；0 字节/非签名一律失败不写 export_receipts；失败信息列全部尝试+「PDF 暂不可用，可先导出 Word」。本机真实链路 smoke 通过（LibreOfficeDev 26.8，最小 PATH 下真实导出成功，测试 ignored 标记防 CI 无 soffice 失败）。verify_writing_export_613 的 evidence_dir 断言修正为「--json 时验证可写」（原断言指向从未创建的目录）。新增 6 项测试。
+- **审校模式（file fact，OD-WT-815）：** 顶部「写作/审校」分段开关；审校模式正文只读+点问题定位段落高亮；新增 WritingReviewWorkspace——确定性问题（writing_consistency_check）+AI 十维问题分组（必须处理/重要/可选，带来源徽标）；AI findings 逐条应用复用既有链路；批量应用=勾选（必须项默认全选）→逐条自动生成修订稿+应用+版本+进度汇总→「撤销本次批量」=writingVersionRestore 恢复批量前版本；进入审校前自动提交草稿（草稿与正文一致时清理）。取舍（已声明）：批量未做后端单版本提交，用「逐条版本+整体恢复」复用既有确认链与版本链，风险最低；review.json 未落盘；审校工作区直接调 writing_review 契约不嵌 WritingReviewPanel。
+- **集成复跑（script，ARCHITECT）：** cargo test --lib → 1486 passed / 0 failed / 2 ignored；npx tsc → 0；npm test → 150/150；build → 0；verify_writing_094 → 138/138；review_612 → 40/40；export_613 → 29/29（历史缺失的 evidence_dir 修正后首次全过）；ui_610 → 36/36；hardening_2043 → 77/77；security_phase4 → 43/43。
+- **未验证：** 真实窗口审校模式交互；批量应用的多条真实模型调用；PDF 真实导出（测试 smoke ignored 通过，用户实测待确认）；Windows 实机。
+- **Git：** 未 commit / push。
+
+## 6E：三入口、专题研究与首页写作场景（2026-11-29）
+
+- **专题研究（file fact，OD-WT-816）：** 新增 WritingResearchPanel（助手侧栏第四页签「研究」）：主题→生成检索计划（writing_research_prompt plan→调模型→apply，检索词可编辑）→逐条 writing_web_search+勾选 writing_web_extract 读全文→合成简报（synthesize，来源材料由前端按勾选追加到模型输入——不改后端的接法，已声明）→简报展示（summary/findings/open_questions）→存为素材（material_create 待审核）或带入拟大纲/正文。
+- **带入内容来源面板：** 独立抽屉单选来源（对话/工作记录/任务/知识库/素材篮/文件），复用既有候选命令与解析流程；外部文件诚实提示「先到工作记录页导入」。
+- **首页写作场景改版：** 空白对话时显示「开始新写作」三入口+最近五份稿件（单行 title+状态），下方保留对话，占位文案改「想先聊聊思路？在这里聊，随时『带入写作』」；「带入写作」保留并经本机一次性来源缓存直接交接写作页。
+- **对话与文稿关联：** 需求首行写「来源：对话《标题》」降级方案（不改后端字段，来源芯片从 requirements 首行还原——模型若解析后丢弃该行则芯片不出现，已声明）。
+- **集成复跑（script，ARCHITECT）：** npx tsc → 0；npm test → 150/150；build → 0；verify_writing_094 → 145/145；ui_610 → 39/39；review_612 → 40/40；editor_611 → 28/28；archive_614 → 23/23；hardening_2043 → 77/77；security_phase4 → 43/43。
+- **未验证：** 真实窗口研究面板/来源面板交互；真实模型研究链路；AnySearch CLI 实际可用性；Windows 实机。
+- **Git：** 未 commit / push。
+
+## 6C 模型部分：模型选择解耦与任务级切换（OD-WT-812，2026-11-29）
+
+- **界面借鉴（2 句）：** Condens/Notion 类文档编辑器把设置收进标题行的一枚芯片，不打断正文；作用域用分段控件放在同一个弹出层，切换作用域不离开当前文档。
+- **后端（file fact）：** lib.rs 抽出 engine_submit_params，provider/model/reasoning_effort 三个可选参数独立组装，无档位也能下发路由；web_api_adapter 将 _apply_reasoning_effort 改为 _apply_session_model，provider+model 有值即 selectModel，effort 可为空，缓存键改为三元组（空串参与）；WritingTask 增 serde(default) model_preference，frontmatter 用四个 model_preference_* 键，旧文件缺省 nil；新增 writing_model_preference_get/save，provider/model 只放行字母数字与 - _ / .，两者必须同时给出，空表示清除；命令基线 322→324。
+- **前端（file fact）：** WritingDesk 顶部加 ModelPicker 芯片，弹出层含默认/当前/本任务/仅本次四作用域；本任务偏好写任务并每次调用透传，仅本次只在下一轮生效后清空，当前只读，默认如实提示到首页设置（未在写作页写覆盖文件/重启引擎，属已声明的降级）；新增 writingModelContext，五个写作调用点（Workbench/SectionEditor/OutlineEditor/ReviewPanel/AssistantRail）与画布选中改写统一从上下文取 provider/model/effort/证据/引擎会话；同一稿件固定续接一个 engine_session_id；生成中芯片禁用。
+- **验证（script，实际命令与结果）：** cargo test --lib → 1482 passed / 0 failed / 1 ignored；npx tsc --noEmit → 0；npm run test → 150/150；npm run build → 0；verify_writing_094 → 131/131（新增 11 项模型断言）；ui_610 → 36/36；review_612 → 37/37；editor_611 → 28/28；store_601 → 25/25；archive_614 → 23/23；hardening_2043 → 77/77（基线 324）；security_phase4 → 43/43；engine adapter test_web_api_unit → 107/107。
+- **未验证：** 真实 DSH 端点下的跨模型会话续接与档位生效；真实窗口四作用域点击流；Windows 实机；真实数据根未写入。
+- **Git：** 未 commit / push。
+
 ## 大纲局部重写、章节素材映射、段落口径与素材移出（2026-11-28，0.2.68）
 
 - **大纲局部重写（file fact）：** OutlineGenerateRequest 增加 start_no；提示词附「前 N-1 章已确认」与只输出第 N 章起的要求；界面增加起点选择并在返回后合并保留章节。

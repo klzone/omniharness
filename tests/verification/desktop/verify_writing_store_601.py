@@ -52,6 +52,12 @@ def main() -> int:
         "lib.rs 已挂 writing_store，模块导出 WritingTask",
     )
     check(
+        "draft_module_registered",
+        "pub mod writing_draft;" in lib
+        and 'DRAFT_SCHEMA: &str = "omnidesk.writing-draft.v1"' in (RUST / "writing_draft.rs").read_text(encoding="utf-8"),
+        "lib.rs 已挂写作草稿模块，草稿 schema 固定",
+    )
+    check(
         "schema_and_dir",
         'WRITING_SCHEMA: &str = "omnidesk.writing.v1"' in production
         and 'WRITING_DIR: &str = "写作"' in production
@@ -82,6 +88,14 @@ def main() -> int:
         "struct_fields",
         all(f"pub {field}:" in struct_block for field in required_fields),
         "WritingTask 含任务卡列出的全部字段",
+    )
+    check(
+        "quick_start_optional_field",
+        "#[serde(default)]\n    pub quick_start: bool" in struct_block
+        and "quick_start: front.quick_start" in production
+        and "quick_start: false" in production
+        and "pub fn mark_quick_start" in production,
+        "quick_start 带 serde default，旧任务可读；快速起稿可标记",
     )
     check(
         "serde_deny_unknown_fields",

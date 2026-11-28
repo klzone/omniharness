@@ -71,6 +71,7 @@ pub const DOCUMENT_TYPES: &[&str] = &[
 
 pub const ACTION_CREATE: &str = "创建";
 pub const ACTION_EDIT: &str = "编辑";
+pub const ACTION_UPDATE_BRIEF: &str = "更新简报";
 pub const ACTION_TRANSITION: &str = "迁移";
 pub const ACTION_REJECT: &str = "拒绝迁移";
 
@@ -84,6 +85,32 @@ pub struct StatusRecord {
     pub at: String,
     pub action: String,
     pub reason: String,
+}
+
+/// 本稿件的模型偏好（OD-WT-812）。
+///
+/// 只存路由与可选档位，不存凭证；scope 记录这份偏好属于哪个作用域，
+/// 任务文件里只有「本任务」一种，保留字段是为了与前端四段作用域同形。
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct WritingModelPreference {
+    pub provider: String,
+    pub model: String,
+    #[serde(default)]
+    pub effort: Option<String>,
+    #[serde(default)]
+    pub scope: Option<String>,
+}
+
+impl Default for WritingModelPreference {
+    fn default() -> Self {
+        Self {
+            provider: String::new(),
+            model: String::new(),
+            effort: None,
+            scope: None,
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -108,6 +135,12 @@ pub struct WritingTask {
     /// 不落 frontmatter，写在正文追加段；IPC 仍返回给界面。
     #[serde(default)]
     pub status_records: Vec<StatusRecord>,
+    /// 是否由空白快速起稿创建；旧文件缺省为 false。
+    #[serde(default)]
+    pub quick_start: bool,
+    /// 本稿件的模型偏好（OD-WT-812）；旧文件缺省为 None（跟随引擎当前路由）。
+    #[serde(default)]
+    pub model_preference: Option<WritingModelPreference>,
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
@@ -189,6 +222,44 @@ fn validate_document_type(value: &str) -> Result<(), String> {
 fn validate_status(value: &str) -> Result<(), String> {
     if !WRITING_STATUSES.contains(&value) {
         return Err(format!("写作状态不认识：{value}"));
+    }
+    Ok(())
+}
+
+/// 模型路由与档位只接受安全字符：字母、数字与 - _ / .。
+///
+/// 这些值直接进入引擎会话选模与覆盖文件，不接受空白、控制字符或任意文本。
+fn is_model_token(value: &str) -> bool {
+    !value.is_empty()
+        && value.chars().count() <= 200
+        && value
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-' | '/'))
+}
+
+pub fn validate_model_preference(preference: &WritingModelPreference) -> Result<(), String> {
+    if !is_model_token(&preference.provider) {
+        return Err("模型 provider 不合法：只允许字母、数字与 - _ / .".to_string());
+    }
+    if !is_model_token(&preference.model) {
+        return Err("模型名不合法：只允许字母、数字与 - _ / .".to_string());
+    }
+    if let Some(effort) = preference.effort.as_deref() {
+        let effort = effort.trim();
+        if !effort.is_empty()
+            && (effort.chars().count() > 32
+                || !effort
+                    .chars()
+                    .all(|c| c.is_ascii_alphanumeric() || c == '-'))
+        {
+            return Err("模型偏好思考档位不合法。".to_string());
+        }
+    }
+    if let Some(scope) = preference.scope.as_deref() {
+        let scope = scope.trim();
+        if !scope.is_empty() && scope != "task" {
+            return Err("模型偏好作用域只支持「本任务」。".to_string());
+        }
     }
     Ok(())
 }
@@ -305,6 +376,9 @@ fn validate_writing_task(task: &WritingTask) -> Result<(), String> {
             return Err("状态记录缺少动作。".to_string());
         }
     }
+    if let Some(preference) = task.model_preference.as_ref() {
+        validate_model_preference(preference)?;
+    }
     Ok(())
 }
 
@@ -375,6 +449,23 @@ fn render_writing_task(task: &WritingTask) -> String {
     fm.push_str(&format!("status: {}\n", yaml_scalar(&task.status)));
     fm.push_str(&format!("created_at: {}\n", yaml_scalar(&task.created_at)));
     fm.push_str(&format!("updated_at: {}\n", yaml_scalar(&task.updated_at)));
+    fm.push_str(&format!("quick_start: {}\n", task.quick_start));
+    if let Some(preference) = task.model_preference.as_ref() {
+        fm.push_str(&format!(
+            "model_preference_provider: {}\n",
+            yaml_scalar(&preference.provider)
+        ));
+        fm.push_str(&format!(
+            "model_preference_model: {}\n",
+            yaml_scalar(&preference.model)
+        ));
+        if let Some(effort) = preference.effort.as_deref() {
+            fm.push_str(&format!("model_preference_effort: {}\n", yaml_scalar(effort)));
+        }
+        if let Some(scope) = preference.scope.as_deref() {
+            fm.push_str(&format!("model_preference_scope: {}\n", yaml_scalar(scope)));
+        }
+    }
     let mut out = format!("---\n{fm}---\n\n## 状态记录\n\n");
     for record in &task.status_records {
         out.push_str(&format!(
@@ -409,6 +500,16 @@ struct WritingFront {
     status: String,
     created_at: String,
     updated_at: String,
+    #[serde(default)]
+    quick_start: bool,
+    #[serde(default)]
+    model_preference_provider: Option<String>,
+    #[serde(default)]
+    model_preference_model: Option<String>,
+    #[serde(default)]
+    model_preference_effort: Option<String>,
+    #[serde(default)]
+    model_preference_scope: Option<String>,
 }
 
 fn parse_status_records(body: &str) -> Result<Vec<StatusRecord>, String> {
@@ -468,6 +569,19 @@ fn parse_writing_task(raw: &str) -> Result<WritingTask, String> {
         }
     }
     let status_records = parse_status_records(&body)?;
+    let model_preference = match (
+        normalize_opt(front.model_preference_provider),
+        normalize_opt(front.model_preference_model),
+    ) {
+        (Some(provider), Some(model)) => Some(WritingModelPreference {
+            provider,
+            model,
+            effort: normalize_opt(front.model_preference_effort),
+            scope: normalize_opt(front.model_preference_scope),
+        }),
+        (None, None) => None,
+        _ => return Err("写作任务模型偏好不完整：provider 与 model 必须同时存在。".to_string()),
+    };
     let task = WritingTask {
         schema: WRITING_SCHEMA.to_string(),
         writing_id: front.writing_id,
@@ -487,6 +601,8 @@ fn parse_writing_task(raw: &str) -> Result<WritingTask, String> {
         created_at: front.created_at,
         updated_at: front.updated_at,
         status_records,
+        quick_start: front.quick_start,
+        model_preference,
     };
     validate_writing_task(&task)?;
     Ok(task)
@@ -573,6 +689,8 @@ pub fn create_writing_task(
             action: ACTION_CREATE.to_string(),
             reason: String::new(),
         }],
+        quick_start: false,
+        model_preference: None,
     };
     validate_writing_task(&task)?;
     fs::create_dir_all(writing_dir(root))
@@ -584,12 +702,75 @@ pub fn create_writing_task(
     Ok(task)
 }
 
+/// 标记任务由空白快速起稿创建。只改元数据，不新增状态记录。
+pub fn mark_quick_start(root: &Path, id: &str, now: f64) -> Result<WritingTask, String> {
+    let mut task = read_writing_task(root, id)?;
+    if task.quick_start {
+        return Ok(task);
+    }
+    task.quick_start = true;
+    task.updated_at = crate::task_shell::utc_iso8601(now);
+    validate_writing_task(&task)?;
+    persist(root, &task)?;
+    Ok(task)
+}
+
 pub fn read_writing_task(root: &Path, id: &str) -> Result<WritingTask, String> {
     assert_work_root(root)?;
     let path = writing_path(root, id)?;
     let raw = fs::read_to_string(&path)
         .map_err(|e| format!("读取写作任务失败（{}）：{}", path.display(), e))?;
     parse_writing_task(&raw)
+}
+
+/// 读取本稿件的模型偏好（OD-WT-812）。没有偏好时返回 None。
+pub fn read_model_preference(
+    root: &Path,
+    id: &str,
+) -> Result<Option<WritingModelPreference>, String> {
+    let task = read_writing_task(root, id)?;
+    Ok(task.model_preference)
+}
+
+/// 保存或清除本稿件的模型偏好（OD-WT-812）。
+///
+/// 只改 frontmatter 与 updated_at，不新增状态记录、不重启引擎。
+/// provider/model 必须同时存在；两者都为空表示清除偏好。
+pub fn save_model_preference(
+    root: &Path,
+    id: &str,
+    preference: Option<WritingModelPreference>,
+    now: f64,
+) -> Result<WritingTask, String> {
+    assert_work_root(root)?;
+    let mut task = read_writing_task(root, id)?;
+    let next = preference.map(|mut preference| {
+        preference.provider = preference.provider.trim().to_string();
+        preference.model = preference.model.trim().to_string();
+        preference.effort = preference
+            .effort
+            .map(|value| value.trim().to_string())
+            .filter(|value| !value.is_empty() && value != "default");
+        preference.scope = Some(
+            preference
+                .scope
+                .map(|value| value.trim().to_string())
+                .filter(|value| !value.is_empty())
+                .unwrap_or_else(|| "task".to_string()),
+        );
+        preference
+    });
+    if let Some(preference) = next.as_ref() {
+        validate_model_preference(preference)?;
+    }
+    if task.model_preference == next {
+        return Ok(task);
+    }
+    task.model_preference = next;
+    task.updated_at = crate::task_shell::utc_iso8601(now);
+    validate_writing_task(&task)?;
+    persist(root, &task)?;
+    Ok(task)
 }
 
 fn matches_filter(task: &WritingTask, filter: &WritingTaskFilter) -> bool {
@@ -823,13 +1004,10 @@ pub fn transition_writing_status(
     Ok(task)
 }
 
-pub fn update_writing_task(
-    root: &Path,
-    id: &str,
+fn apply_writing_task_patch(
+    task: &mut WritingTask,
     patch: &WritingTaskPatch,
-    now: f64,
-) -> Result<WritingTask, String> {
-    let mut task = read_writing_task(root, id)?;
+) -> Result<(), String> {
     if let Some(value) = patch.title.clone() {
         task.title = value.trim().to_string();
     }
@@ -866,6 +1044,17 @@ pub fn update_writing_task(
     if let Some(value) = patch.document_id.clone() {
         task.document_id = normalize_opt(Some(value));
     }
+    Ok(())
+}
+
+pub fn update_writing_task(
+    root: &Path,
+    id: &str,
+    patch: &WritingTaskPatch,
+    now: f64,
+) -> Result<WritingTask, String> {
+    let mut task = read_writing_task(root, id)?;
+    apply_writing_task_patch(&mut task, patch)?;
     let stamp = crate::task_shell::utc_iso8601(now);
     let detail = patch
         .reason
@@ -876,6 +1065,80 @@ pub fn update_writing_task(
         at: stamp.clone(),
         action: ACTION_EDIT.to_string(),
         reason: sanitize_record_text(&detail),
+    });
+    task.updated_at = stamp;
+    validate_writing_task(&task)?;
+    persist(root, &task)?;
+    Ok(task)
+}
+
+/// OD-WT-702：需求简报编辑。终态（已归档/已取消）拒绝修改；
+/// 每次修改追加一条「更新简报」记录，标题与类型注明前后值。
+pub fn update_writing_brief(
+    root: &Path,
+    id: &str,
+    patch: &WritingTaskPatch,
+    now: f64,
+) -> Result<WritingTask, String> {
+    assert_work_root(root)?;
+    let mut task = read_writing_task(root, id)?;
+    if task.status == STATUS_ARCHIVED || task.status == STATUS_CANCELLED {
+        return Err(format!("写作任务{}，不能修改简报：{id}", task.status));
+    }
+    let before = task.clone();
+    apply_writing_task_patch(&mut task, patch)?;
+    let title_changed = task.title != before.title;
+    let type_changed = task.document_type != before.document_type;
+    let mut changed: Vec<&str> = Vec::new();
+    for (left, right, label) in [
+        (&before.writing_purpose, &task.writing_purpose, "目的"),
+        (&before.audience, &task.audience, "受众"),
+        (&before.writing_period, &task.writing_period, "周期"),
+        (&before.topic, &task.topic, "主题"),
+        (&before.requirements, &task.requirements, "要点"),
+        (&before.expected_length, &task.expected_length, "篇幅"),
+        (&before.writing_style, &task.writing_style, "风格"),
+    ] {
+        if left != right {
+            changed.push(label);
+        }
+    }
+    if before.selected_material_ids != task.selected_material_ids {
+        changed.push("素材");
+    }
+    if before.selected_knowledge_ids != task.selected_knowledge_ids {
+        changed.push("知识");
+    }
+    if before.document_id != task.document_id {
+        changed.push("文稿编号");
+    }
+    if !title_changed && !type_changed && changed.is_empty() {
+        return Err(format!("简报没有变化，未写入：{id}"));
+    }
+    let mut details: Vec<String> = Vec::new();
+    if let Some(reason) = patch.reason.as_deref() {
+        let trimmed = reason.trim();
+        if !trimmed.is_empty() {
+            details.push(format!("说明：{trimmed}"));
+        }
+    }
+    if title_changed {
+        details.push(format!("标题：{} → {}", before.title, task.title));
+    }
+    if type_changed {
+        details.push(format!(
+            "类型：{} → {}",
+            before.document_type, task.document_type
+        ));
+    }
+    if !changed.is_empty() {
+        details.push(format!("更新：{}", changed.join("、")));
+    }
+    let stamp = crate::task_shell::utc_iso8601(now);
+    task.status_records.push(StatusRecord {
+        at: stamp.clone(),
+        action: ACTION_UPDATE_BRIEF.to_string(),
+        reason: sanitize_record_text(&details.join("；")),
     });
     task.updated_at = stamp;
     validate_writing_task(&task)?;
@@ -1514,6 +1777,134 @@ mod tests {
     }
 
     #[test]
+    fn update_brief_records_before_after_and_rejects_cancelled() {
+        let temp = TempRoot::new("brief");
+        let task = create(&temp, "原简报标题");
+        let updated = update_writing_brief(
+            temp.root(),
+            &task.writing_id,
+            &WritingTaskPatch {
+                title: Some("新简报标题".to_string()),
+                document_type: Some(TYPE_SPECIAL_REPORT.to_string()),
+                topic: Some("新简报主题".to_string()),
+                reason: Some("用户核对简报".to_string()),
+                ..Default::default()
+            },
+            NOW + 60.0,
+        )
+        .unwrap();
+        assert_eq!(updated.title, "新简报标题");
+        assert_eq!(updated.document_type, TYPE_SPECIAL_REPORT);
+        assert_eq!(updated.topic, "新简报主题");
+        assert_eq!(updated.status, STATUS_NEEDS_ORGANIZING);
+        assert_eq!(updated.status_records.len(), 2);
+        let record = &updated.status_records[1];
+        assert_eq!(record.action, ACTION_UPDATE_BRIEF);
+        assert!(record.reason.contains("说明：用户核对简报"), "{record:?}");
+        assert!(
+            record.reason.contains("标题：原简报标题 → 新简报标题"),
+            "{record:?}"
+        );
+        assert!(
+            record
+                .reason
+                .contains("类型：月度总结 → 专项汇报"),
+            "{record:?}"
+        );
+        assert!(record.reason.contains("更新：主题"), "{record:?}");
+        let raw = fs::read_to_string(writing_path(temp.root(), &task.writing_id).unwrap())
+            .unwrap();
+        assert!(raw.contains("| 更新简报 |"), "{raw}");
+        assert!(raw.contains("新简报标题"), "{raw}");
+        assert!(raw.contains("专项汇报"), "{raw}");
+
+        transition_writing_status(
+            temp.root(),
+            &task.writing_id,
+            STATUS_CANCELLED,
+            false,
+            None,
+            NOW + 120.0,
+        )
+        .unwrap();
+        let error = update_writing_brief(
+            temp.root(),
+            &task.writing_id,
+            &WritingTaskPatch {
+                title: Some("取消后标题".to_string()),
+                ..Default::default()
+            },
+            NOW + 180.0,
+        )
+        .unwrap_err();
+        assert!(error.contains("已取消"), "{error}");
+    }
+
+    #[test]
+    fn update_brief_rejects_archived_task() {
+        let temp = TempRoot::new("brief-archived");
+        let task = create(&temp, "归档简报");
+        for (step, to, confirmed) in [
+            (1.0, STATUS_COLLECTING_MATERIALS, false),
+            (2.0, STATUS_OUTLINE_PENDING, false),
+            (3.0, STATUS_WRITING, true),
+            (4.0, STATUS_FACT_CHECKING, false),
+            (5.0, STATUS_PENDING_REVIEW, false),
+            (6.0, STATUS_FINALIZED, false),
+            (7.0, STATUS_ARCHIVED, false),
+        ] {
+            transition_writing_status(
+                temp.root(),
+                &task.writing_id,
+                to,
+                confirmed,
+                None,
+                NOW + step * 60.0,
+            )
+            .unwrap();
+        }
+        let error = update_writing_brief(
+            temp.root(),
+            &task.writing_id,
+            &WritingTaskPatch {
+                title: Some("归档后标题".to_string()),
+                ..Default::default()
+            },
+            NOW + 600.0,
+        )
+        .unwrap_err();
+        assert!(error.contains("已归档"), "{error}");
+    }
+
+    #[test]
+    fn update_brief_rejects_no_change_and_unknown_type() {
+        let temp = TempRoot::new("brief-invalid");
+        let task = create(&temp, "校验简报");
+        let no_change = update_writing_brief(
+            temp.root(),
+            &task.writing_id,
+            &WritingTaskPatch {
+                reason: Some("只是点了保存".to_string()),
+                ..Default::default()
+            },
+            NOW + 60.0,
+        )
+        .unwrap_err();
+        assert!(no_change.contains("简报没有变化"), "{no_change}");
+        let bad_type = update_writing_brief(
+            temp.root(),
+            &task.writing_id,
+            &WritingTaskPatch {
+                document_type: Some("未定义文体".to_string()),
+                ..Default::default()
+            },
+            NOW + 120.0,
+        )
+        .unwrap_err();
+        assert!(bad_type.contains("文稿类型不认识"), "{bad_type}");
+    }
+
+    #[test]
     fn delete_moves_to_trash_preserving_bytes() {
         let temp = TempRoot::new("delete");
         let task = create(&temp, "待回收任务");
@@ -1578,5 +1969,90 @@ mod tests {
             STATUS_WRITING,
             true
         ));
+    }
+
+    #[test]
+    fn model_preference_roundtrips_and_clears() {
+        let temp = TempRoot::new("model-pref");
+        let task = create(&temp, "模型偏好往返");
+        assert!(task.model_preference.is_none(), "旧任务缺省跟随当前路由");
+
+        let saved = save_model_preference(
+            temp.root(),
+            &task.writing_id,
+            Some(WritingModelPreference {
+                provider: "deepseek".to_string(),
+                model: "deepseek-v4.1-flash-eco".to_string(),
+                effort: Some("high".to_string()),
+                scope: Some("task".to_string()),
+            }),
+            NOW + 60.0,
+        )
+        .unwrap();
+        let preference = saved.model_preference.clone().expect("偏好应写入任务");
+        assert_eq!(preference.provider, "deepseek");
+        assert_eq!(preference.model, "deepseek-v4.1-flash-eco");
+        assert_eq!(preference.effort.as_deref(), Some("high"));
+        assert_eq!(preference.scope.as_deref(), Some("task"));
+
+        // 落盘后重新读取，frontmatter 字段与内存一致。
+        let reloaded = read_writing_task(temp.root(), &task.writing_id).unwrap();
+        assert_eq!(reloaded.model_preference, saved.model_preference);
+        let raw = fs::read_to_string(writing_path(temp.root(), &task.writing_id).unwrap()).unwrap();
+        assert!(raw.contains("model_preference_provider: \"deepseek\""));
+        assert!(raw.contains("model_preference_model: \"deepseek-v4.1-flash-eco\""));
+
+        let cleared =
+            save_model_preference(temp.root(), &task.writing_id, None, NOW + 120.0).unwrap();
+        assert!(cleared.model_preference.is_none());
+        let reloaded = read_writing_task(temp.root(), &task.writing_id).unwrap();
+        assert!(reloaded.model_preference.is_none());
+    }
+
+    #[test]
+    fn model_preference_rejects_unsafe_tokens() {
+        let temp = TempRoot::new("model-pref-gate");
+        let task = create(&temp, "模型偏好白名单");
+        for (provider, model, effort) in [
+            ("deep seek", "m", None),
+            ("p", "模型名", None),
+            ("p", "m", Some("high;rm")),
+        ] {
+            let err = save_model_preference(
+                temp.root(),
+                &task.writing_id,
+                Some(WritingModelPreference {
+                    provider: provider.to_string(),
+                    model: model.to_string(),
+                    effort: effort.map(str::to_string),
+                    scope: Some("task".to_string()),
+                }),
+                NOW + 60.0,
+            )
+            .unwrap_err();
+            assert!(
+                err.contains("不合法"),
+                "非法 provider/model/effort 必须拒绝：{provider} {model} {effort:?} -> {err}"
+            );
+        }
+        let unchanged = read_writing_task(temp.root(), &task.writing_id).unwrap();
+        assert!(unchanged.model_preference.is_none(), "被拒绝的写入不得落盘");
+    }
+
+    #[test]
+    fn model_preference_old_files_still_parse() {
+        let temp = TempRoot::new("model-pref-legacy");
+        let task = create(&temp, "旧文件兼容");
+        let path = writing_path(temp.root(), &task.writing_id).unwrap();
+        let raw = fs::read_to_string(&path).unwrap();
+        let stripped = raw
+            .lines()
+            .filter(|line| !line.starts_with("model_preference_"))
+            .collect::<Vec<_>>()
+            .join("\n");
+        fs::write(&path, stripped + "\n").unwrap();
+        let parsed = read_writing_task(temp.root(), &task.writing_id).unwrap();
+        assert!(parsed.model_preference.is_none());
+        assert_eq!(parsed.writing_id, task.writing_id);
     }
 }

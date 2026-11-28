@@ -12,6 +12,7 @@ import { useEffect, useMemo, useState } from "react";
 
 import { host, shell } from "../api";
 import { Icon } from "../components/Icon";
+import { useWritingSubmitSettings, type WritingSubmitSettings } from "./writingModelContext";
 import {
   TERMINAL_STATES,
   type FactCheckAnnotationInput,
@@ -42,6 +43,15 @@ const sleep = (ms: number) => new Promise((resolve) => window.setTimeout(resolve
 
 function errText(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
+}
+
+/** 引用来源的匹配键：章节内按来源类型 + 编号 + 原文对齐已落盘记录。 */
+function citationSourceKey(
+  kind: "material" | "knowledge",
+  sourceId: string,
+  quote: string,
+): string {
+  return kind + "\u0001f" + sourceId.trim() + "\u0001f" + quote.trim();
 }
 
 function isMissingOutline(message: string): boolean {
@@ -120,7 +130,11 @@ function parseSectionDraft(text: string, sectionNo: number): WritingSectionDraft
   };
 }
 
-async function runSectionPrompt(prompt: string, onTick: (seconds: number) => void): Promise<string> {
+async function runSectionPrompt(
+  prompt: string,
+  onTick: (seconds: number) => void,
+  settings: WritingSubmitSettings,
+): Promise<string> {
   const workspace = await shell.prepareWorkspaceDir();
   if (!workspace.ok || !workspace.workspace_dir) {
     throw new Error(workspace.error || "宿主未返回可用工作目录。");
@@ -129,7 +143,14 @@ async function runSectionPrompt(prompt: string, onTick: (seconds: number) => voi
     promptText: prompt,
     intent: "material_writing",
     workspaceDir: workspace.workspace_dir,
+    engineSessionId: settings.engineSessionId,
+    provider: settings.provider,
+    model: settings.model,
+    reasoningEffort: settings.reasoningEffort,
+    effortEvidence: settings.effortEvidence,
   });
+  if (receipt.engine_session_id) settings.onEngineSession?.(receipt.engine_session_id);
+  settings.onSubmitStarted?.();
   let status = await host.taskStatus(receipt.omni_task_id);
   for (let i = 0; i < 900 && !TERMINAL_STATES.includes(status.status); i += 1) {
     await sleep(1000);
@@ -202,6 +223,7 @@ export function WritingSectionEditor({
   onSectionConfirmed,
   className,
 }: WritingSectionEditorProps) {
+  const submitSettings = useWritingSubmitSettings();
   const [outline, setOutline] = useState<WritingOutlineConfirmed | null>(null);
   const [sectionStates, setSectionStates] = useState<Record<number, WritingSectionState>>({});
   const [statesLoaded, setStatesLoaded] = useState(false);
@@ -214,6 +236,7 @@ export function WritingSectionEditor({
   const [aiDraftText, setAiDraftText] = useState<string | null>(null);
   const [draftOrigin, setDraftOrigin] = useState<DraftOrigin>("generated");
   const [confirmedCitations, setConfirmedCitations] = useState<Record<number, WritingSectionCitation[]>>({});
+  const [retiredCitations, setRetiredCitations] = useState<Set<string>>(new Set());
   const [phase, setPhase] = useState<Phase>("idle");
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -242,6 +265,7 @@ export function WritingSectionEditor({
     setDraft(null);
     setAiDraftText(null);
     setConfirmedCitations({});
+    setRetiredCitations(new Set());
     setFactcheckNote(null);
     void (async () => {
       try {
@@ -325,6 +349,35 @@ export function WritingSectionEditor({
       })
       .finally(() => {
         if (alive) setSectionLoading(false);
+      });
+    return () => {
+      alive = false;
+    };
+  }, [writingId, selectedNo, reloadTick]);
+
+  // 已落盘引用的停用标记（OD-WT-718）：只据章节记录展示「来源已停用」。
+  useEffect(() => {
+    if (selectedNo === null) {
+      setRetiredCitations(new Set());
+      return;
+    }
+    let alive = true;
+    shell
+      .writingRecordsQuery({ writing_id: writingId, kind: "citations", section_no: selectedNo })
+      .then((result) => {
+        if (!alive) return;
+        setRetiredCitations(
+          new Set(
+            result.citations
+              .filter((record) => record.superseded)
+              .map((record) =>
+                citationSourceKey(record.source_kind, record.source_id, record.quote),
+              ),
+          ),
+        );
+      })
+      .catch(() => {
+        if (alive) setRetiredCitations(new Set());
       });
     return () => {
       alive = false;
@@ -457,8 +510,10 @@ export function WritingSectionEditor({
         "模型撰写第 " + prompt.section_no + " 章中… " + prompt.material_count + " 条素材 · " +
           prompt.knowledge_count + " 条知识",
       );
-      const text = await runSectionPrompt(prompt.prompt, (seconds) =>
-        setMessage("模型撰写第 " + prompt.section_no + " 章中… " + seconds + " 秒"),
+      const text = await runSectionPrompt(
+        prompt.prompt,
+        (seconds) => setMessage("模型撰写第 " + prompt.section_no + " 章中… " + seconds + " 秒"),
+        submitSettings,
       );
       const parsed = parseSectionDraft(text, selected.no);
       setDraft(parsed);
@@ -549,8 +604,10 @@ export function WritingSectionEditor({
       });
       setPhase("model");
       setMessage("模型修订中… " + prompt.instruction_kind);
-      const text = await runSectionPrompt(prompt.prompt, (seconds) =>
-        setMessage("模型修订中… " + seconds + " 秒"),
+      const text = await runSectionPrompt(
+        prompt.prompt,
+        (seconds) => setMessage("模型修订中… " + seconds + " 秒"),
+        submitSettings,
       );
       const parsed = parseSectionDraft(text, selected.no);
       setDraft(parsed);
@@ -970,30 +1027,43 @@ export function WritingSectionEditor({
           <div className="min-h-0 flex-1 overflow-y-auto px-2.5 py-2" data-section-citations="">
             {activeCitations.length > 0 ? (
               <div className="space-y-2">
-                {activeCitations.map((citation, index) => (
-                  <div
-                    key={String(citation.source_kind) + "-" + citation.source_id + "-" + index}
-                    className="rounded-lg border border-surface-variant/25 bg-surface-container-low/40 px-2 py-1.5"
-                    data-section-citation={index}
-                  >
-                    <div className="flex items-baseline gap-1.5">
-                      <span className="shrink-0 rounded-full bg-primary/10 px-1.5 py-0.5 text-[9.5px] text-primary">
-                        {citation.source_kind === "material" ? "素材" : "知识"}
-                      </span>
-                      <button
-                        type="button"
-                        onClick={() => openSource(citation)}
-                        className="min-w-0 truncate text-[10.5px] text-on-surface hover:text-primary"
-                        data-section-citation-source={citation.source_id}
-                      >
-                        {resolveSourceTitle(citation)}
-                      </button>
+                {activeCitations.map((citation, index) => {
+                  const retired = retiredCitations.has(
+                    citationSourceKey(citation.source_kind, citation.source_id, citation.quote),
+                  );
+                  return (
+                    <div
+                      key={String(citation.source_kind) + "-" + citation.source_id + "-" + index}
+                      className="rounded-lg border border-surface-variant/25 bg-surface-container-low/40 px-2 py-1.5"
+                      data-section-citation={index}
+                    >
+                      <div className="flex items-baseline gap-1.5">
+                        <span className="shrink-0 rounded-full bg-primary/10 px-1.5 py-0.5 text-[9.5px] text-primary">
+                          {citation.source_kind === "material" ? "素材" : "知识"}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => openSource(citation)}
+                          className="min-w-0 truncate text-[10.5px] text-on-surface hover:text-primary"
+                          data-section-citation-source={citation.source_id}
+                        >
+                          {resolveSourceTitle(citation)}
+                        </button>
+                        {retired ? (
+                          <span
+                            className="shrink-0 rounded-full bg-amber-500/15 px-1.5 py-0.5 text-[9.5px] text-amber-700"
+                            data-section-citation-superseded={citation.source_id}
+                          >
+                            来源已停用
+                          </span>
+                        ) : null}
+                      </div>
+                      <p className="mt-1 line-clamp-3 text-[10px] leading-relaxed text-outline">
+                        {citation.quote}
+                      </p>
                     </div>
-                    <p className="mt-1 line-clamp-3 text-[10px] leading-relaxed text-outline">
-                      {citation.quote}
-                    </p>
-                  </div>
-                ))}
+                  );
+                })}
               </div>
             ) : citationsUnknown ? (
               <p className="px-1 py-2 text-[10.5px] text-outline" data-section-citations-empty="">

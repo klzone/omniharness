@@ -413,7 +413,7 @@ class MaskingTests(unittest.TestCase):
 
 
 class ReasoningEffortTests(unittest.TestCase):
-    """OD-ARCH-176：显式档位在 session/prompt 之前按会话应用。"""
+    """OD-WT-812：任务级模型与可选档位在 session/prompt 之前按会话应用。"""
 
     def setUp(self):
         self.adapter = make_adapter(tmp_state="/tmp/od176-unit-state")
@@ -429,8 +429,8 @@ class ReasoningEffortTests(unittest.TestCase):
             provider="deepseek",
             model="deepseek-v4.1-flash",
         )
-        self.adapter._apply_reasoning_effort("sess-a", request)
-        self.adapter._apply_reasoning_effort("sess-a", request)
+        self.adapter._apply_session_model("sess-a", request)
+        self.adapter._apply_session_model("sess-a", request)
         self.assertEqual(
             calls,
             [("sess-a", {"provider": "deepseek", "model": "deepseek-v4.1-flash", "reasoning_effort": "off"})],
@@ -440,10 +440,47 @@ class ReasoningEffortTests(unittest.TestCase):
             intent="unit", workspace_dir="/tmp", prompt_text="x",
             reasoning_effort="high", provider="deepseek", model="deepseek-v4.1-flash",
         )
-        self.adapter._apply_reasoning_effort("sess-a", high)
+        self.adapter._apply_session_model("sess-a", high)
         self.assertEqual(calls[-1][1]["reasoning_effort"], "high")
 
-    def test_apply_effort_skips_incomplete_route_or_effort(self):
+    def test_apply_model_without_effort(self):
+        """provider+model 有值、effort 为空时必须切模型（无档位也能换模型）。"""
+        calls = []
+        self.adapter.select_model = lambda session_id, **kw: calls.append(kw) or {}
+        request = SubmitTaskRequest(
+            intent="unit",
+            workspace_dir="/tmp",
+            prompt_text="x",
+            provider="deepseek",
+            model="deepseek-v4.1-flash-eco",
+        )
+        self.adapter._apply_session_model("sess-r", request)
+        self.assertEqual(
+            calls,
+            [{"provider": "deepseek", "model": "deepseek-v4.1-flash-eco"}],
+        )
+        # 同一路由不必重复切。
+        self.adapter._apply_session_model("sess-r", request)
+        self.assertEqual(len(calls), 1, "同一三元组只应用一次")
+
+    def test_apply_model_effort_cache_key_includes_empty_effort(self):
+        calls = []
+        self.adapter.select_model = lambda session_id, **kw: calls.append(kw) or {}
+        high = SubmitTaskRequest(
+            intent="unit", workspace_dir="/tmp", prompt_text="x",
+            reasoning_effort="high", provider="p", model="m",
+        )
+        default = SubmitTaskRequest(
+            intent="unit", workspace_dir="/tmp", prompt_text="x",
+            provider="p", model="m",
+        )
+        self.adapter._apply_session_model("sess-k", high)
+        self.adapter._apply_session_model("sess-k", default)
+        self.assertEqual(len(calls), 2, "从显式档位切回默认必须重新 selectModel")
+        self.assertIn("reasoning_effort", calls[0])
+        self.assertNotIn("reasoning_effort", calls[1])
+
+    def test_apply_model_skips_incomplete_route(self):
         calls = []
         self.adapter.select_model = lambda session_id, **kw: calls.append(kw) or {}
         for request in (
@@ -451,9 +488,13 @@ class ReasoningEffortTests(unittest.TestCase):
             SubmitTaskRequest(intent="unit", workspace_dir="/tmp", prompt_text="x", reasoning_effort="off"),
             SubmitTaskRequest(intent="unit", workspace_dir="/tmp", prompt_text="x",
                               reasoning_effort="off", provider="p"),
+            SubmitTaskRequest(intent="unit", workspace_dir="/tmp", prompt_text="x",
+                              provider="p"),
+            SubmitTaskRequest(intent="unit", workspace_dir="/tmp", prompt_text="x",
+                              model="m"),
         ):
             with self.subTest(request=request):
-                self.adapter._apply_reasoning_effort("sess-skip", request)
+                self.adapter._apply_session_model("sess-skip", request)
         self.assertEqual(calls, [])
 
     def test_submit_applies_effort_before_prompt(self):

@@ -92,6 +92,7 @@ pub mod worklog_migrate;
 pub mod worklog_search;
 pub mod work_cleanup;
 pub mod writing_store;
+pub mod writing_draft;
 pub mod writing_records;
 pub mod writing_collect;
 pub mod writing_websearch;
@@ -103,6 +104,10 @@ pub mod writing_section;
 pub mod knowledge_examples;
 pub mod writing_diff;
 pub mod writing_review;
+pub mod style_card;
+pub mod writing_think;
+pub mod writing_assistant;
+pub mod writing_research;
 pub mod fact_check;
 
 use std::sync::{Arc, Mutex};
@@ -512,6 +517,64 @@ async fn engine_describe_if_running(
     joined.map_err(|e| format!("读取引擎只读描述的后台任务异常结束：{e}"))
 }
 
+/// 组装提交给引擎的参数（OD-WT-812）。
+///
+/// provider、model 与 reasoning_effort 是三个独立可选参数：
+///   * provider/model 有值就下发——无档位也能按任务偏好切模型；
+///   * reasoning_effort 单独可选——只换档位不换模型也成立；
+///   * 三者都空时保持旧请求形状（引擎沿用当前会话路由）。
+/// 宿主只做透传与空值清洗，不推断、不补默认值。
+#[allow(clippy::too_many_arguments)]
+fn engine_submit_params(
+    prompt_text: String,
+    intent: Option<String>,
+    workspace_dir: Option<String>,
+    idempotency_key: Option<String>,
+    engine_session_id: Option<String>,
+    reasoning_effort: Option<String>,
+    provider: Option<String>,
+    model: Option<String>,
+) -> serde_json::Value {
+    let mut params = serde_json::json!({
+        "prompt_text": prompt_text,
+        "intent": intent.unwrap_or_else(|| "material_writing".to_string()),
+    });
+    if let Some(dir) = workspace_dir {
+        params["workspace_dir"] = serde_json::json!(dir);
+    }
+    if let Some(key) = idempotency_key {
+        params["idempotency_key"] = serde_json::json!(key);
+    }
+    // OD-ARCH-034：带上既有引擎会话号即续接同一会话（真多轮）；
+    // 不带就是新建会话。宿主只做透传，不解析、不猜测会话归属。
+    if let Some(sid) = engine_session_id {
+        let sid = sid.trim();
+        if !sid.is_empty() {
+            params["engine_session_id"] = serde_json::json!(sid);
+        }
+    }
+    // OD-ARCH-176：只有显式档位才下发；引擎在 session/prompt 前按会话应用。
+    if let Some(effort) = reasoning_effort {
+        let effort = effort.trim();
+        if !effort.is_empty() {
+            params["reasoning_effort"] = serde_json::json!(effort);
+        }
+    }
+    if let Some(provider) = provider {
+        let provider = provider.trim();
+        if !provider.is_empty() {
+            params["provider"] = serde_json::json!(provider);
+        }
+    }
+    if let Some(model) = model {
+        let model = model.trim();
+        if !model.is_empty() {
+            params["model"] = serde_json::json!(model);
+        }
+    }
+    params
+}
+
 #[tauri::command]
 async fn engine_submit_task(
     app: tauri::AppHandle,
@@ -623,43 +686,16 @@ async fn engine_submit_task(
             &host_state,
             refusal,
             move |host, _grant, _descriptor| {
-            let mut params = serde_json::json!({
-                "prompt_text": prompt_text,
-                "intent": intent.unwrap_or_else(|| "material_writing".to_string()),
-            });
-            if let Some(dir) = workspace_dir {
-                params["workspace_dir"] = serde_json::json!(dir);
-            }
-            if let Some(key) = idempotency_key {
-                params["idempotency_key"] = serde_json::json!(key);
-            }
-            // OD-ARCH-034：带上既有引擎会话号即续接同一会话（真多轮）；
-            // 不带就是新建会话。宿主只做透传，不解析、不猜测会话归属。
-            if let Some(sid) = engine_session_id {
-                let sid = sid.trim();
-                if !sid.is_empty() {
-                    params["engine_session_id"] = serde_json::json!(sid);
-                }
-            }
-            // OD-ARCH-176：只有显式档位才下发；引擎在 session/prompt 前按会话应用。
-            if let Some(effort) = reasoning_effort {
-                let effort = effort.trim();
-                if !effort.is_empty() {
-                    params["reasoning_effort"] = serde_json::json!(effort);
-                    if let Some(provider) = provider {
-                        let provider = provider.trim();
-                        if !provider.is_empty() {
-                            params["provider"] = serde_json::json!(provider);
-                        }
-                    }
-                    if let Some(model) = model {
-                        let model = model.trim();
-                        if !model.is_empty() {
-                            params["model"] = serde_json::json!(model);
-                        }
-                    }
-                }
-            }
+            let params = engine_submit_params(
+                prompt_text,
+                intent,
+                workspace_dir,
+                idempotency_key,
+                engine_session_id,
+                reasoning_effort,
+                provider,
+                model,
+            );
             host.bridge.submit_task(params)
             },
         )
@@ -3468,9 +3504,12 @@ struct MaterialDeleteOutcome {
     trashed_path: String,
     tasks_updated: usize,
     outlines_updated: usize,
+    /// 被追加 superseded 标记的历史引用 / 核验记录行数。
+    references_superseded: usize,
 }
 
-/// 删除素材：先把它从所有写作任务的素材包与已确认大纲映射里移除，再移入回收目录。
+/// 删除素材：先把它从所有写作任务的素材包与已确认大纲映射里移除，把引用它的
+/// 历史记录标记为已停用，最后移入回收目录。
 fn material_delete_impl(
     root: &std::path::Path,
     policy: &profile_rules::RulePolicy,
@@ -3490,6 +3529,7 @@ fn material_delete_impl(
     let listing = writing_store::list_writing_tasks(root, &Default::default())?;
     let mut tasks_updated = 0usize;
     let mut outlines_updated = 0usize;
+    let mut references_superseded = 0usize;
     for task in listing.items {
         if task.selected_material_ids.iter().any(|value| value == &material_id) {
             let remaining: Vec<String> = task
@@ -3515,6 +3555,13 @@ fn material_delete_impl(
         {
             outlines_updated += 1;
         }
+        references_superseded += writing_records::mark_material_references_superseded(
+            root,
+            &task.writing_id,
+            &material_id,
+            &format!("素材已移出：{reason_text}"),
+            now,
+        )?;
     }
     let trashed = material_store::delete_material(root, &material_id, now)?;
     Ok(MaterialDeleteOutcome {
@@ -3522,6 +3569,7 @@ fn material_delete_impl(
         trashed_path: trashed,
         tasks_updated,
         outlines_updated,
+        references_superseded,
     })
 }
 
@@ -3978,6 +4026,26 @@ fn writing_collect_materials_impl(
     )
 }
 
+/// 选材候选检索：主题词过红线与掩码后，只读检索工作记录。
+fn writing_worklog_candidates_impl(
+    root: &std::path::Path,
+    policy: &profile_rules::RulePolicy,
+    keyword: &str,
+) -> Result<writing_collect::WorklogCandidates, String> {
+    let (keyword, _) = gate_user_text(keyword, policy, "素材候选检索词")?;
+    writing_collect::worklog_candidates(root, &keyword)
+}
+
+/// 选材候选检索：主题词过红线与掩码后，只读检索工作任务。
+fn writing_task_candidates_impl(
+    root: &std::path::Path,
+    policy: &profile_rules::RulePolicy,
+    keyword: &str,
+) -> Result<writing_collect::TaskCandidates, String> {
+    let (keyword, _) = gate_user_text(keyword, policy, "素材候选检索词")?;
+    writing_collect::task_candidates(root, &keyword)
+}
+
 fn writing_select_materials_impl(
     root: &std::path::Path,
     policy: &profile_rules::RulePolicy,
@@ -4008,6 +4076,28 @@ fn writing_collect_materials(
     };
     let vault = configured_vault_root(&paths).ok();
     writing_collect_materials_impl(&root, vault.as_deref(), &policy, request)
+}
+
+/// 从工作记录带入选材候选：只读检索，用户确认后才经 material_create 落盘。
+#[tauri::command(async)]
+fn writing_worklog_candidates(
+    state: State<'_, SharedHost>,
+    keyword: String,
+) -> Result<writing_collect::WorklogCandidates, String> {
+    let root = work_root(&state)?;
+    let policy = current_rule_policy(&state)?;
+    writing_worklog_candidates_impl(&root, &policy, &keyword)
+}
+
+/// 从工作任务带入选材候选：只读检索，用户确认后才经 material_create 落盘。
+#[tauri::command(async)]
+fn writing_task_candidates(
+    state: State<'_, SharedHost>,
+    keyword: String,
+) -> Result<writing_collect::TaskCandidates, String> {
+    let root = work_root(&state)?;
+    let policy = current_rule_policy(&state)?;
+    writing_task_candidates_impl(&root, &policy, &keyword)
 }
 
 /// OD-WT-605 扩展：写作素材联网检索。检索词过红线与掩码后调用本机
@@ -4893,6 +4983,140 @@ fn writing_version_restore(
     let root = work_root(&state)?;
     let policy = current_rule_policy(&state)?;
     writing_version_restore_impl(&root, &policy, request, task_shell::now_secs())
+}
+
+// ---------------------------------------------------------------------------
+// 个人写作风格卡（OD-WT-708/709 · GPT Phase 3-1/3-2）
+//
+// 存储与生命周期在 style_card 模块；命令层只做取根目录、红线扫描与掩码。
+// 用户显式确认前卡片停在候选状态，不注入任何提示词。
+// ---------------------------------------------------------------------------
+
+/// 风格卡所有文本字段过红线与隐私掩码；命中红线整卡拒绝写入。
+fn gate_style_draft(
+    draft: &mut style_card::StyleCardDraft,
+    policy: &profile_rules::RulePolicy,
+) -> Result<(), String> {
+    let (document_type, _) = gate_user_text(&draft.document_type, policy, "风格卡文稿类型")?;
+    draft.document_type = document_type;
+    for (label, dimension) in draft.dimensions.named_mut() {
+        let target = format!("风格卡「{label}」概述");
+        let (summary, _) = gate_user_text(&dimension.summary, policy, &target)?;
+        dimension.summary = summary;
+        let target = format!("风格卡「{label}」规则");
+        for rule in dimension.rules.iter_mut() {
+            let (masked, _) = gate_user_text(rule, policy, &target)?;
+            *rule = masked;
+        }
+    }
+    for example in draft.examples.iter_mut() {
+        let (quote, _) = gate_user_text(&example.quote, policy, "风格卡正例原文")?;
+        example.quote = quote;
+        let (note, _) = gate_user_text(&example.source_note, policy, "风格卡正例来源说明")?;
+        example.source_note = note;
+    }
+    for example in draft.anti_examples.iter_mut() {
+        let (quote, _) = gate_user_text(&example.quote, policy, "风格卡反例原文")?;
+        example.quote = quote;
+        let (note, _) = gate_user_text(&example.note, policy, "风格卡反例说明")?;
+        example.note = note;
+    }
+    Ok(())
+}
+
+fn style_card_save_impl(
+    root: &std::path::Path,
+    policy: &profile_rules::RulePolicy,
+    mut draft: style_card::StyleCardDraft,
+    now: f64,
+) -> Result<style_card::StyleCard, String> {
+    gate_style_draft(&mut draft, policy)?;
+    let store = style_card::StyleStore::resolve(root)?;
+    store.save_candidate(draft, now)
+}
+
+fn style_card_confirm_impl(
+    root: &std::path::Path,
+    policy: &profile_rules::RulePolicy,
+    document_type: &str,
+    now: f64,
+) -> Result<style_card::StyleCard, String> {
+    let (document_type, _) = gate_user_text(document_type, policy, "风格卡文稿类型")?;
+    let store = style_card::StyleStore::resolve(root)?;
+    store.confirm(&document_type, now)
+}
+
+fn style_card_disable_impl(
+    root: &std::path::Path,
+    policy: &profile_rules::RulePolicy,
+    document_type: &str,
+    now: f64,
+) -> Result<style_card::StyleCard, String> {
+    let (document_type, _) = gate_user_text(document_type, policy, "风格卡文稿类型")?;
+    let store = style_card::StyleStore::resolve(root)?;
+    store.disable(&document_type, now)
+}
+
+fn style_card_delete_impl(
+    root: &std::path::Path,
+    policy: &profile_rules::RulePolicy,
+    document_type: &str,
+) -> Result<style_card::StyleCardDeleted, String> {
+    let (document_type, _) = gate_user_text(document_type, policy, "风格卡文稿类型")?;
+    let store = style_card::StyleStore::resolve(root)?;
+    store.delete(&document_type)
+}
+
+/// OD-WT-708：列出全部风格卡与状态；损坏文件在 broken/issues 里明示。
+#[tauri::command(async)]
+fn style_card_list(state: State<'_, SharedHost>) -> Result<style_card::StyleCardList, String> {
+    let root = work_root(&state)?;
+    let store = style_card::StyleStore::resolve(&root)?;
+    store.list()
+}
+
+/// OD-WT-708：保存风格卡候选；已有卡被覆盖后也必须重新确认才生效。
+#[tauri::command(async)]
+fn style_card_save(
+    state: State<'_, SharedHost>,
+    request: style_card::StyleCardDraft,
+) -> Result<style_card::StyleCard, String> {
+    let root = work_root(&state)?;
+    let policy = current_rule_policy(&state)?;
+    style_card_save_impl(&root, &policy, request, task_shell::now_secs())
+}
+
+/// OD-WT-709：候选 → 生效。用户显式确认是唯一生效途径。
+#[tauri::command(async)]
+fn style_card_confirm(
+    state: State<'_, SharedHost>,
+    document_type: String,
+) -> Result<style_card::StyleCard, String> {
+    let root = work_root(&state)?;
+    let policy = current_rule_policy(&state)?;
+    style_card_confirm_impl(&root, &policy, &document_type, task_shell::now_secs())
+}
+
+/// OD-WT-709：生效 → 停用；停用卡不再注入提示词。
+#[tauri::command(async)]
+fn style_card_disable(
+    state: State<'_, SharedHost>,
+    document_type: String,
+) -> Result<style_card::StyleCard, String> {
+    let root = work_root(&state)?;
+    let policy = current_rule_policy(&state)?;
+    style_card_disable_impl(&root, &policy, &document_type, task_shell::now_secs())
+}
+
+/// OD-WT-708：删除风格卡文件；没有卡时明确报错。
+#[tauri::command(async)]
+fn style_card_delete(
+    state: State<'_, SharedHost>,
+    document_type: String,
+) -> Result<style_card::StyleCardDeleted, String> {
+    let root = work_root(&state)?;
+    let policy = current_rule_policy(&state)?;
+    style_card_delete_impl(&root, &policy, &document_type)
 }
 
 /// 模型端点与授权现状（只读，不启动引擎）。
@@ -7613,6 +7837,596 @@ fn writing_list(
 ) -> Result<writing_store::WritingTaskListing, String> {
     let root = work_root(&state)?;
     writing_store::list_writing_tasks(&root, &filter.unwrap_or_default())
+}
+
+/// OD-WT-702：需求简报编辑请求。patch 复用 601 的 WritingTaskPatch；
+/// 已归档/已取消任务由 store 层拒绝。
+#[derive(Debug, Clone, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct WritingUpdateRequest {
+    writing_id: String,
+    #[serde(default)]
+    patch: writing_store::WritingTaskPatch,
+}
+
+fn writing_update_impl(
+    root: &std::path::Path,
+    policy: &profile_rules::RulePolicy,
+    request: WritingUpdateRequest,
+    now: f64,
+) -> Result<writing_store::WritingTask, String> {
+    let (writing_id, _) = gate_user_text(&request.writing_id, policy, "写作任务编号")?;
+    let mut patch = request.patch;
+    if patch.selected_material_ids.is_some()
+        || patch.selected_knowledge_ids.is_some()
+        || patch.document_id.is_some()
+    {
+        return Err(
+            "简报编辑只能修改类型、标题、主题、目的、受众、周期、篇幅、风格与要点。".to_string(),
+        );
+    }
+    for (value, target) in [
+        (&mut patch.title, "写作标题"),
+        (&mut patch.document_type, "文稿类型"),
+        (&mut patch.writing_purpose, "写作目的"),
+        (&mut patch.audience, "目标受众"),
+        (&mut patch.writing_period, "写作周期"),
+        (&mut patch.topic, "写作主题"),
+        (&mut patch.requirements, "写作要点"),
+        (&mut patch.expected_length, "预计篇幅"),
+        (&mut patch.writing_style, "写作风格"),
+        (&mut patch.document_id, "文稿编号"),
+    ] {
+        if let Some(text) = value.as_mut() {
+            let (masked, _) = gate_user_text(text, policy, target)?;
+            *text = masked;
+        }
+    }
+    if let Some(reason) = patch.reason.as_mut() {
+        let (masked, _) = gate_user_text(reason, policy, "简报修改说明")?;
+        *reason = masked;
+    }
+    writing_store::update_writing_brief(root, &writing_id, &patch, now)
+}
+
+/// OD-WT-702：用户编辑需求简报，写入 frontmatter 并追加「更新简报」记录。
+#[tauri::command(async)]
+fn writing_update(
+    state: State<'_, SharedHost>,
+    request: WritingUpdateRequest,
+) -> Result<writing_store::WritingTask, String> {
+    let root = work_root(&state)?;
+    let policy = current_rule_policy(&state)?;
+    writing_update_impl(&root, &policy, request, task_shell::now_secs())
+}
+
+/// OD-WT-812：任务级模型偏好。provider/model/effort/scope 全部可选；
+/// provider 与 model 必须同时给出，两者都空表示清除偏好。
+#[derive(Debug, Clone, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct WritingModelPreferenceRequest {
+    writing_id: String,
+    #[serde(default)]
+    provider: Option<String>,
+    #[serde(default)]
+    model: Option<String>,
+    #[serde(default)]
+    effort: Option<String>,
+    #[serde(default)]
+    scope: Option<String>,
+}
+
+fn writing_model_preference_save_impl(
+    root: &std::path::Path,
+    policy: &profile_rules::RulePolicy,
+    request: WritingModelPreferenceRequest,
+    now: f64,
+) -> Result<writing_store::WritingTask, String> {
+    let (writing_id, _) = gate_user_text(&request.writing_id, policy, "写作任务编号")?;
+    // provider/model 不接受自由文本：writing_store 的白名单只放行
+    // 字母、数字与 - _ / .，等价于一条格式闸门。
+    let provider = request
+        .provider
+        .map(|value| value.trim().to_string())
+        .filter(|value| !value.is_empty());
+    let model = request
+        .model
+        .map(|value| value.trim().to_string())
+        .filter(|value| !value.is_empty());
+    let preference = match (provider, model) {
+        (Some(provider), Some(model)) => Some(writing_store::WritingModelPreference {
+            provider,
+            model,
+            effort: request.effort,
+            scope: request.scope,
+        }),
+        (None, None) => None,
+        _ => {
+            return Err("模型偏好需要同时提供 provider 与 model；清除时两者都留空。".to_string())
+        }
+    };
+    writing_store::save_model_preference(root, &writing_id, preference, now)
+}
+
+fn writing_model_preference_get_impl(
+    root: &std::path::Path,
+    policy: &profile_rules::RulePolicy,
+    writing_id: &str,
+) -> Result<Option<writing_store::WritingModelPreference>, String> {
+    let (writing_id, _) = gate_user_text(writing_id, policy, "写作任务编号")?;
+    writing_store::read_model_preference(root, &writing_id)
+}
+
+/// OD-WT-812：读取本稿件模型偏好；没有偏好时返回 null。
+#[tauri::command(async)]
+fn writing_model_preference_get(
+    state: State<'_, SharedHost>,
+    writing_id: String,
+) -> Result<Option<writing_store::WritingModelPreference>, String> {
+    let root = work_root(&state)?;
+    let policy = current_rule_policy(&state)?;
+    writing_model_preference_get_impl(&root, &policy, &writing_id)
+}
+
+/// OD-WT-812：保存或清除本稿件模型偏好；不重启引擎、不新增状态记录。
+#[tauri::command(async)]
+fn writing_model_preference_save(
+    state: State<'_, SharedHost>,
+    request: WritingModelPreferenceRequest,
+) -> Result<writing_store::WritingTask, String> {
+    let root = work_root(&state)?;
+    let policy = current_rule_policy(&state)?;
+    writing_model_preference_save_impl(&root, &policy, request, task_shell::now_secs())
+}
+
+/// OD-WT-712：写前思考提示词。只读任务、素材摘要、知识节选与风格段，
+/// 模型调用仍由界面侧 submitTask 提交；本命令不写任何文件。
+fn writing_think_impl(
+    root: &std::path::Path,
+    config_dir: &std::path::Path,
+    policy: &profile_rules::RulePolicy,
+    request: writing_think::ThinkPromptRequest,
+) -> Result<writing_think::WritingThinkPrompt, String> {
+    let (writing_id, counts) = gate_user_text(&request.writing_id, policy, "写作任务编号")?;
+    let mut total = counts;
+    let mut instruction = request.instruction;
+    if let Some(text) = instruction.clone() {
+        if !text.trim().is_empty() {
+            let (masked, extra) = gate_user_text(&text, policy, "写前思考补充关注点")?;
+            instruction = Some(masked);
+            add_counts(&mut total, extra);
+        }
+    }
+    let mut prompt = writing_think::generate_think_prompt(
+        root,
+        config_dir,
+        &writing_think::ThinkPromptRequest {
+            writing_id,
+            instruction,
+        },
+    )?;
+    prompt.masked = total.any();
+    prompt.masked_id_card = total.id_card;
+    prompt.masked_phone = total.phone;
+    Ok(prompt)
+}
+
+#[tauri::command(async)]
+fn writing_think(
+    state: State<'_, SharedHost>,
+    request: writing_think::ThinkPromptRequest,
+) -> Result<writing_think::WritingThinkPrompt, String> {
+    let root = work_root(&state)?;
+    let policy = current_rule_policy(&state)?;
+    let config_dir = {
+        let host = state.lock().unwrap();
+        host.paths.config.clone()
+    };
+    writing_think_impl(&root, &config_dir, &policy, request)
+}
+
+/// 写前思考落地：只校验模型文本，返回结构化结果；用户勾选前不落盘。
+#[tauri::command(async)]
+fn writing_think_apply(result_text: String) -> Result<writing_think::ThinkPayload, String> {
+    writing_think::validate_think_payload(&result_text)
+}
+
+/// 用户勾选后才把观点/要点追加进需求要点，带标记行并留「写前思考采纳」记录。
+#[derive(Debug, Clone, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct WritingThinkAdoptRequest {
+    writing_id: String,
+    #[serde(default)]
+    viewpoints: Vec<String>,
+    #[serde(default)]
+    key_points: Vec<String>,
+}
+
+fn writing_think_adopt_impl(
+    root: &std::path::Path,
+    policy: &profile_rules::RulePolicy,
+    request: WritingThinkAdoptRequest,
+    now: f64,
+) -> Result<writing_store::WritingTask, String> {
+    let (writing_id, counts) = gate_user_text(&request.writing_id, policy, "写作任务编号")?;
+    let task = writing_store::read_writing_task(root, &writing_id)?;
+    if !writing_think::status_allows_think(&task.status) {
+        return Err(format!(
+            "写作任务当前状态为「{}」；只有「{}」「{}」或「{}」可以采纳写前思考。",
+            task.status,
+            writing_store::STATUS_NEEDS_ORGANIZING,
+            writing_store::STATUS_COLLECTING_MATERIALS,
+            writing_store::STATUS_OUTLINE_PENDING
+        ));
+    }
+    let mut total = counts;
+    let mut items: Vec<String> = Vec::new();
+    for (list, target) in [
+        (&request.viewpoints, "写前思考采纳观点"),
+        (&request.key_points, "写前思考采纳要点"),
+    ] {
+        for item in list {
+            let trimmed = item.trim();
+            if trimmed.is_empty() {
+                continue;
+            }
+            if trimmed.chars().count() > writing_think::MAX_ADOPT_ITEM_CHARS {
+                return Err(format!(
+                    "{target}单条最多 {} 字。",
+                    writing_think::MAX_ADOPT_ITEM_CHARS
+                ));
+            }
+            let (masked, extra) = gate_user_text(trimmed, policy, target)?;
+            add_counts(&mut total, extra);
+            items.push(masked);
+        }
+    }
+    let requirements = writing_think::merge_requirements(&task.requirements, &items)?;
+    let patch = writing_store::WritingTaskPatch {
+        requirements: Some(requirements),
+        reason: Some("写前思考采纳".to_string()),
+        ..Default::default()
+    };
+    let _ = total;
+    writing_store::update_writing_brief(root, &writing_id, &patch, now)
+}
+
+/// OD-WT-712：采纳写前思考观点/要点，只更新需求要点，不碰大纲与正文。
+#[tauri::command(async)]
+fn writing_think_adopt(
+    state: State<'_, SharedHost>,
+    request: WritingThinkAdoptRequest,
+) -> Result<writing_store::WritingTask, String> {
+    let root = work_root(&state)?;
+    let policy = current_rule_policy(&state)?;
+    writing_think_adopt_impl(&root, &policy, request, task_shell::now_secs())
+}
+
+// ---------------------------------------------------------------------------
+// 6B：写作助手后端（OD-WT-810）
+//
+// 助手提示词按 4.3 预算组装，模型输出只校验不执行；动作由前端按白名单执行。
+// assistant.jsonl 是对话真源，messages 命令可在同一调用里先追加再读取，避免
+// 为写日志额外增加命令。所有用户文本仍先过红线扫描与隐私掩码。
+// ---------------------------------------------------------------------------
+
+fn writing_assistant_prompt_impl(
+    root: &std::path::Path,
+    config_dir: &std::path::Path,
+    policy: &profile_rules::RulePolicy,
+    request: writing_assistant::AssistantPromptRequest,
+) -> Result<writing_assistant::AssistantPrompt, String> {
+    let (writing_id, counts) = gate_user_text(&request.writing_id, policy, "写作任务编号")?;
+    if !crate::worklog_records::is_safe_id(&writing_id) {
+        return Err(format!("写作任务编号不合法：{writing_id:?}"));
+    }
+    let mut total = counts;
+    let selection = match request.selection {
+        Some(text) if !text.trim().is_empty() => {
+            let (masked, extra) = gate_user_text(&text, policy, "写作助手选中文字")?;
+            add_counts(&mut total, extra);
+            Some(masked)
+        }
+        _ => None,
+    };
+    let (user_text, extra) = gate_user_text(&request.user_text, policy, "写作助手消息")?;
+    add_counts(&mut total, extra);
+    let mut prompt = writing_assistant::build_assistant_prompt(
+        root,
+        config_dir,
+        &writing_assistant::AssistantPromptRequest {
+            writing_id,
+            section_no: request.section_no,
+            selection,
+            user_text,
+        },
+    )?;
+    prompt.masked = total.any();
+    prompt.masked_id_card = total.id_card;
+    prompt.masked_phone = total.phone;
+    Ok(prompt)
+}
+
+/// OD-WT-810：按预算组装助手提示词。只读任务、大纲、正文、资料与风格。
+#[tauri::command(async)]
+fn writing_assistant_prompt(
+    state: State<'_, SharedHost>,
+    request: writing_assistant::AssistantPromptRequest,
+) -> Result<writing_assistant::AssistantPrompt, String> {
+    let root = work_root(&state)?;
+    let config_dir = {
+        let host = state.lock().unwrap();
+        host.paths.config.clone()
+    };
+    let policy = current_rule_policy(&state)?;
+    writing_assistant_prompt_impl(&root, &config_dir, &policy, request)
+}
+
+/// OD-WT-810：校验助手输出；命中白名单动作才返回可执行 action。
+#[tauri::command(async)]
+fn writing_assistant_parse(
+    state: State<'_, SharedHost>,
+    result_text: String,
+) -> Result<writing_assistant::AssistantReply, String> {
+    let policy = current_rule_policy(&state)?;
+    let (masked, _) = gate_user_text(&result_text, &policy, "写作助手结果")?;
+    writing_assistant::validate_assistant_result(&masked)
+}
+
+fn writing_assistant_messages_impl(
+    root: &std::path::Path,
+    policy: &profile_rules::RulePolicy,
+    request: writing_assistant::AssistantMessagesRequest,
+    now: f64,
+) -> Result<writing_assistant::AssistantHistory, String> {
+    let (writing_id, _) = gate_user_text(&request.writing_id, policy, "写作任务编号")?;
+    if !crate::worklog_records::is_safe_id(&writing_id) {
+        return Err(format!("写作任务编号不合法：{writing_id:?}"));
+    }
+    if let Some(draft) = request.message {
+        let role = draft.role.trim();
+        if role != writing_assistant::ROLE_USER && role != writing_assistant::ROLE_ASSISTANT {
+            return Err("消息角色只能是 user 或 assistant。".to_string());
+        }
+        let (text, _) = gate_user_text(&draft.text, policy, "写作助手消息内容")?;
+        if text.trim().is_empty() {
+            return Err("消息内容不能为空。".to_string());
+        }
+        let model = match draft.model {
+            Some(model) if !model.trim().is_empty() => {
+                let (masked, _) = gate_user_text(&model, policy, "写作助手模型名")?;
+                Some(masked)
+            }
+            _ => None,
+        };
+        let message = writing_assistant::AssistantMessage {
+            at: task_shell::utc_iso8601(now),
+            role: role.to_string(),
+            text,
+            action: draft.action,
+            result: draft.result,
+            model,
+        };
+        writing_assistant::append_assistant_message(root, &writing_id, &message)?;
+    }
+    writing_assistant::list_assistant_messages(root, &writing_id)
+}
+
+/// OD-WT-810：追加（可选）并读取最近对话；日志上限 200 条或 2MB。
+#[tauri::command(async)]
+fn writing_assistant_messages(
+    state: State<'_, SharedHost>,
+    request: writing_assistant::AssistantMessagesRequest,
+) -> Result<writing_assistant::AssistantHistory, String> {
+    let root = work_root(&state)?;
+    let policy = current_rule_policy(&state)?;
+    writing_assistant_messages_impl(&root, &policy, request, task_shell::now_secs())
+}
+
+/// OD-WT-810：只读一致性检查，不修改正文或引用。
+#[tauri::command(async)]
+fn writing_consistency_check(
+    state: State<'_, SharedHost>,
+    writing_id: String,
+) -> Result<writing_assistant::ConsistencyReport, String> {
+    let root = work_root(&state)?;
+    let policy = current_rule_policy(&state)?;
+    let (writing_id, _) = gate_user_text(&writing_id, &policy, "写作任务编号")?;
+    if !crate::worklog_records::is_safe_id(&writing_id) {
+        return Err(format!("写作任务编号不合法：{writing_id:?}"));
+    }
+    writing_assistant::consistency_check(&root, &writing_id)
+}
+
+fn writing_research_prompt_impl(
+    root: &std::path::Path,
+    policy: &profile_rules::RulePolicy,
+    request: writing_research::ResearchPromptRequest,
+) -> Result<writing_research::ResearchPrompt, String> {
+    let (writing_id, _) = gate_user_text(&request.writing_id, policy, "写作任务编号")?;
+    if !crate::worklog_records::is_safe_id(&writing_id) {
+        return Err(format!("写作任务编号不合法：{writing_id:?}"));
+    }
+    let _task = writing_store::read_writing_task(root, &writing_id)?;
+    let (topic, _) = gate_user_text(&request.topic, policy, "研究主题")?;
+    let stage = writing_research::ResearchStage::parse(
+        &gate_user_text(&request.stage, policy, "研究阶段")?.0,
+    )?;
+    let prompt = writing_research::build_research_prompt(&topic, stage)?;
+    let schema = match stage {
+        writing_research::ResearchStage::Plan => writing_research::PLAN_SCHEMA,
+        writing_research::ResearchStage::Synthesize => writing_research::BRIEF_SCHEMA,
+    };
+    Ok(writing_research::ResearchPrompt {
+        prompt,
+        stage: stage.as_str().to_string(),
+        schema: schema.to_string(),
+    })
+}
+
+/// OD-WT-810：专题研究提示词。plan 出检索词，synthesize 出研究简报契约。
+#[tauri::command(async)]
+fn writing_research_prompt(
+    state: State<'_, SharedHost>,
+    request: writing_research::ResearchPromptRequest,
+) -> Result<writing_research::ResearchPrompt, String> {
+    let root = work_root(&state)?;
+    let policy = current_rule_policy(&state)?;
+    writing_research_prompt_impl(&root, &policy, request)
+}
+
+/// OD-WT-810：按阶段校验研究输出；不写 research.json。
+#[tauri::command(async)]
+fn writing_research_apply(
+    state: State<'_, SharedHost>,
+    request: writing_research::ResearchApplyRequest,
+) -> Result<writing_research::ResearchApplied, String> {
+    let policy = current_rule_policy(&state)?;
+    let (stage, _) = gate_user_text(&request.stage, &policy, "研究阶段")?;
+    let stage = writing_research::ResearchStage::parse(&stage)?;
+    let (result_text, _) = gate_user_text(&request.result_text, &policy, "研究结果")?;
+    writing_research::validate_research_result(stage, &result_text)
+}
+
+// ---------------------------------------------------------------------------
+// 6A：写作草稿层与空白快速起稿（OD-WT-801）
+//
+// 草稿正文可连续编辑，draft_save 只写 写作/<id>/draft.json；提交时按已确认
+// 大纲顺序渲染正文，再走 602 save_with_snapshot 生成完整版本。快速起稿不调
+// 模型，只创建任务与单节大纲。所有用户文本仍先过红线扫描与隐私掩码。
+// ---------------------------------------------------------------------------
+
+fn writing_draft_get_impl(
+    root: &std::path::Path,
+    policy: &profile_rules::RulePolicy,
+    writing_id: &str,
+) -> Result<writing_draft::DraftReadOutcome, String> {
+    let (writing_id, _) = gate_user_text(writing_id, policy, "写作任务编号")?;
+    writing_draft::draft_get(root, &writing_id)
+}
+
+fn writing_draft_save_impl(
+    root: &std::path::Path,
+    policy: &profile_rules::RulePolicy,
+    mut request: writing_draft::DraftSaveRequest,
+    now: f64,
+) -> Result<writing_draft::DraftSaveReceipt, String> {
+    let (writing_id, _) = gate_user_text(&request.writing_id, policy, "写作任务编号")?;
+    request.writing_id = writing_id;
+    for section in request.sections.iter_mut() {
+        let (masked, _) = gate_user_text(&section.content, policy, "草稿章节正文")?;
+        section.content = masked;
+    }
+    writing_draft::draft_save(root, &request, now)
+}
+
+fn writing_draft_commit_impl(
+    root: &std::path::Path,
+    policy: &profile_rules::RulePolicy,
+    mut request: writing_draft::DraftCommitRequest,
+    now: f64,
+) -> Result<document_store::VersionEntry, String> {
+    let (writing_id, _) = gate_user_text(&request.writing_id, policy, "写作任务编号")?;
+    request.writing_id = writing_id;
+    if let Some(note) = request.note.clone() {
+        if !note.trim().is_empty() {
+            let (masked, _) = gate_user_text(&note, policy, "草稿提交说明")?;
+            request.note = Some(masked);
+        }
+    }
+    writing_draft::draft_commit(root, &request, now)
+}
+
+fn writing_draft_discard_impl(
+    root: &std::path::Path,
+    policy: &profile_rules::RulePolicy,
+    writing_id: &str,
+    now: f64,
+) -> Result<writing_draft::DraftDiscardOutcome, String> {
+    let (writing_id, _) = gate_user_text(writing_id, policy, "写作任务编号")?;
+    writing_draft::draft_discard(root, &writing_id, now)
+}
+
+fn writing_quick_start_impl(
+    root: &std::path::Path,
+    policy: &profile_rules::RulePolicy,
+    mut request: writing_draft::QuickStartRequest,
+    now: f64,
+) -> Result<writing_store::WritingTask, String> {
+    if let Some(title) = request.title.clone() {
+        if !title.trim().is_empty() {
+            let (masked, _) = gate_user_text(&title, policy, "文稿标题")?;
+            request.title = Some(masked);
+        }
+    }
+    if let Some(document_type) = request.document_type.clone() {
+        if !document_type.trim().is_empty() {
+            let (masked, _) = gate_user_text(&document_type, policy, "文稿类型")?;
+            request.document_type = Some(masked);
+        }
+    }
+    if let Some(seed) = request.seed_text.clone() {
+        if !seed.trim().is_empty() {
+            let (masked, _) = gate_user_text(&seed, policy, "起稿首句")?;
+            request.seed_text = Some(masked);
+        }
+    }
+    writing_draft::quick_start(root, &request, now)
+}
+
+/// OD-WT-801：读取草稿与当前版本，标记是否与 manifest 冲突。
+#[tauri::command(async)]
+fn writing_draft_get(
+    state: State<'_, SharedHost>,
+    writing_id: String,
+) -> Result<writing_draft::DraftReadOutcome, String> {
+    let root = work_root(&state)?;
+    let policy = current_rule_policy(&state)?;
+    writing_draft_get_impl(&root, &policy, &writing_id)
+}
+
+/// OD-WT-801：保存草稿；base_version 与 current_version 不一致时拒绝覆盖。
+#[tauri::command(async)]
+fn writing_draft_save(
+    state: State<'_, SharedHost>,
+    request: writing_draft::DraftSaveRequest,
+) -> Result<writing_draft::DraftSaveReceipt, String> {
+    let root = work_root(&state)?;
+    let policy = current_rule_policy(&state)?;
+    writing_draft_save_impl(&root, &policy, request, task_shell::now_secs())
+}
+
+/// OD-WT-801：提交草稿为完整版本并删除 draft.json。
+#[tauri::command(async)]
+fn writing_draft_commit(
+    state: State<'_, SharedHost>,
+    request: writing_draft::DraftCommitRequest,
+) -> Result<document_store::VersionEntry, String> {
+    let root = work_root(&state)?;
+    let policy = current_rule_policy(&state)?;
+    writing_draft_commit_impl(&root, &policy, request, task_shell::now_secs())
+}
+
+/// OD-WT-801：丢弃草稿，不产生版本。
+#[tauri::command(async)]
+fn writing_draft_discard(
+    state: State<'_, SharedHost>,
+    writing_id: String,
+) -> Result<writing_draft::DraftDiscardOutcome, String> {
+    let root = work_root(&state)?;
+    let policy = current_rule_policy(&state)?;
+    writing_draft_discard_impl(&root, &policy, &writing_id, task_shell::now_secs())
+}
+
+/// OD-WT-801：空白快速起稿；不调用模型，创建单节大纲并进入写作中。
+#[tauri::command(async)]
+fn writing_quick_start(
+    state: State<'_, SharedHost>,
+    request: writing_draft::QuickStartRequest,
+) -> Result<writing_store::WritingTask, String> {
+    let root = work_root(&state)?;
+    let policy = current_rule_policy(&state)?;
+    writing_quick_start_impl(&root, &policy, request, task_shell::now_secs())
 }
 
 /// OD-WT-613：用户触发的写作状态迁移。
@@ -10694,11 +11508,28 @@ pub fn run() {
             writing_parse_requirement_apply,
             writing_create_from_requirement,
             writing_list,
+            writing_update,
+            writing_model_preference_get,
+            writing_model_preference_save,
             writing_status_transition,
             writing_records_query,
             writing_export,
             writing_archive,
             writing_knowledge_feedback,
+            writing_think,
+            writing_think_apply,
+            writing_think_adopt,
+            writing_assistant_prompt,
+            writing_assistant_parse,
+            writing_assistant_messages,
+            writing_consistency_check,
+            writing_research_prompt,
+            writing_research_apply,
+            writing_draft_get,
+            writing_draft_save,
+            writing_draft_commit,
+            writing_draft_discard,
+            writing_quick_start,
             writing_outline_generate,
             writing_outline_confirm,
             writing_outline_get,
@@ -10709,6 +11540,11 @@ pub fn run() {
             writing_section_revise,
             writing_review,
             writing_review_apply_finding,
+            style_card_list,
+            style_card_save,
+            style_card_confirm,
+            style_card_disable,
+            style_card_delete,
             writing_version_list,
             writing_version_diff,
             writing_version_restore,
@@ -10758,6 +11594,8 @@ pub fn run() {
             material_delete,
             material_query,
             writing_collect_materials,
+            writing_worklog_candidates,
+            writing_task_candidates,
             writing_select_materials,
             writing_web_search,
             writing_web_extract,
@@ -12170,6 +13008,167 @@ mod engine_lifecycle_wiring_tests {
             "缺省目录必须复用现有数据根准备逻辑"
         );
     }
+
+    /// OD-WT-812：三个模型参数独立透传。
+    ///
+    /// 以前 provider/model 只挂在 effort 分支里，导致「无档位换模型」不生效。
+    /// 这里直接跑参数组装矩阵：路由有值无档位、只有档位、全空、空白值四种。
+    #[test]
+    fn submit_params_decouple_provider_model_and_effort() {
+        let empty = engine_submit_params(
+            "x".to_string(),
+            None,
+            None,
+            None,
+            None,
+            None,
+            None,
+            None,
+        );
+        assert_eq!(empty["prompt_text"], "x");
+        assert_eq!(empty["intent"], "material_writing");
+        for key in ["provider", "model", "reasoning_effort", "engine_session_id"] {
+            assert!(
+                empty.get(key).is_none(),
+                "{key} 全空时不应出现在请求里，保持旧形状"
+            );
+        }
+
+        let route_only = engine_submit_params(
+            "x".to_string(),
+            Some("material_writing".to_string()),
+            Some("/tmp/workspace".to_string()),
+            None,
+            None,
+            None,
+            Some("deepseek".to_string()),
+            Some("deepseek-v4.1-flash-eco".to_string()),
+        );
+        assert_eq!(route_only["provider"], "deepseek");
+        assert_eq!(route_only["model"], "deepseek-v4.1-flash-eco");
+        assert!(
+            route_only.get("reasoning_effort").is_none(),
+            "无档位也必须下发 provider/model"
+        );
+
+        let effort_only = engine_submit_params(
+            "x".to_string(),
+            None,
+            None,
+            None,
+            None,
+            Some("high".to_string()),
+            None,
+            None,
+        );
+        assert_eq!(effort_only["reasoning_effort"], "high");
+        assert!(effort_only.get("provider").is_none());
+        assert!(effort_only.get("model").is_none());
+
+        let blanks = engine_submit_params(
+            "x".to_string(),
+            None,
+            None,
+            None,
+            Some("  ".to_string()),
+            Some(" ".to_string()),
+            Some(" ".to_string()),
+            Some(" ".to_string()),
+        );
+        for key in ["provider", "model", "reasoning_effort", "engine_session_id"] {
+            assert!(blanks.get(key).is_none(), "空白值不得下发：{key}");
+        }
+    }
+
+    /// OD-WT-812：偏好命令要求 provider/model 同时给出，白名单由 store 兜底。
+    #[test]
+    fn model_preference_command_requires_full_route_and_gates_tokens() {
+        use std::fs;
+        let root = std::env::temp_dir().join(format!(
+            "omnidesk-wt812-pref-{}-{}",
+            std::process::id(),
+            task_shell::now_secs()
+        ));
+        fs::create_dir_all(&root).unwrap();
+        let now = 1_790_000_000.0;
+        let draft = writing_store::WritingTaskDraft {
+            title: "虚构模型偏好测试".to_string(),
+            document_type: writing_store::TYPE_MONTHLY_SUMMARY.to_string(),
+            writing_purpose: "测试".to_string(),
+            audience: "合成".to_string(),
+            writing_period: "2026-11".to_string(),
+            topic: "测试".to_string(),
+            requirements: "合成数据".to_string(),
+            expected_length: "100 字".to_string(),
+            writing_style: "平实".to_string(),
+            ..Default::default()
+        };
+        let task = writing_store::create_writing_task(&root, &draft, now).unwrap();
+        let policy = profile_rules::RulePolicy::clean();
+
+        let saved = writing_model_preference_save_impl(
+            &root,
+            &policy,
+            WritingModelPreferenceRequest {
+                writing_id: task.writing_id.clone(),
+                provider: Some("deepseek".to_string()),
+                model: Some("deepseek-v4.1-flash".to_string()),
+                effort: Some("high".to_string()),
+                scope: Some("task".to_string()),
+            },
+            now + 1.0,
+        )
+        .unwrap();
+        let preference = saved.model_preference.clone().expect("偏好应写入");
+        assert_eq!(preference.provider, "deepseek");
+        assert_eq!(preference.effort.as_deref(), Some("high"));
+
+        let partial = writing_model_preference_save_impl(
+            &root,
+            &policy,
+            WritingModelPreferenceRequest {
+                writing_id: task.writing_id.clone(),
+                provider: Some("deepseek".to_string()),
+                model: None,
+                effort: None,
+                scope: None,
+            },
+            now + 2.0,
+        )
+        .unwrap_err();
+        assert!(partial.contains("同时提供"), "{partial}");
+
+        let unsafe_model = writing_model_preference_save_impl(
+            &root,
+            &policy,
+            WritingModelPreferenceRequest {
+                writing_id: task.writing_id.clone(),
+                provider: Some("deepseek".to_string()),
+                model: Some("模型名 with space".to_string()),
+                effort: None,
+                scope: None,
+            },
+            now + 3.0,
+        )
+        .unwrap_err();
+        assert!(unsafe_model.contains("不合法"), "{unsafe_model}");
+
+        let cleared = writing_model_preference_save_impl(
+            &root,
+            &policy,
+            WritingModelPreferenceRequest {
+                writing_id: task.writing_id.clone(),
+                provider: None,
+                model: None,
+                effort: None,
+                scope: None,
+            },
+            now + 4.0,
+        )
+        .unwrap();
+        assert!(cleared.model_preference.is_none());
+        let _ = fs::remove_dir_all(&root);
+    }
 }
 
 #[cfg(test)]
@@ -13543,6 +14542,96 @@ mod material_ipc_tests {
         assert!(detail.source.entity.found);
         assert_eq!(detail.source.entity.title.as_deref(), Some("用户收藏"));
         assert!(detail.source.quote_found);
+    }
+
+    #[test]
+    fn material_delete_marks_history_references_and_restore_keeps_marks() {
+        let temp = TempRoot::new("delete-supersede");
+        let clean = policy_with(&[], false);
+        let material = material_create_impl(
+            temp.root(),
+            &clean,
+            user_draft("虚构素材正文：完成季度巡检。"),
+            NOW,
+        )
+        .unwrap();
+        let task = writing_store::create_writing_task(
+            temp.root(),
+            &writing_store::WritingTaskDraft {
+                title: "虚构写作任务".to_string(),
+                document_type: writing_store::TYPE_WORK_BRIEF.to_string(),
+                selected_material_ids: vec![material.material_id.clone()],
+                ..Default::default()
+            },
+            NOW,
+        )
+        .unwrap();
+        let citation = writing_records::append_citation(
+            temp.root(),
+            &task.writing_id,
+            &writing_records::CitationDraft {
+                record_id: None,
+                section_no: 1,
+                paragraph_no: 1,
+                source_kind: writing_records::CitationSourceKind::Material,
+                source_id: material.material_id.clone(),
+                quote: "完成季度巡检".to_string(),
+            },
+            NOW,
+        )
+        .unwrap();
+        let check = writing_records::append_fact_check(
+            temp.root(),
+            &task.writing_id,
+            &writing_records::FactCheckDraft {
+                record_id: None,
+                section_no: 1,
+                paragraph_no: 1,
+                check_object: writing_records::CheckObject::WorkItem,
+                conclusion: writing_records::CheckConclusion::DirectSource,
+                basis: vec![writing_records::FactBasis {
+                    source_kind: writing_records::CitationSourceKind::Material,
+                    source_id: material.material_id.clone(),
+                    quote: "完成季度巡检".to_string(),
+                }],
+                fact_text: Some("完成季度巡检".to_string()),
+            },
+            NOW,
+        )
+        .unwrap();
+
+        let outcome = material_delete_impl(
+            temp.root(),
+            &clean,
+            &material.material_id,
+            Some("使用中剔除".to_string()),
+            NOW + 1.0,
+        )
+        .unwrap();
+        assert_eq!(outcome.references_superseded, 2, "一条引用与一条核验各一条标记");
+        assert_eq!(outcome.tasks_updated, 1);
+
+        let citations = writing_records::list_citations(temp.root(), &task.writing_id).unwrap();
+        assert_eq!(citations.len(), 1, "标记行不冒充引用记录");
+        assert_eq!(citations[0].record_id, citation.record_id);
+        let superseded = citations[0].superseded.as_ref().unwrap();
+        assert_eq!(superseded.material_id, material.material_id);
+        assert!(
+            superseded.reason.contains("使用中剔除"),
+            "{}",
+            superseded.reason
+        );
+        let checks = writing_records::list_fact_checks(temp.root(), &task.writing_id).unwrap();
+        assert_eq!(checks.len(), 1);
+        assert_eq!(checks[0].record_id, check.record_id);
+        assert!(checks[0].superseded.is_some());
+
+        // 把回收目录里的素材文件放回素材库：标记是历史事实，不自动清除。
+        let restored = material_store::material_path(temp.root(), &material.material_id).unwrap();
+        std::fs::copy(&outcome.trashed_path, &restored).unwrap();
+        assert!(material_store::read_material(temp.root(), &material.material_id).is_ok());
+        let citations = writing_records::list_citations(temp.root(), &task.writing_id).unwrap();
+        assert!(citations[0].superseded.is_some(), "恢复素材不自动清除标记");
     }
 }
 
@@ -15101,7 +16190,15 @@ mod writing_archive_ipc_tests {
             .unwrap();
         }
         let task = writing_store::read_writing_task(root, &task.writing_id).unwrap();
-        assert_eq!(task.status, writing_store::STATUS_FACT_CHECKING, "{}", task.status);
+        let task = writing_store::transition_writing_status(
+            root,
+            &task.writing_id,
+            writing_store::STATUS_FACT_CHECKING,
+            false,
+            Some("章节确认完成"),
+            NOW + 7.0,
+        )
+        .unwrap();
         writing_store::transition_writing_status(
             root,
             &task.writing_id,
@@ -15457,6 +16554,294 @@ mod writing_archive_ipc_tests {
     }
 }
 
+/// OD-WT-702：需求简报编辑命令层：状态拒绝、字段校验、留痕与脱敏。
+#[cfg(test)]
+mod writing_update_ipc_tests {
+    use super::*;
+    use std::path::{Path, PathBuf};
+    use std::sync::atomic::{AtomicU64, Ordering};
+
+    const NOW: f64 = 1_795_000_000.0;
+
+    struct TempRoot {
+        path: PathBuf,
+    }
+
+    impl TempRoot {
+        fn new(tag: &str) -> Self {
+            static SEQ: AtomicU64 = AtomicU64::new(0);
+            let path = std::env::temp_dir().join(format!(
+                "omnidesk-writing-update-ipc-{tag}-{}-{}",
+                std::process::id(),
+                SEQ.fetch_add(1, Ordering::Relaxed)
+            ));
+            let _ = std::fs::remove_dir_all(&path);
+            std::fs::create_dir_all(&path).unwrap();
+            Self { path }
+        }
+
+        fn root(&self) -> &Path {
+            &self.path
+        }
+    }
+
+    impl Drop for TempRoot {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.path);
+        }
+    }
+
+    fn policy_with(redline: &[&str]) -> profile_rules::RulePolicy {
+        let mut rules = profile_rules::parse_rules(profile_rules::DEFAULT_RULES_JSON)
+            .expect("默认规则包必须可解析");
+        rules.global.redline_keywords = redline.iter().map(|k| (*k).to_string()).collect();
+        profile_rules::RulePolicy::from_rules(&rules)
+    }
+
+    fn clean_policy() -> profile_rules::RulePolicy {
+        policy_with(&[])
+    }
+
+    fn create_task(root: &Path, title: &str) -> writing_store::WritingTask {
+        writing_store::create_writing_task(
+            root,
+            &writing_store::WritingTaskDraft {
+                title: title.to_string(),
+                document_type: writing_store::TYPE_MONTHLY_SUMMARY.to_string(),
+                writing_purpose: "虚构目的".to_string(),
+                audience: "虚构受众".to_string(),
+                writing_period: "2026-11".to_string(),
+                topic: "虚构主题".to_string(),
+                requirements: "虚构要点".to_string(),
+                expected_length: "800 字".to_string(),
+                writing_style: "平实".to_string(),
+                ..Default::default()
+            },
+            NOW,
+        )
+        .unwrap()
+    }
+
+    fn request(
+        writing_id: &str,
+        patch: writing_store::WritingTaskPatch,
+    ) -> WritingUpdateRequest {
+        WritingUpdateRequest {
+            writing_id: writing_id.to_string(),
+            patch,
+        }
+    }
+
+    #[test]
+    fn update_persists_fields_and_records_before_after() {
+        let temp = TempRoot::new("persist");
+        let task = create_task(temp.root(), "虚构原题");
+        let updated = writing_update_impl(
+            temp.root(),
+            &clean_policy(),
+            request(
+                &task.writing_id,
+                writing_store::WritingTaskPatch {
+                    title: Some("虚构新题".to_string()),
+                    document_type: Some(writing_store::TYPE_SPECIAL_REPORT.to_string()),
+                    writing_purpose: Some("修订目的".to_string()),
+                    audience: Some("修订受众".to_string()),
+                    writing_period: Some("2026-12".to_string()),
+                    topic: Some("修订主题".to_string()),
+                    requirements: Some("修订要点".to_string()),
+                    expected_length: Some("2000 字".to_string()),
+                    writing_style: Some("正式".to_string()),
+                    reason: Some("用户核对简报".to_string()),
+                    ..Default::default()
+                },
+            ),
+            NOW + 30.0,
+        )
+        .unwrap();
+        assert_eq!(updated.title, "虚构新题");
+        assert_eq!(updated.document_type, writing_store::TYPE_SPECIAL_REPORT);
+        assert_eq!(updated.writing_purpose, "修订目的");
+        assert_eq!(updated.audience, "修订受众");
+        assert_eq!(updated.writing_period, "2026-12");
+        assert_eq!(updated.topic, "修订主题");
+        assert_eq!(updated.requirements, "修订要点");
+        assert_eq!(updated.expected_length, "2000 字");
+        assert_eq!(updated.writing_style, "正式");
+        assert_eq!(updated.status, writing_store::STATUS_NEEDS_ORGANIZING);
+        assert_eq!(updated.status_records.len(), 2);
+        let record = &updated.status_records[1];
+        assert_eq!(record.action, writing_store::ACTION_UPDATE_BRIEF);
+        assert!(record.reason.contains("标题：虚构原题 → 虚构新题"));
+        assert!(record.reason.contains("类型：月度总结 → 专项汇报"));
+        assert!(record.reason.contains("更新：目的、受众、周期、主题、要点、篇幅、风格"));
+
+        let reread =
+            writing_store::read_writing_task(temp.root(), &task.writing_id).unwrap();
+        assert_eq!(reread.title, "虚构新题");
+        assert_eq!(reread.audience, "修订受众");
+        assert_eq!(reread.status_records.last().unwrap().action, "更新简报");
+    }
+
+    #[test]
+    fn update_rejects_cancelled_and_archived_tasks() {
+        let temp = TempRoot::new("guards");
+        let cancelled = create_task(temp.root(), "取消任务");
+        writing_store::transition_writing_status(
+            temp.root(),
+            &cancelled.writing_id,
+            writing_store::STATUS_CANCELLED,
+            false,
+            None,
+            NOW + 10.0,
+        )
+        .unwrap();
+        let error = writing_update_impl(
+            temp.root(),
+            &clean_policy(),
+            request(
+                &cancelled.writing_id,
+                writing_store::WritingTaskPatch {
+                    title: Some("取消后改名".to_string()),
+                    ..Default::default()
+                },
+            ),
+            NOW + 20.0,
+        )
+        .unwrap_err();
+        assert!(error.contains("已取消"), "{error}");
+
+        let archived = create_task(temp.root(), "归档任务");
+        for (step, to, confirmed) in [
+            (1.0, writing_store::STATUS_COLLECTING_MATERIALS, false),
+            (2.0, writing_store::STATUS_OUTLINE_PENDING, false),
+            (3.0, writing_store::STATUS_WRITING, true),
+            (4.0, writing_store::STATUS_FACT_CHECKING, false),
+            (5.0, writing_store::STATUS_PENDING_REVIEW, false),
+            (6.0, writing_store::STATUS_FINALIZED, false),
+            (7.0, writing_store::STATUS_ARCHIVED, false),
+        ] {
+            writing_store::transition_writing_status(
+                temp.root(),
+                &archived.writing_id,
+                to,
+                confirmed,
+                None,
+                NOW + step * 10.0,
+            )
+            .unwrap();
+        }
+        let error = writing_update_impl(
+            temp.root(),
+            &clean_policy(),
+            request(
+                &archived.writing_id,
+                writing_store::WritingTaskPatch {
+                    title: Some("归档后改名".to_string()),
+                    ..Default::default()
+                },
+            ),
+            NOW + 100.0,
+        )
+        .unwrap_err();
+        assert!(error.contains("已归档"), "{error}");
+    }
+
+    #[test]
+    fn update_rejects_unknown_type_and_redline_text() {
+        let temp = TempRoot::new("gate");
+        let task = create_task(temp.root(), "校验任务");
+        let error = writing_update_impl(
+            temp.root(),
+            &clean_policy(),
+            request(
+                &task.writing_id,
+                writing_store::WritingTaskPatch {
+                    document_type: Some("未定义文体".to_string()),
+                    ..Default::default()
+                },
+            ),
+            NOW + 10.0,
+        )
+        .unwrap_err();
+        assert!(error.contains("文稿类型不认识"), "{error}");
+        let error = writing_update_impl(
+            temp.root(),
+            &policy_with(&["机密"]),
+            request(
+                &task.writing_id,
+                writing_store::WritingTaskPatch {
+                    title: Some("机密简报".to_string()),
+                    ..Default::default()
+                },
+            ),
+            NOW + 20.0,
+        )
+        .unwrap_err();
+        assert!(error.contains("红线扫描"), "{error}");
+        assert_eq!(
+            writing_store::read_writing_task(temp.root(), &task.writing_id)
+                .unwrap()
+                .title,
+            "校验任务"
+        );
+    }
+
+    #[test]
+    fn update_masks_privacy_in_title() {
+        let temp = TempRoot::new("mask");
+        let task = create_task(temp.root(), "脱敏任务");
+        let updated = writing_update_impl(
+            temp.root(),
+            &clean_policy(),
+            request(
+                &task.writing_id,
+                writing_store::WritingTaskPatch {
+                    title: Some("联系人 13800138000".to_string()),
+                    ..Default::default()
+                },
+            ),
+            NOW + 10.0,
+        )
+        .unwrap();
+        assert!(!updated.title.contains("13800138000"), "{}", updated.title);
+        assert!(updated.status_records[1].reason.contains('*'));
+    }
+
+    #[test]
+    fn update_rejects_empty_patch() {
+        let temp = TempRoot::new("empty");
+        let task = create_task(temp.root(), "无变化任务");
+        let error = writing_update_impl(
+            temp.root(),
+            &clean_policy(),
+            request(&task.writing_id, writing_store::WritingTaskPatch::default()),
+            NOW + 10.0,
+        )
+        .unwrap_err();
+        assert!(error.contains("简报没有变化"), "{error}");
+        let error = writing_update_impl(
+            temp.root(),
+            &clean_policy(),
+            request(
+                &task.writing_id,
+                writing_store::WritingTaskPatch {
+                    selected_material_ids: Some(vec!["m-extra".to_string()]),
+                    ..Default::default()
+                },
+            ),
+            NOW + 20.0,
+        )
+        .unwrap_err();
+        assert!(error.contains("简报编辑只能修改"), "{error}");
+        assert_eq!(
+            writing_store::read_writing_task(temp.root(), &task.writing_id)
+                .unwrap()
+                .selected_material_ids,
+            Vec::<String>::new()
+        );
+    }
+}
+
 /// OD-ARCH-152：workspace 暂存 → 知识库根同步。
 ///
 /// 所有用例都用 temp_dir 合成根，不读取、不写入任何真实知识库。
@@ -15643,5 +17028,354 @@ mod knowledge_sync_152_tests {
         if _owned.is_some() {
             assert!(report.created.len() >= 1, "{report:?}");
         }
+    }
+}
+
+mod style_card_ipc_tests {
+    //! OD-WT-708/709：风格卡命令层红线、掩码与生命周期。
+
+    use super::*;
+    use std::path::{Path, PathBuf};
+    use std::sync::atomic::{AtomicU64, Ordering};
+
+    const NOW: f64 = 1_800_000_000.0;
+
+    struct TempWork {
+        base: PathBuf,
+        work: PathBuf,
+    }
+
+    impl TempWork {
+        fn new(tag: &str) -> Self {
+            static SEQ: AtomicU64 = AtomicU64::new(0);
+            let base = std::env::temp_dir().join(format!(
+                "omnidesk-style-ipc-{tag}-{}-{}",
+                std::process::id(),
+                SEQ.fetch_add(1, Ordering::Relaxed)
+            ));
+            let _ = std::fs::remove_dir_all(&base);
+            let work = base.join("work");
+            std::fs::create_dir_all(&work).unwrap();
+            Self { base, work }
+        }
+
+        fn root(&self) -> &Path {
+            &self.work
+        }
+    }
+
+    impl Drop for TempWork {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.base);
+        }
+    }
+
+    fn policy_with(redline: &[&str]) -> profile_rules::RulePolicy {
+        let mut rules = profile_rules::parse_rules(profile_rules::DEFAULT_RULES_JSON)
+            .expect("默认规则包必须可解析");
+        rules.global.redline_keywords = redline.iter().map(|k| (*k).to_string()).collect();
+        profile_rules::RulePolicy::from_rules(&rules)
+    }
+
+    fn dimension(summary: &str) -> style_card::StyleDimension {
+        style_card::StyleDimension {
+            summary: summary.to_string(),
+            rules: vec!["合成规则：一句话一层意思。".to_string()],
+        }
+    }
+
+    fn draft(document_type: &str, summary: &str) -> style_card::StyleCardDraft {
+        style_card::StyleCardDraft {
+            document_type: document_type.to_string(),
+            dimensions: style_card::StyleDimensions {
+                wording: dimension(summary),
+                sentence: dimension(summary),
+                paragraph: dimension(summary),
+                argument: dimension(summary),
+                format: dimension(summary),
+                taboo: dimension(summary),
+            },
+            examples: vec![style_card::StyleExample {
+                quote: "合成正例一句话。".to_string(),
+                source_note: "合成来源".to_string(),
+            }],
+            anti_examples: Vec::new(),
+        }
+    }
+
+    #[test]
+    fn save_gates_redline_and_masks_privacy() {
+        let temp = TempWork::new("gate");
+        let policy = policy_with(&["合成红线"]);
+        let error = style_card_save_impl(
+            temp.root(),
+            &policy,
+            draft("月度总结", "合成红线出现在概述里"),
+            NOW,
+        )
+        .unwrap_err();
+        assert!(error.contains("命中红线扫描"), "{error}");
+        assert!(
+            !temp.root().join("风格卡").join("monthly-summary.json").exists(),
+            "命中红线时不得写入任何文件"
+        );
+
+        let policy = policy_with(&[]);
+        let card = style_card_save_impl(
+            temp.root(),
+            &policy,
+            draft("月度总结", "联系电话 13800138000"),
+            NOW,
+        )
+        .unwrap();
+        assert!(
+            !card.dimensions.wording.summary.contains("13800138000"),
+            "{}",
+            card.dimensions.wording.summary
+        );
+    }
+
+    #[test]
+    fn lifecycle_commands_confirm_disable_delete() {
+        let temp = TempWork::new("lifecycle");
+        let policy = policy_with(&[]);
+        let candidate = style_card_save_impl(
+            temp.root(),
+            &policy,
+            draft("年度总结", "合成风格：多用短句"),
+            NOW,
+        )
+        .unwrap();
+        assert_eq!(candidate.status, style_card::STATUS_CANDIDATE);
+
+        let store = style_card::StyleStore::resolve(temp.root()).unwrap();
+        let listing = store.list().unwrap();
+        assert_eq!(listing.items.len(), 1);
+        assert_eq!(listing.broken, 0);
+
+        let active = style_card_confirm_impl(temp.root(), &policy, "年度总结", NOW + 1.0).unwrap();
+        assert_eq!(active.status, style_card::STATUS_ACTIVE);
+        assert!(active.confirmed_at.is_some());
+
+        let disabled =
+            style_card_disable_impl(temp.root(), &policy, "年度总结", NOW + 2.0).unwrap();
+        assert_eq!(disabled.status, style_card::STATUS_DISABLED);
+        let error = style_card_confirm_impl(temp.root(), &policy, "年度总结", NOW + 3.0)
+            .unwrap_err();
+        assert!(error.contains("只有候选卡可以确认生效"), "{error}");
+
+        let deleted = style_card_delete_impl(temp.root(), &policy, "年度总结").unwrap();
+        assert_eq!(deleted.slug, "annual-summary");
+        let error = style_card_delete_impl(temp.root(), &policy, "年度总结").unwrap_err();
+        assert!(error.contains("没有可删除的风格卡"), "{error}");
+    }
+
+    #[test]
+    fn unknown_document_type_is_rejected_by_commands() {
+        let temp = TempWork::new("whitelist");
+        let policy = policy_with(&[]);
+        let error = style_card_save_impl(
+            temp.root(),
+            &policy,
+            draft("新闻稿", "合成风格"),
+            NOW,
+        )
+        .unwrap_err();
+        assert!(error.contains("不是支持的文稿类型"), "{error}");
+        let error = style_card_confirm_impl(temp.root(), &policy, "../annual", NOW)
+            .unwrap_err();
+        assert!(error.contains("不是支持的文稿类型"), "{error}");
+        assert!(!temp.root().join("风格卡").join("annual-summary.json").exists());
+    }
+}
+
+#[cfg(test)]
+mod writing_think_ipc_tests {
+    //! OD-WT-712：采纳写回、留痕与红线的命令级测试。全部虚构数据。
+
+    use super::*;
+    use std::path::{Path, PathBuf};
+    use std::sync::atomic::{AtomicU64, Ordering};
+
+    const NOW: f64 = 1_781_100_000.0;
+
+    struct TempWork {
+        base: PathBuf,
+        work: PathBuf,
+    }
+
+    impl TempWork {
+        fn new(tag: &str) -> Self {
+            static SEQ: AtomicU64 = AtomicU64::new(0);
+            let base = std::env::temp_dir().join(format!(
+                "omnidesk-writing-think-ipc-{tag}-{}-{}",
+                std::process::id(),
+                SEQ.fetch_add(1, Ordering::Relaxed)
+            ));
+            let _ = std::fs::remove_dir_all(&base);
+            let work = base.join("work");
+            std::fs::create_dir_all(&work).unwrap();
+            Self { base, work }
+        }
+
+        fn root(&self) -> &Path {
+            &self.work
+        }
+    }
+
+    impl Drop for TempWork {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.base);
+        }
+    }
+
+    fn policy_with(redline: &[&str]) -> profile_rules::RulePolicy {
+        let mut rules = profile_rules::parse_rules(profile_rules::DEFAULT_RULES_JSON)
+            .expect("默认规则包必须可解析");
+        rules.global.redline_keywords = redline.iter().map(|k| (*k).to_string()).collect();
+        profile_rules::RulePolicy::from_rules(&rules)
+    }
+
+    fn task(root: &Path, requirements: &str) -> writing_store::WritingTask {
+        writing_store::create_writing_task(
+            root,
+            &writing_store::WritingTaskDraft {
+                writing_id: Some("w-think-ipc".to_string()),
+                title: "虚构写前思考任务".to_string(),
+                document_type: writing_store::TYPE_ANNUAL_SUMMARY.to_string(),
+                requirements: requirements.to_string(),
+                ..Default::default()
+            },
+            NOW,
+        )
+        .unwrap()
+    }
+
+    fn adopting_task(root: &Path, requirements: &str) -> writing_store::WritingTask {
+        let task = task(root, requirements);
+        writing_store::transition_writing_status(
+            root,
+            &task.writing_id,
+            writing_store::STATUS_COLLECTING_MATERIALS,
+            false,
+            None,
+            NOW + 1.0,
+        )
+        .unwrap()
+    }
+
+    #[test]
+    fn adopt_appends_marker_and_records_reason() {
+        let temp = TempWork::new("adopt");
+        let task = adopting_task(temp.root(), "只写已确认事实");
+        let updated = writing_think_adopt_impl(
+            temp.root(),
+            &policy_with(&[]),
+            WritingThinkAdoptRequest {
+                writing_id: task.writing_id.clone(),
+                viewpoints: vec!["虚构观点甲".to_string()],
+                key_points: vec!["虚构要点乙".to_string()],
+            },
+            NOW + 2.0,
+        )
+        .unwrap();
+        assert_eq!(
+            updated.requirements,
+            "只写已确认事实\n\n——写前思考采纳\n- 虚构观点甲\n- 虚构要点乙"
+        );
+        let last = updated.status_records.last().unwrap();
+        assert_eq!(last.action, writing_store::ACTION_UPDATE_BRIEF);
+        assert!(last.reason.contains("写前思考采纳"), "{}", last.reason);
+        let reread =
+            writing_store::read_writing_task(temp.root(), &task.writing_id).unwrap();
+        assert_eq!(reread.requirements, updated.requirements);
+        assert_eq!(reread.status, writing_store::STATUS_COLLECTING_MATERIALS);
+    }
+
+    #[test]
+    fn adopt_rejects_redline_without_writing() {
+        let temp = TempWork::new("redline");
+        let task = adopting_task(temp.root(), "只写已确认事实");
+        let error = writing_think_adopt_impl(
+            temp.root(),
+            &policy_with(&["机密"]),
+            WritingThinkAdoptRequest {
+                writing_id: task.writing_id.clone(),
+                viewpoints: vec!["虚构机密观点".to_string()],
+                key_points: Vec::new(),
+            },
+            NOW + 2.0,
+        )
+        .unwrap_err();
+        assert!(error.contains("红线扫描"), "{error}");
+        assert!(!error.contains("虚构机密观点"), "拒绝信息不得回显原文");
+        let after = writing_store::read_writing_task(temp.root(), &task.writing_id).unwrap();
+        assert_eq!(after.requirements, "只写已确认事实");
+        assert_eq!(after.status_records.len(), task.status_records.len());
+    }
+
+    #[test]
+    fn adopt_allows_demand_stage_and_rejects_later_statuses() {
+        let temp = TempWork::new("status");
+        let task = task(temp.root(), "只写已确认事实");
+        let updated = writing_think_adopt_impl(
+            temp.root(),
+            &policy_with(&[]),
+            WritingThinkAdoptRequest {
+                writing_id: task.writing_id.clone(),
+                viewpoints: vec!["虚构观点甲".to_string()],
+                key_points: Vec::new(),
+            },
+            NOW + 2.0,
+        )
+        .unwrap();
+        assert_eq!(updated.status, writing_store::STATUS_NEEDS_ORGANIZING);
+        assert!(updated.requirements.contains("虚构观点甲"));
+        let cancelled = writing_store::transition_writing_status(
+            temp.root(),
+            &task.writing_id,
+            writing_store::STATUS_CANCELLED,
+            false,
+            None,
+            NOW + 3.0,
+        )
+        .unwrap();
+        let error = writing_think_adopt_impl(
+            temp.root(),
+            &policy_with(&[]),
+            WritingThinkAdoptRequest {
+                writing_id: cancelled.writing_id.clone(),
+                viewpoints: vec!["虚构观点乙".to_string()],
+                key_points: Vec::new(),
+            },
+            NOW + 4.0,
+        )
+        .unwrap_err();
+        assert!(
+            error.contains("只有「需求待整理」「素材收集中」或「大纲待确认」可以采纳写前思考"),
+            "{error}"
+        );
+        let after = writing_store::read_writing_task(temp.root(), &task.writing_id).unwrap();
+        assert_eq!(after.requirements, updated.requirements);
+    }
+
+    #[test]
+    fn adopt_rejects_duplicate_and_empty_items() {
+        let temp = TempWork::new("duplicate");
+        let task = adopting_task(temp.root(), "虚构观点甲");
+        let error = writing_think_adopt_impl(
+            temp.root(),
+            &policy_with(&[]),
+            WritingThinkAdoptRequest {
+                writing_id: task.writing_id.clone(),
+                viewpoints: vec!["虚构观点甲".to_string(), "  ".to_string()],
+                key_points: Vec::new(),
+            },
+            NOW + 2.0,
+        )
+        .unwrap_err();
+        assert!(error.contains("无需重复写入"), "{error}");
+        let after = writing_store::read_writing_task(temp.root(), &task.writing_id).unwrap();
+        assert_eq!(after.requirements, "虚构观点甲");
     }
 }

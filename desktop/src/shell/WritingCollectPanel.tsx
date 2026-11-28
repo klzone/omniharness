@@ -5,8 +5,12 @@ import type {
   WritingCollectItem,
   WritingCollectResponse,
   WritingMaterialType,
+  WritingTaskCandidate,
+  WritingTaskCandidates,
   WritingWebExtractOutcome,
   WritingWebSearchItem,
+  WritingWorklogCandidate,
+  WritingWorklogCandidates,
 } from "../types";
 
 type Notice = { kind: "ok" | "err"; text: string };
@@ -76,6 +80,27 @@ export function WritingCollectPanel({
   const [extracts, setExtracts] = useState<Record<string, WritingWebExtractOutcome>>({});
   const [fetchingUrl, setFetchingUrl] = useState<string | null>(null);
   const [savingUrl, setSavingUrl] = useState<string | null>(null);
+
+  // ---- 工作记录 / 工作任务候选：只读检索 → 勾选 → 存为素材（待审核）----
+  // 检索词默认取主题；输入与已生效的检索词分开，避免每次敲键都发起 IPC。
+  const [candidateTopic, setCandidateTopic] = useState(searchTopic);
+  const [candidateKeyword, setCandidateKeyword] = useState(searchTopic.trim());
+  const [candidateTick, setCandidateTick] = useState(0);
+  const [topicCandidateSeen, setTopicCandidateSeen] = useState(searchTopic);
+  if (searchTopic !== topicCandidateSeen) {
+    setTopicCandidateSeen(searchTopic);
+    setCandidateTopic(searchTopic);
+    setCandidateKeyword(searchTopic.trim());
+  }
+  const [worklogData, setWorklogData] = useState<WritingWorklogCandidates | null>(null);
+  const [taskData, setTaskData] = useState<WritingTaskCandidates | null>(null);
+  const [candidateLoading, setCandidateLoading] = useState(false);
+  const [candidateError, setCandidateError] = useState<string | null>(null);
+  const [selectedWorklogs, setSelectedWorklogs] = useState<Set<string>>(new Set());
+  const [selectedTasks, setSelectedTasks] = useState<Set<string>>(new Set());
+  const [savedWorklogs, setSavedWorklogs] = useState<Record<string, boolean>>({});
+  const [savedTasks, setSavedTasks] = useState<Record<string, boolean>>({});
+  const [savingCandidates, setSavingCandidates] = useState<"worklog" | "task" | null>(null);
 
   async function runSearch() {
     const query = searchQuery.trim();
@@ -170,7 +195,11 @@ export function WritingCollectPanel({
     setLoading(true);
     setError(null);
     shell
-      .writingCollectMaterials({ writing_id: writingId })
+      .writingCollectMaterials({
+        writing_id: writingId,
+        knowledge_hints: searchTopic ? [searchTopic] : [],
+        include_pending: true,
+      })
       .then((result) => {
         if (!alive) return;
         setData(result);
@@ -184,11 +213,185 @@ export function WritingCollectPanel({
     return () => {
       alive = false;
     };
-  }, [writingId, reloadTick]);
+  }, [writingId, searchTopic, reloadTick]);
+
+  useEffect(() => {
+    if (!writingId || !candidateKeyword) {
+      setWorklogData(null);
+      setTaskData(null);
+      setCandidateLoading(false);
+      setCandidateError(null);
+      return;
+    }
+    let alive = true;
+    setCandidateLoading(true);
+    setCandidateError(null);
+    Promise.all([
+      shell.writingWorklogCandidates(candidateKeyword),
+      shell.writingTaskCandidates(candidateKeyword),
+    ])
+      .then(([worklogs, tasks]) => {
+        if (!alive) return;
+        setWorklogData(worklogs);
+        setTaskData(tasks);
+        setSelectedWorklogs(new Set());
+        setSelectedTasks(new Set());
+      })
+      .catch((value) => {
+        if (alive) setCandidateError(errText(value));
+      })
+      .finally(() => {
+        if (alive) setCandidateLoading(false);
+      });
+    return () => {
+      alive = false;
+    };
+  }, [writingId, candidateKeyword, candidateTick]);
+
+  function runCandidateSearch() {
+    const keyword = candidateTopic.trim();
+    if (!keyword) return;
+    if (keyword === candidateKeyword) {
+      setCandidateTick((value) => value + 1);
+    } else {
+      setCandidateKeyword(keyword);
+    }
+  }
+
+  function toggleCandidate(
+    kind: "worklog" | "task",
+    id: string,
+  ) {
+    const update = (prev: Set<string>) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    };
+    if (kind === "worklog") setSelectedWorklogs(update);
+    else setSelectedTasks(update);
+  }
+
+  async function saveWorklogCandidates(items: WritingWorklogCandidate[], selected: Set<string>) {
+    if (savingCandidates) return;
+    const chosen = items.filter((item) => selected.has(item.record_id) && !savedWorklogs[item.record_id]);
+    if (chosen.length === 0) return;
+    setSavingCandidates("worklog");
+    setNotice(null);
+    const errors: string[] = [];
+    let saved = 0;
+    for (const item of chosen) {
+      try {
+        const record = await shell.workRecordRead(item.record_id);
+        const body = record.body.trim() || record.title;
+        const tags = ["工作记录"];
+        if (record.category) tags.unshift(record.category);
+        await shell.materialCreate({
+          title: record.title.slice(0, 200),
+          content: body,
+          material_type: guessMaterialType(record.title + " " + body.slice(0, 200)),
+          source_type: "work_record",
+          source_id: record.id,
+          source_quote: body,
+          source_location: `工作记录 ${record.record_date}`,
+          event_date: record.record_date,
+          tags,
+        });
+        saved += 1;
+        setSavedWorklogs((prev) => ({ ...prev, [item.record_id]: true }));
+      } catch (value) {
+        errors.push(`${item.title}：${errText(value)}`);
+      }
+    }
+    setSelectedWorklogs(new Set());
+    if (saved > 0) {
+      setCandidateTick((value) => value + 1);
+      setReloadTick((value) => value + 1);
+    }
+    setNotice(
+      errors.length > 0
+        ? {
+            kind: "err",
+            text:
+              (saved > 0 ? `已存入 ${saved} 条待审核素材。` : "") +
+              `未存入：${errors.join("；")}`,
+          }
+        : { kind: "ok", text: `已存入素材库 ${saved} 条，状态为待审核；到素材库确认后才能采纳。` },
+    );
+    setSavingCandidates(null);
+  }
+
+  async function saveTaskCandidates(items: WritingTaskCandidate[], selected: Set<string>) {
+    if (savingCandidates) return;
+    const chosen = items.filter((item) => selected.has(item.task_id) && !savedTasks[item.task_id]);
+    if (chosen.length === 0) return;
+    setSavingCandidates("task");
+    setNotice(null);
+    const errors: string[] = [];
+    let saved = 0;
+    for (const item of chosen) {
+      try {
+        const task = await shell.taskRead(item.task_id);
+        const progress = task.progress
+          .map((entry) => entry.text.trim())
+          .filter((text) => text.length > 0);
+        const content = [task.title, task.source_quote ?? "", ...progress]
+          .filter((text) => text.trim().length > 0)
+          .join("\n");
+        const tags = ["工作任务"];
+        if (task.category) tags.unshift(task.category);
+        await shell.materialCreate({
+          title: task.title.slice(0, 200),
+          content,
+          material_type: guessMaterialType(task.title + " " + content.slice(0, 200)),
+          source_type: "task",
+          source_id: task.id,
+          source_quote: content,
+          source_location: `工作任务 ${task.state}`,
+          event_date: task.due_date,
+          tags,
+        });
+        saved += 1;
+        setSavedTasks((prev) => ({ ...prev, [item.task_id]: true }));
+      } catch (value) {
+        errors.push(`${item.title}：${errText(value)}`);
+      }
+    }
+    setSelectedTasks(new Set());
+    if (saved > 0) {
+      setCandidateTick((value) => value + 1);
+      setReloadTick((value) => value + 1);
+    }
+    setNotice(
+      errors.length > 0
+        ? {
+            kind: "err",
+            text:
+              (saved > 0 ? `已存入 ${saved} 条待审核素材。` : "") +
+              `未存入：${errors.join("；")}`,
+          }
+        : { kind: "ok", text: `已存入素材库 ${saved} 条，状态为待审核；到素材库确认后才能采纳。` },
+    );
+    setSavingCandidates(null);
+  }
 
   const selectedCount = useMemo(
     () => (data ? data.selected_material_ids.length + data.selected_knowledge_ids.length : 0),
     [data],
+  );
+  const worklogSelectedCount = useMemo(
+    () =>
+      (worklogData?.items ?? []).filter(
+        (item) => selectedWorklogs.has(item.record_id) && !savedWorklogs[item.record_id],
+      ).length,
+    [worklogData, selectedWorklogs, savedWorklogs],
+  );
+  const taskSelectedCount = useMemo(
+    () =>
+      (taskData?.items ?? []).filter(
+        (item) => selectedTasks.has(item.task_id) && !savedTasks[item.task_id],
+      ).length,
+    [taskData, selectedTasks, savedTasks],
   );
 
   async function toggle(item: WritingCollectItem) {
@@ -224,6 +427,7 @@ export function WritingCollectPanel({
         <h2 className="text-[15px] font-semibold tracking-tight text-[color:var(--od-neu-ink)]">素材收集</h2>
         <span className="text-[10px] text-[color:var(--od-neu-ink-3)]">
           已选 {data?.selected_material_ids.length ?? 0} 素材 · {data?.selected_knowledge_ids.length ?? 0} 知识
+          {data?.pending_count ? ` · 待审核 ${data.pending_count}` : ""}
         </span>
         <div className="ml-auto flex items-center gap-2">
           {onOpenMaterials ? (
@@ -360,6 +564,182 @@ export function WritingCollectPanel({
         ) : null}
       </section>
 
+      {/* 工作记录 / 工作任务候选：只读检索；勾选后创建为待审核素材，不自动采纳。 */}
+      <section className="flex flex-col gap-2" data-writing-candidates="">
+        {candidateError ? (
+          <p className="rounded-xl bg-error-container/50 px-3 py-2 text-[10.5px] text-on-error-container">
+            读取选材候选失败：{candidateError}
+          </p>
+        ) : null}
+        <details
+          className="rounded-xl border border-[color:var(--od-neu-line)] bg-[color:var(--od-neu-surface)] px-3 py-2.5"
+          data-writing-worklog-candidates=""
+        >
+          <summary className="cursor-pointer text-[12.5px] font-semibold text-[color:var(--od-neu-ink)]">
+            工作记录候选
+            <span className="ml-2 text-[10px] font-normal text-[color:var(--od-neu-ink-3)]">
+              {worklogData?.items.length ?? 0} 条
+            </span>
+          </summary>
+          <div className="mt-2 flex items-start gap-2">
+            <input
+              value={candidateTopic}
+              onChange={(event) => setCandidateTopic(event.target.value)}
+              onKeyDown={(event) => {
+                if (event.key === "Enter") runCandidateSearch();
+              }}
+              className="neu-inset-field min-w-0 flex-1 rounded-lg px-3 py-1.5 text-[12px] text-[color:var(--od-neu-ink)] outline-none"
+              placeholder="按主题词检索工作记录…"
+              aria-label="工作记录候选检索词"
+              data-writing-worklog-query=""
+            />
+            <button
+              type="button"
+              className="wr-text-button shrink-0"
+              onClick={runCandidateSearch}
+              disabled={candidateLoading || !candidateTopic.trim()}
+            >
+              {candidateLoading ? "检索中…" : "检索"}
+            </button>
+          </div>
+          {worklogData && worklogData.items.length > 0 ? (
+            <ul className="mt-2 flex max-h-[300px] flex-col gap-1.5 overflow-y-auto pr-0.5">
+              {worklogData.items.map((item) => (
+                <li
+                  key={item.record_id}
+                  className="rounded-lg border border-[color:var(--od-neu-line)] bg-[color:var(--od-neu-surface-high)] px-2.5 py-2"
+                  data-writing-worklog-candidate={item.record_id}
+                >
+                  <label className="flex cursor-pointer items-start gap-2">
+                    <input
+                      type="checkbox"
+                      className="mt-0.5"
+                      checked={selectedWorklogs.has(item.record_id)}
+                      disabled={Boolean(savedWorklogs[item.record_id])}
+                      onChange={() => toggleCandidate("worklog", item.record_id)}
+                    />
+                    <span className="min-w-0">
+                      <span className="block text-[11.5px] font-medium leading-snug text-[color:var(--od-neu-ink)] break-words">
+                        {item.title}
+                      </span>
+                      <span className="mt-0.5 block text-[10px] text-[color:var(--od-neu-ink-3)]">
+                        {item.record_date}
+                        {savedWorklogs[item.record_id] ? " · 已存入，待审核" : ""}
+                      </span>
+                      <span className="mt-0.5 block text-[10px] leading-relaxed text-[color:var(--od-neu-ink-3)]">
+                        {item.summary || "正文为空。"}
+                      </span>
+                    </span>
+                  </label>
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <p className="mt-2 text-[10.5px] text-[color:var(--od-neu-ink-3)]">
+              {candidateLoading ? "正在检索工作记录…" : "没有匹配的工作记录。"}
+            </p>
+          )}
+          <div className="mt-2 flex items-center gap-2">
+            <button
+              type="button"
+              className="wr-primary-button"
+              disabled={worklogSelectedCount === 0 || Boolean(savingCandidates)}
+              onClick={() => void saveWorklogCandidates(worklogData?.items ?? [], selectedWorklogs)}
+              data-writing-worklog-save=""
+            >
+              {savingCandidates === "worklog"
+                ? "存入中…"
+                : `存为素材（待审核）${worklogSelectedCount > 0 ? ` · ${worklogSelectedCount}` : ""}`}
+            </button>
+            <span className="text-[9.5px] text-[color:var(--od-neu-ink-3)]">存入后仍需在素材库确认。</span>
+          </div>
+        </details>
+
+        <details
+          className="rounded-xl border border-[color:var(--od-neu-line)] bg-[color:var(--od-neu-surface)] px-3 py-2.5"
+          data-writing-task-candidates=""
+        >
+          <summary className="cursor-pointer text-[12.5px] font-semibold text-[color:var(--od-neu-ink)]">
+            工作任务候选
+            <span className="ml-2 text-[10px] font-normal text-[color:var(--od-neu-ink-3)]">
+              {taskData?.items.length ?? 0} 条
+            </span>
+          </summary>
+          <div className="mt-2 flex items-start gap-2">
+            <input
+              value={candidateTopic}
+              onChange={(event) => setCandidateTopic(event.target.value)}
+              onKeyDown={(event) => {
+                if (event.key === "Enter") runCandidateSearch();
+              }}
+              className="neu-inset-field min-w-0 flex-1 rounded-lg px-3 py-1.5 text-[12px] text-[color:var(--od-neu-ink)] outline-none"
+              placeholder="按主题词检索工作任务…"
+              aria-label="工作任务候选检索词"
+              data-writing-task-query=""
+            />
+            <button
+              type="button"
+              className="wr-text-button shrink-0"
+              onClick={runCandidateSearch}
+              disabled={candidateLoading || !candidateTopic.trim()}
+            >
+              {candidateLoading ? "检索中…" : "检索"}
+            </button>
+          </div>
+          {taskData && taskData.items.length > 0 ? (
+            <ul className="mt-2 flex max-h-[300px] flex-col gap-1.5 overflow-y-auto pr-0.5">
+              {taskData.items.map((item) => (
+                <li
+                  key={item.task_id}
+                  className="rounded-lg border border-[color:var(--od-neu-line)] bg-[color:var(--od-neu-surface-high)] px-2.5 py-2"
+                  data-writing-task-candidate={item.task_id}
+                >
+                  <label className="flex cursor-pointer items-start gap-2">
+                    <input
+                      type="checkbox"
+                      className="mt-0.5"
+                      checked={selectedTasks.has(item.task_id)}
+                      disabled={Boolean(savedTasks[item.task_id])}
+                      onChange={() => toggleCandidate("task", item.task_id)}
+                    />
+                    <span className="min-w-0">
+                      <span className="block text-[11.5px] font-medium leading-snug text-[color:var(--od-neu-ink)] break-words">
+                        {item.title}
+                      </span>
+                      <span className="mt-0.5 block text-[10px] text-[color:var(--od-neu-ink-3)]">
+                        {item.state}
+                        {savedTasks[item.task_id] ? " · 已存入，待审核" : ""}
+                      </span>
+                      <span className="mt-0.5 block text-[10px] leading-relaxed text-[color:var(--od-neu-ink-3)]">
+                        {item.progress_summary}
+                      </span>
+                    </span>
+                  </label>
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <p className="mt-2 text-[10.5px] text-[color:var(--od-neu-ink-3)]">
+              {candidateLoading ? "正在检索工作任务…" : "没有匹配的工作任务。"}
+            </p>
+          )}
+          <div className="mt-2 flex items-center gap-2">
+            <button
+              type="button"
+              className="wr-primary-button"
+              disabled={taskSelectedCount === 0 || Boolean(savingCandidates)}
+              onClick={() => void saveTaskCandidates(taskData?.items ?? [], selectedTasks)}
+              data-writing-task-save=""
+            >
+              {savingCandidates === "task"
+                ? "存入中…"
+                : `存为素材（待审核）${taskSelectedCount > 0 ? ` · ${taskSelectedCount}` : ""}`}
+            </button>
+            <span className="text-[9.5px] text-[color:var(--od-neu-ink-3)]">存入后仍需在素材库确认。</span>
+          </div>
+        </details>
+      </section>
+
       {loading ? (
         <p className="rounded-xl bg-[color:var(--od-neu-sunken)] px-3 py-2 text-[10.5px] text-[color:var(--od-neu-ink-3)]">
           正在检索素材…
@@ -384,8 +764,16 @@ export function WritingCollectPanel({
                   <span className="rounded-full bg-[color:var(--od-neu-accent-soft)] px-1.5 py-[1px] text-[9px] text-[color:var(--od-neu-accent-ink)]">
                     {item.kind === "material" ? "素材" : "知识"}
                   </span>
-                  <span className="text-[9px] text-[color:var(--od-neu-ink-3)]">{item.class_label}</span>
-                  <span className="ml-auto text-[8.5px] text-[color:var(--od-neu-ink-3)]">{item.review_status}</span>
+                  {item.pending_review ? (
+                    <span className="rounded-full bg-amber-100 px-1.5 py-[1px] text-[8.5px] text-amber-700">
+                      待审核
+                    </span>
+                  ) : (
+                    <span className="text-[9px] text-[color:var(--od-neu-ink-3)]">{item.class_label}</span>
+                  )}
+                  {item.pending_review ? null : (
+                    <span className="ml-auto text-[8.5px] text-[color:var(--od-neu-ink-3)]">{item.review_status}</span>
+                  )}
                 </div>
                 <div className="mt-1.5 text-[11.5px] font-medium leading-snug text-[color:var(--od-neu-ink)] break-words">
                   {item.title}
@@ -405,17 +793,30 @@ export function WritingCollectPanel({
                 ) : null}
                 <div className="mt-2 flex flex-wrap items-center gap-2 text-[9px] text-[color:var(--od-neu-ink-3)]">
                   <span>{item.event_date ?? "未注日期"}</span>
-                  {item.suitable_for_direct_quote ? null : <span>仅参考，不宜直接引用</span>}
+                  {item.suitable_for_direct_quote ? null : (
+                    <span>{item.pending_review ? "确认后才能采纳" : "仅参考，不宜直接引用"}</span>
+                  )}
                   {item.selected ? (
                     <span className="rounded-full bg-[color:var(--od-neu-accent-soft)] px-1.5 py-[1px] text-[8.5px] text-[color:var(--od-neu-accent-ink)]">已采纳</span>
+                  ) : null}
+                  {item.pending_review && onOpenMaterials ? (
+                    <button type="button" className="wr-text-button" onClick={onOpenMaterials}>
+                      去素材库审核
+                    </button>
                   ) : null}
                   <button
                     type="button"
                     className="wr-text-button ml-auto"
-                    disabled={!action || Boolean(busy)}
+                    disabled={!action || Boolean(busy) || (item.pending_review && !item.selected)}
                     onClick={() => void toggle(item)}
                   >
-                    {busy === id ? "处理中…" : item.selected ? "移出素材包" : "采纳"}
+                    {busy === id
+                      ? "处理中…"
+                      : item.selected
+                        ? "移出素材包"
+                        : item.pending_review
+                          ? "待审核"
+                          : "采纳"}
                   </button>
                 </div>
               </article>
