@@ -597,6 +597,22 @@ function stageOf(status: WritingTaskStatus | undefined): { label: string; step: 
   }
 }
 
+/** 更多菜单按文档、工具、交付三组排列，组间用细线分隔。 */
+const MORE_MENU_GROUPS = [
+  [
+    ["brief", "文档简报"],
+    ["context", "本章资料"],
+    ["think", "写前思考"],
+    ["materials", "素材库"],
+  ],
+  [
+    ["outline", "大纲"],
+    ["versions", "版本"],
+    ["style", "风格"],
+  ],
+  [["archive", "导出归档"]],
+] as const;
+
 const CN_NUMBERS = ["零", "一", "二", "三", "四", "五", "六", "七", "八", "九", "十"];
 
 const BRIEF_DOCUMENT_TYPES: WritingDocumentType[] = [
@@ -2671,7 +2687,7 @@ export function WritingDesk({
   async function commitDraft() {
     const saved = await flushDraft();
     if (!saved) {
-      setNotice({ kind: "err", text: "草稿没有保存成功，暂未提交版本。请先处理冲突或保存失败。" });
+      setNotice({ kind: "err", text: "草稿尚未保存，版本未提交。处理冲突或保存失败后再试。" });
       return;
     }
     const writingIdForCommit = writingIdRef.current;
@@ -3616,12 +3632,13 @@ export function WritingDesk({
             <button
               type="button"
               className="wd-canvas-stage"
-              title={task.status + " · " + task.document_type}
+              title={`写作阶段：${stage.label} · ${task.status} · ${task.document_type}`}
               onClick={() => setStageMenuOpen((value) => !value)}
               aria-expanded={stageMenuOpen}
               data-writing-stage={stage.label}
             >
-              {stage.label}
+              <span className="wd-canvas-stage-dot" aria-hidden="true" />
+              <span className="wd-canvas-stage-label">{stage.label}</span>
             </button>
             {stageMenuOpen ? (
               <>
@@ -3691,30 +3708,24 @@ export function WritingDesk({
                   onClick={() => setMoreOpen(false)}
                 />
                 <div className="wd-canvas-more-menu">
-                  {(
-                    [
-                      ["brief", "文档简报"],
-                      ["context", "本章资料"],
-                      ["think", "写前思考"],
-                      ["materials", "素材库"],
-                      ["outline", "大纲"],
-                      ["versions", "版本"],
-                      ["style", "风格"],
-                      ["archive", "导出归档"],
-                    ] as const
-                  ).map(([kind, label]) => (
-                    <button
-                      key={kind}
-                      type="button"
-                      onClick={() => {
-                        setMoreOpen(false);
-                        if (kind === "archive") void flushDraft();
-                        setDrawer({ kind });
-                      }}
-                      data-writing-context={kind === "context" ? "" : undefined}
-                    >
-                      {label}
-                    </button>
+                  {MORE_MENU_GROUPS.map((group, groupIndex) => (
+                    <div className="wd-canvas-more-group" key={groupIndex}>
+                      {groupIndex > 0 ? <div className="wd-canvas-more-sep" aria-hidden="true" /> : null}
+                      {group.map(([kind, label]) => (
+                        <button
+                          key={kind}
+                          type="button"
+                          onClick={() => {
+                            setMoreOpen(false);
+                            if (kind === "archive") void flushDraft();
+                            setDrawer({ kind });
+                          }}
+                          data-writing-context={kind === "context" ? "" : undefined}
+                        >
+                          {label}
+                        </button>
+                      ))}
+                    </div>
                   ))}
                 </div>
               </>
@@ -3970,7 +3981,6 @@ export function WritingDesk({
         words={wordCount}
         saveState={saveState}
         activeLabel={activeSectionLabel}
-        stageLabel={stage.label}
         focusMode={focusMode}
         currentVersion={currentVersion?.version ?? outline?.version ?? null}
       />

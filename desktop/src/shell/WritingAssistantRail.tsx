@@ -1257,7 +1257,7 @@ export function WritingAssistantRail({
                   className="wd-assist-input"
                   value={input}
                   rows={3}
-                  placeholder={degraded ? "助手需要新宿主" : "问文稿、找资料，或直接说下一步做什么。"}
+                  placeholder={degraded ? "助手需要新宿主" : "向 AI 助手提问"}
                   disabled={degraded}
                   onChange={(event) => setInput(event.target.value)}
                   onKeyDown={(event) => {

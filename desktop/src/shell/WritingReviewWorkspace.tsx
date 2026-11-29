@@ -762,7 +762,7 @@ export function WritingReviewWorkspace({
         <span className="wd-review-run-note">
           {reviewAllowed
             ? "审校基于已确认正文；未提交的草稿更改保留在写作模式。"
-            : "当前状态为「" + status + "」，不能发起审阅。"}
+            : "当前状态为「" + status + "」，进入待审核后即可发起审阅。"}
         </span>
       </div>
 
@@ -916,10 +916,12 @@ export function WritingReviewWorkspace({
         {groups.map((group) => (
           <section key={group.severity} className="wd-review-group" data-review-group={group.severity}>
             <div className="wd-review-group-head">
-              <span className={"wd-review-severity " + severityClass(group.severity)}>
-                {group.severity}
-              </span>
-              <span className="mono">{group.rows.length} 条</span>
+              <span
+                className={"wd-review-severity " + severityClass(group.severity)}
+                aria-hidden="true"
+              />
+              <span className="wd-review-group-title">{group.severity}</span>
+              <span className="mono wd-review-group-count">{group.rows.length} 条</span>
             </div>
             {group.rows.length === 0 ? (
               <p className="wd-review-group-empty">没有这一类问题。</p>

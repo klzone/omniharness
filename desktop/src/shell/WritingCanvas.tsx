@@ -393,6 +393,7 @@ export function WritingCanvas({
               id={"wd-section-" + String(section.no)}
               className={
                 "wd-canvas-section " +
+                (state?.confirmed ? "is-confirmed " : "") +
                 (active ? "is-active " : "") +
                 (focusMode && !active ? "is-dimmed" : "")
               }
@@ -592,6 +593,8 @@ export function OutlineRail({
             {outline.outline.sections.map((section) => {
               const active = section.no === activeSectionNo;
               const state = sectionStates[section.no];
+              const total = totalOf(section.no);
+              const drafted = hasDraft(section.no);
               return (
                 <li key={section.no}>
                   <button
@@ -603,10 +606,16 @@ export function OutlineRail({
                     <span className="no">{String(section.no).padStart(2, "0")}</span>
                     <span className="name">{section.heading}</span>
                     <span className="meta">
-                      {totalOf(section.no)} 字
-                      {hasDraft(section.no) ? <i className="wd-canvas-draft-dot" title="有草稿" /> : null}
+                      {total > 0 ? <span className="wc">{total} 字</span> : null}
+                      {drafted ? (
+                        <i className="wd-canvas-draft-dot" title="有未提交草稿" />
+                      ) : state?.confirmed ? (
+                        <i
+                          className="wd-canvas-confirmed-dot"
+                          title={state ? "已确认 · 第 " + state.version + " 版" : "已确认"}
+                        />
+                      ) : null}
                     </span>
-                    {state?.confirmed ? <span className="state">已确认</span> : null}
                   </button>
                 </li>
               );
@@ -637,14 +646,12 @@ export function CanvasStatusBar({
   words,
   saveState,
   activeLabel,
-  stageLabel,
   focusMode,
   currentVersion,
 }: {
   words: number;
   saveState: WritingSaveState;
   activeLabel: string;
-  stageLabel: string;
   focusMode: boolean;
   currentVersion: number | null;
 }) {
@@ -662,12 +669,7 @@ export function CanvasStatusBar({
       </span>
       <span className="wd-canvas-status-item">{activeLabel}</span>
       {focusMode ? null : (
-        <>
-          <span className="wd-canvas-status-item">{stageLabel}</span>
-          {currentVersion ? (
-            <span className="wd-canvas-status-item">第 {currentVersion} 版</span>
-          ) : null}
-        </>
+        currentVersion ? <span className="wd-canvas-status-item">第 {currentVersion} 版</span> : null
       )}
     </footer>
   );

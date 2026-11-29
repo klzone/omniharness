@@ -298,6 +298,19 @@ def main() -> int:
         "写作台改为正文画布三栏与底部状态条",
     )
     check(
+        "canvas_quiet_stage_and_detail_polish",
+        'className="wd-canvas-stage-dot"' in desk
+        and 'className="wd-canvas-stage-label"' in desk
+        and "stageLabel" not in canvas
+        and 'wd-canvas-confirmed-dot' in canvas
+        and "wd-canvas-more-group" in desk
+        and "wd-canvas-more-sep" in theme
+        and "向 AI 助手提问" in assistant_rail
+        and ".wd-canvas-stage-dot" in theme
+        and ".wd-canvas-confirmed-dot" in theme,
+        "写作分页精修：阶段点、目录状态点、菜单分组与短占位落地",
+    )
+    check(
         "canvas_draft_layer",
         "writingDraftGet" in api
         and "writingDraftSave" in api
@@ -426,6 +439,7 @@ def main() -> int:
         ".wd-assist-brief": "2px",
         ".wd-assist-issue": "2px",
         ".wd-assist-input": "4px",
+        ".wd-canvas-stage": "8px",
         ".wd-drawer": "16px",
         ".wd-drawer-left": "0 16px 16px 0",
         ".wd-assist-rail": "12px",
@@ -450,7 +464,6 @@ def main() -> int:
     capsule_selectors = (
         ".wd-step-chip",
         ".wd-current-mark",
-        ".wd-canvas-stage",
         ".wd-mode-switch",
         ".wd-assist-kind",
         ".wd-review-severity",

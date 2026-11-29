@@ -270,7 +270,7 @@ export function WritingVersionPanel({
         </p>
       ) : status !== "待审核" ? (
         <p className="text-[10px] text-outline" data-finalize-note="not-pending-review">
-          只有「待审核」的写作任务可以定稿。
+          审校完成后即可定稿。
         </p>
       ) : null}
 
@@ -426,7 +426,7 @@ export function WritingVersionPanel({
       <ConfirmDialog
         open={finalizeOpen}
         title="确认定稿"
-        description="定稿后写作任务进入「已定稿」，才可进入导出与归档流程。"
+        description="完成审校并定稿后，可导出与归档。"
         confirmLabel="确认定稿"
         onConfirm={() => void finalize()}
         onCancel={() => setFinalizeOpen(false)}
