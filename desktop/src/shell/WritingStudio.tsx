@@ -130,7 +130,7 @@ export function WritingContinueCard({
         <p className="mt-3.5 text-[12px] text-outline leading-relaxed">正在读取本机成果…</p>
       ) : target ? (
         <div
-          className="mt-3.5 rounded-2xl bg-[color:var(--od-neu-sunken)] shadow-[var(--od-neu-inset-1)] px-4 py-4"
+          className="mt-3.5 rounded-xl bg-[color:var(--od-neu-sunken)] shadow-[var(--od-neu-inset-1)] px-4 py-4"
           data-continue-target={target.relative_path}
         >
           <div className="flex items-center gap-1.5 flex-wrap">

@@ -5790,7 +5790,7 @@ button.wr-backlink:hover {
   width: 230px;
   padding: 9px;
   border: 1px solid var(--od-neu-line);
-  border-radius: 16px;
+  border-radius: 12px;
   background: var(--od-neu-surface-high);
   box-shadow: var(--od-neu-raise-3);
 }
@@ -5801,7 +5801,7 @@ button.wr-backlink:hover {
   align-items: center;
   gap: 8px;
   padding: 9px 10px;
-  border-radius: 9px;
+  border-radius: 8px;
   color: var(--od-neu-ink-2);
   font-size: 12.5px;
   text-align: left;
@@ -5817,7 +5817,7 @@ button.wr-backlink:hover {
   align-items: center;
   margin-top: 14px;
   padding: 8px 12px;
-  border-radius: 14px;
+  border-radius: 8px;
   background: var(--od-neu-sunken);
   box-shadow: var(--od-neu-inset-1);
   color: var(--od-neu-ink-3);
@@ -5832,7 +5832,7 @@ button.wr-backlink:hover {
   gap: 7px;
   min-width: 76px;
   padding: 4px 6px;
-  border-radius: 9px;
+  border-radius: 8px;
   white-space: nowrap;
 }
 
@@ -5896,7 +5896,7 @@ button.wr-backlink:hover {
   margin-top: 18px;
   padding: 16px 20px;
   border: 1px solid var(--od-neu-line);
-  border-radius: 22px;
+  border-radius: 12px;
   background: var(--od-neu-surface-high);
   box-shadow: var(--od-neu-raise-2);
 }
@@ -5908,7 +5908,7 @@ button.wr-backlink:hover {
   height: 52px;
   align-items: center;
   justify-content: center;
-  border-radius: 16px;
+  border-radius: 12px;
   background: var(--od-neu-accent-soft);
   box-shadow: var(--od-neu-inset-1);
   color: var(--od-neu-accent-ink);
@@ -5974,7 +5974,7 @@ button.wr-backlink:hover {
   overflow-y: auto;
   padding: 18px;
   border: 1px solid var(--od-neu-line);
-  border-radius: 24px;
+  border-radius: 12px;
   background: var(--od-neu-surface);
   box-shadow: var(--od-neu-raise-2);
 }
@@ -6038,7 +6038,7 @@ button.wr-backlink:hover {
   align-items: center;
   gap: 10px;
   padding: 5px 6px;
-  border-radius: 11px;
+  border-radius: 8px;
 }
 
 .wd-flow-item .dot {
@@ -6150,7 +6150,7 @@ button.wr-backlink:hover {
   align-items: center;
   padding: 9px 8px;
   border-left: 2px solid transparent;
-  border-radius: 9px;
+  border-radius: 8px;
   text-align: left;
   transition: background-color 150ms ease, box-shadow 150ms ease;
 }
@@ -6299,7 +6299,7 @@ button.wr-backlink:hover {
   overflow-y: auto;
   padding: 42px clamp(32px, 4vw, 54px) 36px;
   border: 1px solid var(--od-neu-line);
-  border-radius: 26px;
+  border-radius: 12px;
   background: var(--od-neu-surface-high);
   box-shadow: var(--od-neu-raise-3);
 }
@@ -6365,7 +6365,7 @@ button.wr-backlink:hover {
 .wd-empty-section {
   margin-top: 10px;
   padding: 14px 16px;
-  border-radius: 14px;
+  border-radius: 12px;
   background: var(--od-neu-sunken);
   box-shadow: var(--od-neu-inset-1);
   color: var(--od-neu-ink-3);
@@ -6384,7 +6384,7 @@ button.wr-backlink:hover {
   margin: 34px auto 0;
   padding: 24px 26px;
   border: 1px solid var(--od-neu-line);
-  border-radius: 20px;
+  border-radius: 12px;
   background: var(--od-neu-surface);
   box-shadow: var(--od-neu-raise-2);
 }
@@ -6499,7 +6499,7 @@ button.wr-backlink:hover {
   margin-top: 10px;
   padding: 12px 14px;
   border: 1px solid var(--od-neu-line);
-  border-radius: 14px;
+  border-radius: 12px;
   background: var(--od-neu-surface-high);
   box-shadow: var(--od-neu-raise-1);
 }
@@ -6537,7 +6537,8 @@ button.wr-backlink:hover {
 .wd-notice {
   margin: 10px 0 0;
   padding: 10px 12px;
-  border-radius: 14px;
+  border: 1px solid var(--od-neu-line);
+  border-radius: 2px;
   background: var(--od-neu-sunken);
   box-shadow: var(--od-neu-inset-1);
   color: var(--od-neu-ink-2);
@@ -6557,7 +6558,7 @@ button.wr-backlink:hover {
   justify-content: center;
   gap: 16px;
   padding: 40px;
-  border-radius: 26px;
+  border-radius: 12px;
   background: var(--od-neu-surface);
   box-shadow: var(--od-neu-raise-2);
   color: var(--od-neu-ink-3);
@@ -6586,7 +6587,7 @@ button.wr-backlink:hover {
   justify-content: center;
   gap: 6px;
   padding: 10px 16px;
-  border-radius: 14px;
+  border-radius: 12px;
   background: var(--od-neu-sunken);
   box-shadow: var(--od-neu-inset-1);
   color: var(--od-neu-ink-3);
@@ -6632,7 +6633,7 @@ button.wr-backlink:hover {
   flex-direction: column;
   overflow: hidden;
   border: 1px solid var(--od-neu-line);
-  border-radius: 24px;
+  border-radius: 16px;
   background: var(--od-neu-surface-high);
   box-shadow: var(--od-neu-raise-3);
 }
@@ -6642,7 +6643,7 @@ button.wr-backlink:hover {
   height: 100%;
   max-height: none;
   margin-right: auto;
-  border-radius: 0 24px 24px 0;
+  border-radius: 0 16px 16px 0;
 }
 
 .wd-drawer-head {
@@ -6802,7 +6803,7 @@ button.wr-backlink:hover {
   flex: 1 1 auto;
   padding: 6px 8px;
   border: 1px solid transparent;
-  border-radius: 10px;
+  border-radius: 8px;
   background: transparent;
   color: var(--od-neu-ink);
   font-family: var(--font-headline-lg);
@@ -6872,7 +6873,7 @@ button.wr-backlink:hover {
   top: calc(100% + 8px);
   right: 0;
   border: 1px solid var(--od-neu-line);
-  border-radius: 16px;
+  border-radius: 12px;
   background: var(--od-neu-surface-high);
   box-shadow: var(--od-neu-raise-3);
 }
@@ -6902,7 +6903,7 @@ button.wr-backlink:hover {
 
 .wd-canvas-more-menu button {
   padding: 8px 10px;
-  border-radius: 9px;
+  border-radius: 8px;
   color: var(--od-neu-ink-2);
   font-family: var(--font-body-sm);
   font-size: 12.5px;
@@ -6920,7 +6921,7 @@ button.wr-backlink:hover {
   gap: 5px;
   padding: 6px 12px;
   border: 1px solid var(--od-neu-line);
-  border-radius: 999px;
+  border-radius: 8px;
   background: var(--od-neu-surface-high);
   box-shadow: var(--od-neu-raise-1);
   color: var(--od-neu-ink-2);
@@ -6956,7 +6957,7 @@ button.wr-backlink:hover {
   overflow-y: auto;
   padding: 12px 10px;
   border: 1px solid var(--od-neu-line);
-  border-radius: 18px;
+  border-radius: 12px;
   background: var(--od-neu-surface);
   box-shadow: var(--od-neu-raise-1);
 }
@@ -6990,7 +6991,7 @@ button.wr-backlink:hover {
   height: 22px;
   align-items: center;
   justify-content: center;
-  border-radius: 7px;
+  border-radius: 8px;
   color: var(--od-neu-ink-3);
   font-size: 13px;
   line-height: 1;
@@ -7021,7 +7022,7 @@ button.wr-backlink:hover {
   align-items: baseline;
   gap: 2px 7px;
   padding: 7px 8px;
-  border-radius: 9px;
+  border-radius: 8px;
   text-align: left;
 }
 
@@ -7120,7 +7121,7 @@ button.wr-backlink:hover {
 .wd-canvas-paper {
   padding: 50px clamp(34px, 5vw, 62px) 54px;
   border: 1px solid var(--od-neu-line);
-  border-radius: 20px;
+  border-radius: 12px;
   background: var(--od-neu-surface-high);
   box-shadow: var(--od-neu-raise-2);
 }
@@ -7210,7 +7211,7 @@ button.wr-backlink:hover {
   margin-top: 8px;
   padding: 10px 12px;
   border: 1px solid transparent;
-  border-radius: 12px;
+  border-radius: 2px;
   background: transparent;
   color: var(--od-neu-ink);
   font-family: var(--font-report-serif);
@@ -7288,7 +7289,7 @@ button.wr-backlink:hover {
   margin: 44px auto 0;
   padding: 22px 24px;
   border: 1px solid var(--od-neu-line);
-  border-radius: 16px;
+  border-radius: 12px;
   background: var(--od-neu-surface);
   box-shadow: var(--od-neu-raise-1);
 }
@@ -7316,9 +7317,10 @@ button.wr-backlink:hover {
   gap: 8px;
   margin: 0 0 10px;
   padding: 10px 12px;
-  border: 1px solid var(--od-neu-line);
-  border-radius: 12px;
-  background: var(--od-neu-accent-soft);
+  border: 1px solid var(--od-neu-line-strong);
+  border-left: 2px solid var(--od-neu-accent);
+  border-radius: 2px;
+  background: var(--od-neu-surface);
   color: var(--od-neu-accent-ink);
   font-size: 12px;
   line-height: 1.6;
@@ -7332,7 +7334,7 @@ button.wr-backlink:hover {
   margin: 4px auto 0;
   padding: 10px 14px;
   border: 1px solid var(--od-neu-line);
-  border-radius: 14px;
+  border-radius: 8px;
   background: var(--od-neu-surface);
   box-shadow: var(--od-neu-raise-1);
 }
@@ -7368,7 +7370,7 @@ button.wr-backlink:hover {
   margin: 18px auto 0;
   padding: 24px;
   border: 1px dashed var(--od-neu-line-strong);
-  border-radius: 16px;
+  border-radius: 2px;
   color: var(--od-neu-ink-3);
 }
 
@@ -7397,7 +7399,8 @@ button.wr-backlink:hover {
 
 .wd-canvas-fallback-note {
   padding: 9px 12px;
-  border-radius: 10px;
+  border: 1px solid var(--od-neu-line);
+  border-radius: 2px;
   background: var(--od-neu-sunken);
   box-shadow: var(--od-neu-inset-1);
   color: var(--od-neu-ink-3);
@@ -7413,7 +7416,7 @@ button.wr-backlink:hover {
   overflow: hidden;
   padding: 10px 12px 12px;
   border: 1px solid var(--od-neu-line);
-  border-radius: 18px;
+  border-radius: 12px;
   background: var(--od-neu-surface);
   box-shadow: var(--od-neu-raise-1);
 }
@@ -7448,7 +7451,7 @@ button.wr-backlink:hover {
   gap: 2px;
   margin-bottom: 8px;
   padding: 2px;
-  border-radius: 10px;
+  border-radius: 8px;
   background: var(--od-neu-sunken);
   box-shadow: var(--od-neu-inset-1);
 }
@@ -7489,7 +7492,7 @@ button.wr-backlink:hover {
   justify-content: space-between;
   gap: 8px;
   padding: 5px 8px;
-  border-radius: 9px;
+  border-radius: 8px;
   background: var(--od-neu-surface-high);
   box-shadow: var(--od-neu-raise-1);
   color: var(--od-neu-ink-2);
@@ -7516,7 +7519,7 @@ button.wr-backlink:hover {
   gap: 7px;
   margin-bottom: 8px;
   padding: 6px 8px;
-  border-radius: 9px;
+  border-radius: 8px;
   background: var(--od-neu-accent-soft);
   color: var(--od-neu-ink-2);
   font-family: var(--font-body-sm);
@@ -7535,7 +7538,7 @@ button.wr-backlink:hover {
   flex: 0 0 auto;
   padding: 3px 8px;
   border: 1px solid var(--od-neu-line-strong);
-  border-radius: 7px;
+  border-radius: 8px;
   color: var(--od-neu-accent-ink);
   font-size: 10.5px;
 }
@@ -7563,7 +7566,7 @@ button.wr-backlink:hover {
   flex-direction: column;
   gap: 3px;
   padding: 8px 10px;
-  border-radius: 11px;
+  border-radius: 2px;
   font-family: var(--font-body-sm);
   font-size: 12.5px;
   line-height: 1.68;
@@ -7601,7 +7604,7 @@ button.wr-backlink:hover {
 .wd-assist-action {
   align-self: flex-start;
   padding: 2px 7px;
-  border-radius: 999px;
+  border-radius: 8px;
   background: var(--od-neu-sunken);
   color: var(--od-neu-accent-ink);
   font-size: 9.5px;
@@ -7620,7 +7623,9 @@ button.wr-backlink:hover {
 .wd-assist-error {
   margin: 0;
   padding: 6px 8px;
-  border-radius: 8px;
+  border: 1px solid var(--od-neu-line);
+  border-left: 2px solid #93000a;
+  border-radius: 2px;
   background: var(--od-neu-sunken);
   color: #93000a;
   font-family: var(--font-body-sm);
@@ -7636,7 +7641,7 @@ button.wr-backlink:hover {
   margin-bottom: 8px;
   padding: 9px 10px;
   border: 1px solid var(--od-neu-line-strong);
-  border-radius: 10px;
+  border-radius: 2px;
   background: var(--od-neu-sunken);
   box-shadow: var(--od-neu-inset-1);
   color: var(--od-neu-ink-2);
@@ -7665,7 +7670,7 @@ button.wr-backlink:hover {
   resize: vertical;
   padding: 8px 10px;
   border: 1px solid var(--od-neu-line);
-  border-radius: 10px;
+  border-radius: 4px;
   background: var(--od-neu-surface-high);
   box-shadow: var(--od-neu-inset-1);
   color: var(--od-neu-ink);
@@ -7734,7 +7739,7 @@ button.wr-backlink:hover {
   gap: 5px;
   padding: 9px 10px;
   border: 1px solid var(--od-neu-line);
-  border-radius: 11px;
+  border-radius: 12px;
   background: var(--od-neu-surface-high);
   box-shadow: var(--od-neu-raise-1);
 }
@@ -7805,7 +7810,8 @@ button.wr-backlink:hover {
 
 .wd-assist-brief {
   padding: 9px 10px;
-  border-radius: 11px;
+  border: 1px solid var(--od-neu-line);
+  border-radius: 2px;
   background: var(--od-neu-sunken);
   color: var(--od-neu-ink-2);
   font-family: var(--font-body-sm);
@@ -7827,7 +7833,7 @@ button.wr-backlink:hover {
 .wd-assist-issue {
   padding: 8px 10px;
   border: 1px solid var(--od-neu-line);
-  border-radius: 10px;
+  border-radius: 2px;
   background: var(--od-neu-surface-high);
   font-family: var(--font-body-sm);
   font-size: 11.5px;
@@ -7878,7 +7884,7 @@ button.wr-backlink:hover {
   gap: 7px;
   padding: 9px 10px;
   border: 1px solid var(--od-neu-line-strong);
-  border-radius: 12px;
+  border-radius: 2px;
   background: var(--od-neu-surface-high);
   box-shadow: var(--od-neu-raise-2);
   font-family: var(--font-body-sm);
@@ -7920,7 +7926,8 @@ button.wr-backlink:hover {
 
 .wd-assist-compare > div {
   padding: 7px 8px;
-  border-radius: 9px;
+  border: 1px solid var(--od-neu-line);
+  border-radius: 2px;
   background: var(--od-neu-sunken);
 }
 
@@ -7954,8 +7961,10 @@ button.wr-backlink:hover {
 .wd-assist-warning {
   margin: 0;
   padding: 6px 8px;
-  border-radius: 8px;
-  background: #f5e5d2;
+  border: 1px solid var(--od-neu-line);
+  border-left: 2px solid #8a4a12;
+  border-radius: 2px;
+  background: var(--od-neu-sunken);
   color: #8a4a12;
   font-size: 10.5px;
   line-height: 1.55;
@@ -7969,7 +7978,7 @@ button.wr-backlink:hover {
   gap: 2px;
   padding: 4px 6px;
   border: 1px solid var(--od-neu-line-strong);
-  border-radius: 999px;
+  border-radius: 8px;
   background: var(--od-neu-surface-high);
   box-shadow: var(--od-neu-raise-2);
   font-family: var(--font-body-sm);
@@ -7984,7 +7993,7 @@ button.wr-backlink:hover {
 
 .wd-assist-toolbar-btn {
   padding: 4px 7px;
-  border-radius: 999px;
+  border-radius: 8px;
   color: var(--od-neu-ink-2);
   font-size: 11px;
   white-space: nowrap;
@@ -8076,7 +8085,7 @@ button.wr-backlink:hover {
   gap: 9px;
   padding: 18px;
   border: 1px solid var(--od-neu-line);
-  border-radius: 16px;
+  border-radius: 12px;
   background: var(--od-neu-surface-high);
   box-shadow: var(--od-neu-raise-1);
 }
@@ -8112,6 +8121,7 @@ button.wr-backlink:hover {
 .wd-canvas-quick-input {
   min-height: 72px;
   resize: none;
+  border-radius: 2px;
   font-size: 12px;
 }
 
@@ -8136,7 +8146,7 @@ button.wr-backlink:hover {
   align-items: center;
   gap: 10px;
   padding: 7px 8px;
-  border-radius: 9px;
+  border-radius: 8px;
   text-align: left;
 }
 
@@ -8214,7 +8224,7 @@ button.wr-backlink:hover {
 .wd-canvas-page.is-focus .wd-notice {
   margin: 4px 0 0;
   padding: 4px 8px;
-  border-radius: 8px;
+  border-radius: 2px;
   background: transparent;
   box-shadow: none;
   font-size: 11px;
@@ -8247,7 +8257,7 @@ button.wr-backlink:hover {
   max-height: 64vh;
   padding: 5px 10px;
   border: 1px solid transparent;
-  border-radius: 8px;
+  border-radius: 2px;
   background: transparent;
   color: var(--od-neu-ink);
   font-family: var(--font-report-serif);
@@ -8444,7 +8454,7 @@ button.wr-backlink:hover {
   overflow-y: auto;
   padding: 12px;
   border: 1px solid var(--od-neu-line);
-  border-radius: 18px;
+  border-radius: 12px;
   background: var(--od-neu-surface);
   box-shadow: var(--od-neu-raise-1);
 }
@@ -8494,7 +8504,7 @@ button.wr-backlink:hover {
   gap: 8px;
   padding: 8px 9px;
   border: 1px solid var(--od-neu-line);
-  border-radius: 12px;
+  border-radius: 8px;
   background: var(--od-neu-sunken);
 }
 
@@ -8510,7 +8520,8 @@ button.wr-backlink:hover {
 .wd-review-message {
   margin: 0;
   padding: 7px 9px;
-  border-radius: 10px;
+  border: 1px solid var(--od-neu-line);
+  border-radius: 2px;
   background: var(--od-neu-surface-high);
   color: var(--od-neu-ink-2);
   font-family: var(--font-body-sm);
@@ -8521,7 +8532,9 @@ button.wr-backlink:hover {
 .wd-review-error {
   margin: 0;
   padding: 7px 9px;
-  border-radius: 10px;
+  border: 1px solid var(--od-neu-line);
+  border-left: 2px solid var(--od-neu-danger-ink, #8a2b22);
+  border-radius: 2px;
   background: var(--od-neu-danger-soft, #f8e8e6);
   color: var(--od-neu-danger-ink, #8a2b22);
   font-family: var(--font-body-sm);
@@ -8535,7 +8548,7 @@ button.wr-backlink:hover {
   gap: 8px;
   padding: 7px 9px;
   border: 1px solid var(--od-neu-line-strong);
-  border-radius: 12px;
+  border-radius: 8px;
   background: var(--od-neu-surface-high);
   box-shadow: var(--od-neu-raise-1);
   font-family: var(--font-body-sm);
@@ -8550,7 +8563,7 @@ button.wr-backlink:hover {
   gap: 8px;
   padding: 10px;
   border: 1px solid var(--od-neu-line-strong);
-  border-radius: 12px;
+  border-radius: 2px;
   background: var(--od-neu-surface-high);
   box-shadow: var(--od-neu-inset-1);
 }
@@ -8593,14 +8606,14 @@ button.wr-backlink:hover {
 .wd-review-batch-track {
   height: 4px;
   overflow: hidden;
-  border-radius: 999px;
+  border-radius: 3px;
   background: var(--od-neu-line);
 }
 
 .wd-review-batch-track span {
   display: block;
   height: 100%;
-  border-radius: 999px;
+  border-radius: 3px;
   background: var(--od-neu-accent);
   transition: width 180ms ease;
 }
@@ -8775,7 +8788,7 @@ button.wr-backlink:hover {
 .wd-review-draft {
   padding: 8px;
   border: 1px solid var(--od-neu-line);
-  border-radius: 10px;
+  border-radius: 2px;
   background: var(--od-neu-sunken);
   box-shadow: var(--od-neu-inset-1);
 }
@@ -8820,7 +8833,7 @@ button.wr-backlink:hover {
   max-width: 260px;
   overflow: hidden;
   padding: 2px 8px;
-  border-radius: 999px;
+  border-radius: 8px;
   background: var(--od-neu-accent-soft);
   color: var(--od-neu-accent-ink);
   font-family: var(--font-body-sm);
@@ -8856,7 +8869,7 @@ button.wr-backlink:hover {
   flex: 1 1 auto;
   padding: 7px 10px;
   border: 0;
-  border-radius: 9px;
+  border-radius: 8px;
   font-family: var(--font-body-sm);
   font-size: 12px;
 }
@@ -8935,7 +8948,7 @@ button.wr-backlink:hover {
   width: 100%;
   padding: 7px 9px;
   border: 0;
-  border-radius: 9px;
+  border-radius: 2px;
   background: var(--od-neu-sunken);
   box-shadow: var(--od-neu-inset-1);
   color: var(--od-neu-ink);
@@ -8964,7 +8977,7 @@ button.wr-backlink:hover {
   flex-direction: column;
   gap: 5px;
   padding: 9px 10px;
-  border-radius: 11px;
+  border-radius: 2px;
   background: var(--od-neu-sunken);
   box-shadow: var(--od-neu-inset-1);
 }

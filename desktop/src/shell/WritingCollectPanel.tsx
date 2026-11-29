@@ -447,12 +447,12 @@ export function WritingCollectPanel({
       </div>
 
       {error ? (
-        <p className="rounded-xl bg-error-container/50 px-3 py-2 text-[10.5px] text-on-error-container">
+        <p className="rounded-[3px] bg-error-container/50 px-3 py-2 text-[10.5px] text-on-error-container">
           读取素材候选失败：{error}
         </p>
       ) : null}
       {notice ? (
-        <p className={"rounded-xl px-3 py-2 text-[10.5px] " + (notice.kind === "err" ? "bg-error-container/50 text-on-error-container" : "bg-[color:var(--od-neu-sunken)] text-[color:var(--od-neu-ink-2)]")}>
+        <p className={"rounded-[3px] px-3 py-2 text-[10.5px] " + (notice.kind === "err" ? "bg-error-container/50 text-on-error-container" : "bg-[color:var(--od-neu-sunken)] text-[color:var(--od-neu-ink-2)]")}>
           {notice.text}
         </p>
       ) : null}
@@ -567,7 +567,7 @@ export function WritingCollectPanel({
       {/* 工作记录 / 工作任务候选：只读检索；勾选后创建为待审核素材，不自动采纳。 */}
       <section className="flex flex-col gap-2" data-writing-candidates="">
         {candidateError ? (
-          <p className="rounded-xl bg-error-container/50 px-3 py-2 text-[10.5px] text-on-error-container">
+          <p className="rounded-[3px] bg-error-container/50 px-3 py-2 text-[10.5px] text-on-error-container">
             读取选材候选失败：{candidateError}
           </p>
         ) : null}
@@ -741,7 +741,7 @@ export function WritingCollectPanel({
       </section>
 
       {loading ? (
-        <p className="rounded-xl bg-[color:var(--od-neu-sunken)] px-3 py-2 text-[10.5px] text-[color:var(--od-neu-ink-3)]">
+        <p className="rounded-[3px] bg-[color:var(--od-neu-sunken)] px-3 py-2 text-[10.5px] text-[color:var(--od-neu-ink-3)]">
           正在检索素材…
         </p>
       ) : !data || data.items.length === 0 ? (

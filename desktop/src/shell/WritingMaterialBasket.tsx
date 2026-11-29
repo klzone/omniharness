@@ -51,8 +51,10 @@ const STATUS_SKIN: Record<WritingMaterialReviewStatus, string> = {
   已归档: "text-outline bg-surface-container",
 };
 
-const FIELD =
-  "neu-inset-field w-full rounded-lg px-2.5 py-1.5 text-[11.5px] leading-relaxed text-on-surface outline-none placeholder:text-outline/70";
+const FIELD_BASE =
+  "neu-inset-field w-full px-2.5 py-1.5 text-[11.5px] leading-relaxed text-on-surface outline-none placeholder:text-outline/70";
+const FIELD = FIELD_BASE + " rounded-lg";
+const FIELD_AREA = FIELD_BASE + " rounded-[2px]";
 
 function errText(e: unknown): string {
   return e instanceof Error ? e.message : String(e);
@@ -460,7 +462,7 @@ export function WritingMaterialBasket() {
             {material.content}
           </p>
 
-          <div className="mt-3 rounded-xl border border-surface-variant/35 bg-surface-container-low/45 px-3 py-2.5" data-material-source="">
+          <div className="mt-3 rounded-[3px] border border-surface-variant/35 bg-surface-container-low/45 px-3 py-2.5" data-material-source="">
             <div className="flex flex-wrap items-baseline gap-x-2 gap-y-1">
               <span className="text-[10.5px] font-medium text-on-surface">
                 来源 · {SOURCE_LABELS[source.source_type]}
@@ -479,7 +481,7 @@ export function WritingMaterialBasket() {
               <p className="mt-1 text-[10.5px] text-amber-700">{source.entity.note}</p>
             ) : null}
 
-            <div className="mt-2 rounded-lg bg-[color:var(--od-neu-surface-high)] px-2.5 py-2" data-material-quote="">
+            <div className="mt-2 rounded-[3px] bg-[color:var(--od-neu-surface-high)] px-2.5 py-2" data-material-quote="">
               <p className="text-[9.5px] text-outline">引用原文</p>
               <p className="mt-1 whitespace-pre-wrap text-[11px] leading-[1.7] text-on-surface-variant break-words">
                 {source.quote}
@@ -580,7 +582,7 @@ export function WritingMaterialBasket() {
                 value={reason}
                 onChange={(event) => setReason(event.target.value)}
                 rows={2}
-                className={FIELD}
+                className={FIELD_AREA}
                 aria-label={`${reviewActionLabel}理由`}
                 placeholder={`${reviewActionLabel}理由（必填）`}
                 data-material-review-reason=""
@@ -696,7 +698,7 @@ export function WritingMaterialBasket() {
         <div
           role="status"
           className={
-            "mb-2 rounded-xl px-2.5 py-1.5 text-[10.5px] leading-relaxed " +
+            "mb-2 rounded-[3px] px-2.5 py-1.5 text-[10.5px] leading-relaxed " +
             (notice.kind === "err"
               ? "bg-error-container/70 text-on-error-container"
               : "bg-surface-container text-on-surface-variant")
@@ -781,7 +783,7 @@ export function WritingMaterialBasket() {
                 value={draftContent}
                 onChange={(event) => setDraftContent(event.target.value)}
                 rows={4}
-                className={FIELD}
+                className={FIELD_AREA}
                 placeholder="素材正文；收藏时正文同时作为来源引用"
                 aria-label="素材正文"
                 data-material-create-content=""
@@ -830,7 +832,7 @@ export function WritingMaterialBasket() {
             ) : (
               <div className="flex flex-col gap-2.5" data-material-list="">
                 {pending.length > 0 ? (
-                  <section className="rounded-xl border border-amber-500/25 bg-amber-500/5 p-1.5" data-material-pending="">
+                  <section className="rounded-[3px] border border-amber-500/25 bg-amber-500/5 p-1.5" data-material-pending="">
                     <div className="flex items-baseline gap-2 px-1 pb-1.5">
                       <h3 className="text-[11px] font-semibold text-amber-700">待审核</h3>
                       <span className="mono text-[9.5px] text-amber-700/80">{pending.length} 条</span>

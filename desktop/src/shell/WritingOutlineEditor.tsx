@@ -27,9 +27,11 @@ type Phase = "idle" | "prepare" | "model" | "confirm";
 type Peek = { title: string; body: string };
 
 const CARD =
-  "bg-[color:var(--od-neu-surface-high)] border border-[color:var(--od-neu-line)] rounded-[20px] shadow-[var(--od-neu-raise-2)]";
-const FIELD =
-  "neu-inset-field w-full rounded-lg px-2.5 py-1.5 text-[11.5px] leading-relaxed text-on-surface outline-none placeholder:text-outline/70 disabled:opacity-70";
+  "bg-[color:var(--od-neu-surface-high)] border border-[color:var(--od-neu-line)] rounded-xl shadow-[var(--od-neu-raise-2)]";
+const FIELD_BASE =
+  "neu-inset-field w-full px-2.5 py-1.5 text-[11.5px] leading-relaxed text-on-surface outline-none placeholder:text-outline/70 disabled:opacity-70";
+const FIELD = FIELD_BASE + " rounded-lg";
+const FIELD_AREA = FIELD_BASE + " rounded-[2px]";
 const SECTION_BUTTON =
   "w-full rounded-xl border px-2.5 py-2 text-left transition ";
 
@@ -229,7 +231,7 @@ function LabeledField({
       <span className="mb-1 block text-[10px] text-outline">{label}</span>
       {multiline ? (
         <textarea
-          className={FIELD + " min-h-[64px] resize-y"}
+          className={FIELD_AREA + " min-h-[64px] resize-y"}
           value={value}
           disabled={disabled}
           placeholder={placeholder}
@@ -615,7 +617,7 @@ export function WritingOutlineEditor({
         <main className={CARD + " flex min-h-0 flex-col overflow-hidden"}>
           <div className="min-h-0 flex-1 overflow-y-auto px-4 py-3.5">
             {loadError ? (
-              <div className="rounded-xl bg-error-container/50 px-3 py-2 text-[11.5px] text-on-error-container">
+              <div className="rounded-[3px] bg-error-container/50 px-3 py-2 text-[11.5px] text-on-error-container">
                 {loadError}
               </div>
             ) : null}

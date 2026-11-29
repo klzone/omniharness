@@ -32,9 +32,11 @@ type DraftOrigin = "generated" | "revised";
 type Peek = { title: string; body: string };
 
 const CARD =
-  "bg-[color:var(--od-neu-surface-high)] border border-[color:var(--od-neu-line)] rounded-[20px] shadow-[var(--od-neu-raise-2)]";
-const FIELD =
-  "neu-inset-field w-full rounded-lg px-2.5 py-1.5 text-[11.5px] leading-relaxed text-on-surface outline-none placeholder:text-outline/70 disabled:opacity-70";
+  "bg-[color:var(--od-neu-surface-high)] border border-[color:var(--od-neu-line)] rounded-xl shadow-[var(--od-neu-raise-2)]";
+const FIELD_BASE =
+  "neu-inset-field w-full px-2.5 py-1.5 text-[11.5px] leading-relaxed text-on-surface outline-none placeholder:text-outline/70 disabled:opacity-70";
+const FIELD = FIELD_BASE + " rounded-lg";
+const FIELD_AREA = FIELD_BASE + " rounded-[2px]";
 
 const REVISE_KINDS: WritingReviseKind[] = ["精简", "扩展", "语气", "术语统一", "消除重复"];
 const SEGMENT_KINDS = new Set(["事实", "分析", "判断", "建议"]);
@@ -704,7 +706,7 @@ export function WritingSectionEditor({
         <main className={CARD + " flex min-h-0 flex-col overflow-hidden"}>
           <div className="min-h-0 flex-1 overflow-y-auto px-4 py-3.5">
             {loadError ? (
-              <div className="rounded-xl bg-error-container/50 px-3 py-2 text-[11.5px] text-on-error-container">
+              <div className="rounded-[3px] bg-error-container/50 px-3 py-2 text-[11.5px] text-on-error-container">
                 {loadError}
               </div>
             ) : null}
@@ -738,7 +740,7 @@ export function WritingSectionEditor({
 
                 {draft ? (
                   <div
-                    className="rounded-xl border border-amber-500/25 bg-amber-500/5 px-3 py-3"
+                    className="rounded-[3px] border border-amber-500/25 bg-amber-500/5 px-3 py-3"
                     data-section-draft=""
                     data-draft-origin={draftOrigin}
                   >
@@ -794,7 +796,7 @@ export function WritingSectionEditor({
 
                 {confirmedContent ? (
                   <div
-                    className="rounded-xl border border-surface-variant/30 bg-surface-container-low/40 px-3 py-3"
+                    className="rounded-[3px] border border-surface-variant/30 bg-surface-container-low/40 px-3 py-3"
                     data-section-confirmed=""
                   >
                     <div className="flex flex-wrap items-center gap-1.5">
@@ -875,7 +877,7 @@ export function WritingSectionEditor({
                       </select>
                     </div>
                     <textarea
-                      className={FIELD + " mt-2 min-h-[54px] resize-y"}
+                      className={FIELD_AREA + " mt-2 min-h-[54px] resize-y"}
                       value={reviseInstruction}
                       disabled={busy}
                       placeholder="补充说明（可选）"

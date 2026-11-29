@@ -78,7 +78,7 @@ function defaultRange(versions: WritingVersionSummary[]): {
 function ChangeRow({ change }: { change: WritingParagraphChange }) {
   return (
     <div
-      className="rounded-lg bg-[color:var(--od-neu-surface-high)] px-2.5 py-2"
+      className="rounded-[3px] bg-[color:var(--od-neu-surface-high)] px-2.5 py-2"
       data-version-change={change.kind}
       data-paragraph-no={change.paragraph_no}
     >
@@ -275,12 +275,12 @@ export function WritingVersionPanel({
       ) : null}
 
       {error ? (
-        <p className="rounded-xl bg-error-container/60 px-3 py-2 text-[11px] text-on-error-container" role="alert">
+        <p className="rounded-[3px] bg-error-container/60 px-3 py-2 text-[11px] text-on-error-container" role="alert">
           {error}
         </p>
       ) : null}
       {message ? (
-        <p className="rounded-xl bg-surface-container-low px-3 py-2 text-[11px] text-on-surface-variant" role="status">
+        <p className="rounded-[3px] bg-surface-container-low px-3 py-2 text-[11px] text-on-surface-variant" role="status">
           {message}
         </p>
       ) : null}
@@ -289,7 +289,7 @@ export function WritingVersionPanel({
         <p className="text-[11px] text-outline">正在读取版本记录…</p>
       ) : versions.length === 0 ? (
         <div
-          className="rounded-[18px] border border-[color:var(--od-neu-line)] bg-[color:var(--od-neu-surface-high)] px-5 py-9 text-center text-[12px] text-outline"
+          className="rounded-xl border border-[color:var(--od-neu-line)] bg-[color:var(--od-neu-surface-high)] px-5 py-9 text-center text-[12px] text-outline"
           data-version-empty="no-versions"
         >
           还没有版本快照。确认大纲或正文后会生成。
@@ -335,7 +335,7 @@ export function WritingVersionPanel({
             ))}
           </div>
 
-          <section aria-label="版本对比" className="rounded-xl bg-surface-container-low/50 px-3 py-2.5" data-version-compare>
+          <section aria-label="版本对比" className="rounded-[3px] bg-surface-container-low/50 px-3 py-2.5" data-version-compare>
             <div className="flex flex-wrap items-center gap-1.5">
               <select
                 className="neu-inset-field rounded-lg px-2 py-1 text-[11px] text-on-surface outline-none"

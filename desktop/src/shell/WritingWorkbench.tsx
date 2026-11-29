@@ -58,8 +58,10 @@ const STATUS_SKIN: Record<WritingTaskStatus, string> = {
   已取消: "text-outline bg-surface-container",
 };
 
-const FIELD =
-  "neu-inset-field w-full rounded-lg px-3 py-2 text-[13px] leading-relaxed text-on-surface outline-none placeholder:text-outline/70";
+const FIELD_BASE =
+  "neu-inset-field w-full px-3 py-2 text-[13px] leading-relaxed text-on-surface outline-none placeholder:text-outline/70";
+const FIELD = FIELD_BASE + " rounded-lg";
+const FIELD_AREA = FIELD_BASE + " rounded-[2px]";
 const BTN_PRIMARY =
   "rounded-full bg-primary px-4 py-1.5 text-[12.5px] text-on-primary transition hover:opacity-90 disabled:opacity-40";
 
@@ -461,7 +463,7 @@ export function WritingWorkbench({
         <div
           role="status"
           className={
-            "mb-2 rounded-xl px-3 py-2 text-[12px] leading-relaxed " +
+            "mb-2 rounded-[3px] px-3 py-2 text-[12px] leading-relaxed " +
             (notice.kind === "err"
               ? "bg-error-container/70 text-on-error-container"
               : "bg-surface-container text-on-surface-variant")
@@ -484,7 +486,7 @@ export function WritingWorkbench({
 
             {fallbackNote ? (
               <div
-                className="rounded-lg border border-amber-500/25 bg-amber-500/5 p-2"
+                className="rounded-[3px] border border-amber-500/25 bg-amber-500/5 p-2"
                 data-writing-fallback-note=""
               >
                 <p className="text-[12px] leading-relaxed text-amber-700">{fallbackNote}</p>
@@ -603,14 +605,14 @@ export function WritingWorkbench({
                   )
                 }
                 rows={3}
-                className={FIELD}
+                className={FIELD_AREA}
                 placeholder="例如：只写已确认事实；篇幅控制在 1200 字"
                 aria-label="写作要求"
               />
             </label>
 
             {draft.questions.length > 0 ? (
-              <div className="rounded-lg border border-amber-500/25 bg-amber-500/5 p-2" data-writing-questions="">
+              <div className="rounded-[3px] border border-amber-500/25 bg-amber-500/5 p-2" data-writing-questions="">
                 <p className="text-[11.5px] text-amber-700">待补充</p>
                 <div className="mt-1 flex flex-col gap-1">
                   {draft.questions.map((question, index) => (
@@ -672,7 +674,7 @@ export function WritingWorkbench({
               value={input}
               onChange={(event) => setInput(event.target.value)}
               rows={2}
-              className={FIELD + " resize-y"}
+              className={FIELD_AREA + " resize-y"}
               placeholder="描述要写什么，例如：十一月份试点推进月度总结，向上级汇报，1200 字左右"
               aria-label="写作需求"
               data-writing-requirement-input=""
@@ -971,7 +973,7 @@ export function WritingThinkPanel({
 
   return (
     <div className={"flex min-h-0 flex-col gap-3 " + (className ?? "")} data-writing-think="">
-      <section className="rounded-2xl border border-[color:var(--od-neu-line)] bg-[color:var(--od-neu-surface-high)] p-3 shadow-[var(--od-neu-raise-2)]">
+      <section className="rounded-xl border border-[color:var(--od-neu-line)] bg-[color:var(--od-neu-surface-high)] p-3 shadow-[var(--od-neu-raise-2)]">
         <div className="flex items-baseline gap-2">
           <h3 className="text-[13px] font-semibold text-on-surface">写前思考</h3>
           {meta ? (
@@ -990,7 +992,7 @@ export function WritingThinkPanel({
           </button>
         </div>
         <textarea
-          className={FIELD + " mt-2 resize-none"}
+          className={FIELD_AREA + " mt-2 resize-none"}
           rows={2}
           value={instruction}
           disabled={busy}
@@ -1006,7 +1008,7 @@ export function WritingThinkPanel({
       {notice ? (
         <p
           className={
-            "rounded-lg px-2.5 py-1.5 text-[11px] leading-relaxed " +
+            "rounded-[3px] px-2.5 py-1.5 text-[11px] leading-relaxed " +
             (notice.kind === "err"
               ? "bg-red-500/10 text-red-700"
               : "bg-primary/10 text-primary")
@@ -1114,7 +1116,7 @@ export function WritingThinkPanel({
                 {result.material_gaps.map((gap, index) => (
                   <li
                     key={index}
-                    className="rounded-xl border border-amber-500/20 bg-amber-500/10 px-2.5 py-2"
+                    className="rounded-[3px] border border-amber-500/20 bg-amber-500/10 px-2.5 py-2"
                     data-writing-think-gap={index}
                   >
                     <div className="text-[11.5px] leading-relaxed text-on-surface">{gap.gap}</div>

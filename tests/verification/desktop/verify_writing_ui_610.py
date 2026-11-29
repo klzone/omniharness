@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import re
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -27,6 +28,19 @@ CHECKS: list[tuple[str, bool, str]] = []
 
 def check(name: str, ok: bool, detail: str = "") -> None:
     CHECKS.append((name, bool(ok), detail))
+
+
+def css_radius(css: str, selector: str) -> str | None:
+    """Return the first border-radius declared for an exact selector."""
+    cleaned = re.sub(r"/\*.*?\*/", "", css, flags=re.S)
+    for match in re.finditer(r"([^{}]+)\{([^{}]*)\}", cleaned):
+        selectors = [part.strip() for part in match.group(1).split(",")]
+        if selector not in selectors or "border-radius" not in match.group(2):
+            continue
+        radius = re.search(r"border-radius:\s*([^;]+);", match.group(2))
+        if radius:
+            return radius.group(1).strip()
+    return None
 
 
 def main() -> int:
@@ -390,6 +404,70 @@ def main() -> int:
         and "带入写作" in home_chat
         and "想先聊聊思路" in home_chat,
         "首页写作场景显示入口页与最近稿件，保留带入写作",
+    )
+
+    radius_rules = {
+        ".wd-canvas-section-input": "2px",
+        ".wd-canvas-focus-para": "2px",
+        ".wd-research-query": "2px",
+        ".wd-assist-msg": "2px",
+        ".wd-assist-preview": "2px",
+        ".wd-assist-brief": "2px",
+        ".wd-assist-issue": "2px",
+        ".wd-assist-input": "4px",
+        ".wd-drawer": "16px",
+        ".wd-drawer-left": "0 16px 16px 0",
+        ".wd-assist-rail": "12px",
+        ".wd-canvas-outline": "12px",
+        ".wd-rail": "12px",
+        ".wd-review-workspace": "12px",
+        ".wd-canvas-paper": "12px",
+        ".wd-paper": "12px",
+        ".wd-progress-track": "3px",
+    }
+    radius_mismatch = [
+        f"{selector}={css_radius(theme, selector)}"
+        for selector, expected in radius_rules.items()
+        if css_radius(theme, selector) != expected
+    ]
+    check(
+        "writing_radius_scale",
+        not radius_mismatch,
+        "; ".join(radius_mismatch),
+    )
+
+    capsule_selectors = (
+        ".wd-step-chip",
+        ".wd-current-mark",
+        ".wd-canvas-stage",
+        ".wd-mode-switch",
+        ".wd-assist-kind",
+        ".wd-review-severity",
+    )
+    capsule_mismatch = [
+        f"{selector}={css_radius(theme, selector)}"
+        for selector in capsule_selectors
+        if css_radius(theme, selector) != "999px"
+    ]
+    check(
+        "writing_radius_capsule_whitelist",
+        not capsule_mismatch,
+        "; ".join(capsule_mismatch),
+    )
+
+    wd_start = theme.find(".wd-page {")
+    wd_end = theme.find(".home-writing-entry {")
+    wd_section = theme[wd_start:wd_end] if wd_start >= 0 and wd_end > wd_start else ""
+    oversized = [
+        value
+        for value in re.findall(r"border-radius:\s*([^;]+);", wd_section)
+        if any(14 <= int(px) <= 29 for px in re.findall(r"(\d+)px", value))
+        and "16px" not in value
+    ]
+    check(
+        "writing_radius_no_large_frame",
+        wd_start >= 0 and wd_end > wd_start and not oversized,
+        ", ".join(oversized),
     )
 
     failed = [name for name, ok, _ in CHECKS if not ok]

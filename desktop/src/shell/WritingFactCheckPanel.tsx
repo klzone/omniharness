@@ -296,25 +296,25 @@ export function WritingFactCheckPanel({
       </div>
 
       {error ? (
-        <p className="rounded-xl bg-error-container/60 px-3 py-2 text-[11px] text-on-error-container" role="alert">
+        <p className="rounded-[3px] bg-error-container/60 px-3 py-2 text-[11px] text-on-error-container" role="alert">
           {error}
         </p>
       ) : null}
       {message ? (
-        <p className="rounded-xl bg-surface-container-low px-3 py-2 text-[11px] text-on-surface-variant" role="status">
+        <p className="rounded-[3px] bg-surface-container-low px-3 py-2 text-[11px] text-on-surface-variant" role="status">
           {message}
         </p>
       ) : null}
       {maskedNote ? <p className="text-[10.5px] text-outline">{maskedNote}</p> : null}
       {warnings.length > 0 ? (
-        <div className="rounded-xl bg-amber-50 px-3 py-2 text-[10.5px] leading-relaxed text-amber-900" data-factcheck-warnings>
+        <div className="rounded-[3px] bg-amber-50 px-3 py-2 text-[10.5px] leading-relaxed text-amber-900" data-factcheck-warnings>
           {warnings.slice(0, 5).map((warning) => (
             <p key={warning}>{warning}</p>
           ))}
         </div>
       ) : null}
 
-      <div className="rounded-xl bg-surface-container-low/55 px-3 py-2.5" data-factcheck-stats>
+      <div className="rounded-[3px] bg-surface-container-low/55 px-3 py-2.5" data-factcheck-stats>
         <div className="flex flex-wrap gap-x-4 gap-y-1 text-[10.5px] text-outline">
           <span>候选 <span className="mono text-on-surface">{stats.candidates}</span></span>
           <span>结论 <span className="mono text-on-surface">{stats.findings}</span></span>
@@ -330,7 +330,7 @@ export function WritingFactCheckPanel({
 
       {allProcessed ? (
         <div
-          className="flex flex-wrap items-center gap-2 rounded-xl bg-tertiary/10 px-3 py-2"
+          className="flex flex-wrap items-center gap-2 rounded-[3px] bg-tertiary/10 px-3 py-2"
           data-factcheck-empty="all-processed"
         >
           <p className="text-[11px] text-tertiary">核验结论已全部处理。</p>
@@ -349,7 +349,7 @@ export function WritingFactCheckPanel({
       ) : null}
 
       {conflicts.length > 0 ? (
-        <section aria-label="口径冲突" className="rounded-xl bg-error-container/30 px-3 py-2.5" data-factcheck-conflicts>
+        <section aria-label="口径冲突" className="rounded-[3px] bg-error-container/30 px-3 py-2.5" data-factcheck-conflicts>
           <div className="flex flex-wrap items-center gap-2">
             <span className="h-2 w-2 rounded-full bg-error" aria-hidden data-factcheck-conflict-dot />
             <h3 className="text-[12px] font-semibold text-on-error-container">口径冲突 · {conflicts.length} 对</h3>
@@ -359,7 +359,7 @@ export function WritingFactCheckPanel({
             {conflicts.map((conflict, index) => (
               <div
                 key={`${conflict.metric}-${index}`}
-                className="rounded-lg bg-[color:var(--od-neu-surface-high)] px-2.5 py-2"
+                className="rounded-[3px] bg-[color:var(--od-neu-surface-high)] px-2.5 py-2"
                 data-factcheck-conflict={conflict.metric}
               >
                 <p className="text-[10.5px] text-on-error-container">
@@ -401,11 +401,11 @@ export function WritingFactCheckPanel({
       </div>
 
       {records.length === 0 ? (
-        <div className="rounded-[18px] border border-[color:var(--od-neu-line)] bg-[color:var(--od-neu-surface-high)] px-5 py-9 text-center text-[12px] text-outline" data-factcheck-empty="no-records">
+        <div className="rounded-xl border border-[color:var(--od-neu-line)] bg-[color:var(--od-neu-surface-high)] px-5 py-9 text-center text-[12px] text-outline" data-factcheck-empty="no-records">
           还没有核验记录。点「运行核验」开始。
         </div>
       ) : visible.length === 0 ? (
-        <div className="rounded-[18px] border border-[color:var(--od-neu-line)] bg-[color:var(--od-neu-surface-high)] px-5 py-9 text-center text-[12px] text-outline" data-factcheck-empty="no-filter-match">
+        <div className="rounded-xl border border-[color:var(--od-neu-line)] bg-[color:var(--od-neu-surface-high)] px-5 py-9 text-center text-[12px] text-outline" data-factcheck-empty="no-filter-match">
           该结论下暂无记录。
         </div>
       ) : (

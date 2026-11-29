@@ -37,8 +37,9 @@ const REVIEW_DIMENSIONS: WritingReviewDimension[] = [
 const SEGMENT_KINDS = new Set(["事实", "分析", "判断", "建议"]);
 const DIMENSION_SET = new Set<string>(REVIEW_DIMENSIONS);
 
-const FIELD =
-  "neu-inset-field w-full rounded-lg px-2.5 py-1.5 text-[11.5px] leading-relaxed text-on-surface outline-none placeholder:text-outline/70 disabled:opacity-70";
+const FIELD_BASE =
+  "neu-inset-field w-full px-2.5 py-1.5 text-[11.5px] leading-relaxed text-on-surface outline-none placeholder:text-outline/70 disabled:opacity-70";
+const FIELD_AREA = FIELD_BASE + " rounded-[2px]";
 
 type RevisionPreview = {
   findingId: string;
@@ -372,13 +373,13 @@ export function WritingReviewPanel({ writingId, onApplied, onOpenVersions }: Wri
         </div>
       </div>
 
-      <div className="rounded-xl bg-surface-container-low/55 px-3 py-2.5" data-review-instruction-block>
+      <div className="rounded-[3px] bg-surface-container-low/55 px-3 py-2.5" data-review-instruction-block>
         <label htmlFor="writing-review-instruction" className="text-[10.5px] text-outline">
           补充说明（审阅重点、必须核对的口径，可选）
         </label>
         <textarea
           id="writing-review-instruction"
-          className={FIELD + " mt-1 min-h-[54px] resize-y"}
+          className={FIELD_AREA + " mt-1 min-h-[54px] resize-y"}
           value={instruction}
           maxLength={500}
           disabled={Boolean(busy)}
@@ -389,18 +390,18 @@ export function WritingReviewPanel({ writingId, onApplied, onOpenVersions }: Wri
       </div>
 
       {error ? (
-        <p className="rounded-xl bg-error-container/60 px-3 py-2 text-[11px] text-on-error-container" role="alert">
+        <p className="rounded-[3px] bg-error-container/60 px-3 py-2 text-[11px] text-on-error-container" role="alert">
           {error}
         </p>
       ) : null}
       {message ? (
-        <p className="rounded-xl bg-surface-container-low px-3 py-2 text-[11px] text-on-surface-variant" role="status">
+        <p className="rounded-[3px] bg-surface-container-low px-3 py-2 text-[11px] text-on-surface-variant" role="status">
           {message}
         </p>
       ) : null}
 
       {promptMeta ? (
-        <div className="flex flex-wrap gap-x-4 gap-y-1 rounded-xl bg-surface-container-low/55 px-3 py-2 text-[10.5px] text-outline" data-review-meta>
+        <div className="flex flex-wrap gap-x-4 gap-y-1 rounded-[3px] bg-surface-container-low/55 px-3 py-2 text-[10.5px] text-outline" data-review-meta>
           <span>章节 <span className="mono text-on-surface">{promptMeta.confirmed_section_count}/{promptMeta.section_count}</span></span>
           <span>维度 <span className="mono text-on-surface">{promptMeta.dimension_count}</span></span>
           {promptMeta.masked ? <span>已遮蔽 {promptMeta.masked_id_card + promptMeta.masked_phone} 项敏感信息</span> : null}
@@ -422,7 +423,7 @@ export function WritingReviewPanel({ writingId, onApplied, onOpenVersions }: Wri
       ) : null}
 
       {findings !== null && findings.length === 0 ? (
-        <div className="rounded-xl bg-tertiary/10 px-3 py-3" data-review-empty="no-findings">
+        <div className="rounded-[3px] bg-tertiary/10 px-3 py-3" data-review-empty="no-findings">
           <p className="text-[12px] text-tertiary">未发现十维问题。</p>
           <p className="mt-1 text-[10.5px] text-outline">可以直接在版本面板定稿，或补充说明后重新审阅。</p>
         </div>
@@ -475,7 +476,7 @@ export function WritingReviewPanel({ writingId, onApplied, onOpenVersions }: Wri
                 </p>
 
                 {currentRevision ? (
-                  <div className="mt-2 rounded-lg border border-outline-variant/55 bg-[color:var(--od-neu-sunken)] px-3 py-2" data-review-draft>
+                  <div className="mt-2 rounded-[3px] border border-outline-variant/55 bg-[color:var(--od-neu-sunken)] px-3 py-2" data-review-draft>
                     <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
                       <span className="text-[11px] font-medium text-on-surface">修订稿预览</span>
                       <span className="mono text-[10px] text-outline">

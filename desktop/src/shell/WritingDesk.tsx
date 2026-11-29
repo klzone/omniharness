@@ -366,8 +366,10 @@ const BRIEF_DOCUMENT_TYPES: WritingDocumentType[] = [
   "个人述职",
 ];
 
-const BRIEF_FIELD_CLASS =
-  "neu-inset-field w-full rounded-lg px-2.5 py-1.5 text-[12px] leading-relaxed text-[color:var(--od-neu-ink)] outline-none";
+const BRIEF_FIELD_BASE =
+  "neu-inset-field w-full px-2.5 py-1.5 text-[12px] leading-relaxed text-[color:var(--od-neu-ink)] outline-none";
+const BRIEF_FIELD_CLASS = BRIEF_FIELD_BASE + " rounded-lg";
+const BRIEF_AREA_CLASS = BRIEF_FIELD_BASE + " rounded-[2px]";
 
 type BriefForm = {
   title: string;
@@ -548,7 +550,7 @@ function WritingBriefPanel({
           <label className="wr-field-label col-span-2">
             目的
             <textarea
-              className={BRIEF_FIELD_CLASS + " min-h-[52px] resize-y"}
+              className={BRIEF_AREA_CLASS + " min-h-[52px] resize-y"}
               value={form.writing_purpose}
               onChange={(event) => update("writing_purpose", event.target.value)}
               aria-label="简报目的"
@@ -557,7 +559,7 @@ function WritingBriefPanel({
           <label className="wr-field-label col-span-2">
             写作要点
             <textarea
-              className={BRIEF_FIELD_CLASS + " min-h-[92px] resize-y"}
+              className={BRIEF_AREA_CLASS + " min-h-[92px] resize-y"}
               value={form.requirements}
               onChange={(event) => update("requirements", event.target.value)}
               aria-label="简报写作要点"
@@ -911,7 +913,7 @@ function WritingStylePanel({ initialType }: { initialType: WritingDocumentType }
               />
             </label>
             <textarea
-              className={BRIEF_FIELD_CLASS + " min-h-[56px] resize-y"}
+              className={BRIEF_AREA_CLASS + " min-h-[56px] resize-y"}
               value={form.dimensions[key].rules}
               placeholder="每行一条规则，每条最多 80 字、最多 8 条"
               aria-label={`${key}规则`}
@@ -923,7 +925,7 @@ function WritingStylePanel({ initialType }: { initialType: WritingDocumentType }
         <label className="wr-field-label">
           正例
           <textarea
-            className={BRIEF_FIELD_CLASS + " min-h-[72px] resize-y"}
+            className={BRIEF_AREA_CLASS + " min-h-[72px] resize-y"}
             value={form.examples}
             placeholder="每行一条，格式：原文｜来源说明（原文 ≤300 字，最多 20 条）"
             onChange={(event) => setForm((previous) => ({ ...previous, examples: event.target.value }))}
@@ -933,7 +935,7 @@ function WritingStylePanel({ initialType }: { initialType: WritingDocumentType }
         <label className="wr-field-label">
           反例
           <textarea
-            className={BRIEF_FIELD_CLASS + " min-h-[72px] resize-y"}
+            className={BRIEF_AREA_CLASS + " min-h-[72px] resize-y"}
             value={form.anti}
             placeholder="每行一条，格式：原文｜说明（最多 10 条）"
             onChange={(event) => setForm((previous) => ({ ...previous, anti: event.target.value }))}
@@ -1348,7 +1350,7 @@ function LibraryDrawer({
           ) : tab === "tasks" ? (
             <>
               {task ? (
-                <div className="mb-3 flex items-center gap-2 rounded-xl bg-[color:var(--od-neu-sunken)] px-3 py-2 shadow-[var(--od-neu-inset-1)]">
+                <div className="mb-3 flex items-center gap-2 rounded-lg bg-[color:var(--od-neu-sunken)] px-3 py-2 shadow-[var(--od-neu-inset-1)]">
                   <span className="shrink-0 text-[9.5px] text-[color:var(--od-neu-ink-3)]">继续上次</span>
                   <span className="min-w-0 flex-1 truncate text-[11px] font-medium text-[color:var(--od-neu-ink)]">
                     {task.title}

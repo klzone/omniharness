@@ -157,22 +157,22 @@ export function WritingArchivePanel({
       </div>
 
       {error ? (
-        <p className="rounded-xl bg-error-container/60 px-3 py-2 text-[11px] text-on-error-container" role="alert">
+        <p className="rounded-[3px] bg-error-container/60 px-3 py-2 text-[11px] text-on-error-container" role="alert">
           {error}
         </p>
       ) : null}
       {message ? (
-        <p className="rounded-xl bg-surface-container-low px-3 py-2 text-[11px] text-on-surface-variant" role="status">
+        <p className="rounded-[3px] bg-surface-container-low px-3 py-2 text-[11px] text-on-surface-variant" role="status">
           {message}
         </p>
       ) : null}
 
       {association?.already_archived ? (
-        <p className="rounded-xl bg-tertiary/10 px-3 py-2 text-[11px] text-tertiary break-all" data-archive-existing>
+        <p className="rounded-[3px] bg-tertiary/10 px-3 py-2 text-[11px] text-tertiary break-all" data-archive-existing>
           已归档：{association.archive_path ?? "知识库报告目录"}
         </p>
       ) : outcome && !outcome.can_archive && outcome.blocked_reason ? (
-        <p className="rounded-xl bg-amber-500/10 px-3 py-2 text-[11px] text-amber-700" data-archive-blocked>
+        <p className="rounded-[3px] bg-amber-500/10 px-3 py-2 text-[11px] text-amber-700" data-archive-blocked>
           {outcome.blocked_reason}
         </p>
       ) : null}

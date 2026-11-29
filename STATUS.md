@@ -1907,3 +1907,8 @@ M desktop/src-tauri/src/model_settings.rs（阶段 A 并行改动，非本次）
 - **未改动：** 业务代码、配置、数据根、runtime/ 均未触碰；仅新增专项文档与本条记录。
 - **验证（script，ARCHITECT 复跑）：** cargo 1486 passed / 2 ignored；tsc 0；npm test 150/150；build 0；verify_writing_094 149/149；ui_610 39/39；review_612 40/40；hardening 77/77；security_phase4 43/43。
 - **提交（git fact）：** 8d8d5897a0（三问题修复）与 062d34337e（验收截图目录移出版本库加入 .gitignore——截图含个人对话线程标题，按 Git 策略不入公开仓库，本地文件保留）已推送。新版编译 11:26（0.2.69 App 可用；DMG 因 hdiutil unmount 资源忙未产出，App 直测不受影响）。
+- **验证（script，ARCHITECT 复跑）：** cargo 1486 passed / 2 ignored；tsc 0；npm test 150/150；build 0；verify_writing_094 149/149；ui_610 39/39；review_612 40/40；hardening 77/77；security_phase4 43/43。
+
+## OD-WT-821：写作模块新拟物圆角体系收敛（2026-11-29，用户要求）
+- **设计裁定（file fact）：** 圆角四档——A 方形 2px（所有超 2 行文本区：textarea/AI 消息/预览对照/简报卡/问题卡/冲突与错误条，去大圆角包边改浅底+1px 边线或 2px 左竖线）；B 8px（按钮/单行输入/页签/工具条）；C 12px（卡片/侧栏/纸面，Drawer 16px）；D 胶囊 999px 仅步骤/状态/标记/开关。68 处 border-radius 调整（theme.css 写作段 67 处替换+1 新增）；11 个写作组件 className 收敛（rounded-2xl/18/20px 清除，38 处多行块改 3px）；--od-neu-* 令牌未动。verify_writing_ui_610 新增圆角体系断言（42/42）。
+- **验证（script，ARCHITECT 复跑）：** tsc 0；npm test 150/150；build 0；094 149/149；ui_610 42/42；review_612 40/40；editor_611 28/28；hardening 77/77。未验证：真实窗口视觉（用户验证）。
