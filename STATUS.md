@@ -1912,3 +1912,4 @@ M desktop/src-tauri/src/model_settings.rs（阶段 A 并行改动，非本次）
 ## OD-WT-821：写作模块新拟物圆角体系收敛（2026-11-29，用户要求）
 - **设计裁定（file fact）：** 圆角四档——A 方形 2px（所有超 2 行文本区：textarea/AI 消息/预览对照/简报卡/问题卡/冲突与错误条，去大圆角包边改浅底+1px 边线或 2px 左竖线）；B 8px（按钮/单行输入/页签/工具条）；C 12px（卡片/侧栏/纸面，Drawer 16px）；D 胶囊 999px 仅步骤/状态/标记/开关。68 处 border-radius 调整（theme.css 写作段 67 处替换+1 新增）；11 个写作组件 className 收敛（rounded-2xl/18/20px 清除，38 处多行块改 3px）；--od-neu-* 令牌未动。verify_writing_ui_610 新增圆角体系断言（42/42）。
 - **验证（script，ARCHITECT 复跑）：** tsc 0；npm test 150/150；build 0；094 149/149；ui_610 42/42；review_612 40/40；editor_611 28/28；hardening 77/77。未验证：真实窗口视觉（用户验证）。
+- **OD-WT-821 补充 + OD-WT-822（file fact，2026-11-29）：** 821 首轮只清了 CSS 段，Tailwind rounded-xl/lg 在行级内容块残留（用户实机截图发现版本行仍大圆角——App 编译时序在 821 之前也是原因之一，已用 15:42 新编译验证方形生效）。822（子代理额度中断后由工作区遗留改动收口）：11 个写作组件 86 处 rounded 类收敛——行卡/消息/候选行 xl→[3px]、按钮 rounded-full→lg(8px)、容器 xl→[12px]；rounded-xl 写作组件内清零。实机截图复核：版本行/素材库行/简报/审校问题卡全部方形。tsc/094 149/ui_610 42 全过，提交推送。
