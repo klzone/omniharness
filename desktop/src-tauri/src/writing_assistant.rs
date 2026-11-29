@@ -492,6 +492,7 @@ fn action_contract() -> String {
 action 可省略或为 null，表示纯回答。动作名只能是以下八项之一：\n{names}\
 参数必须是 JSON 对象；检索词、编号与修改要求按上面列出的必要键填写。\
 不要声称已执行动作；生成、检索与预览都由前端在用户侧触发。\
+改写或替换选中文字时，reply 只包含替换选区的新文字本身，不要输出说明、前缀、引导语，也不要用引号包裹。\
 不得虚构事实、数字、机构、人名或文号；缺少资料就直说。"
     )
 }
@@ -529,9 +530,20 @@ pub fn assemble_assistant_prompt(inputs: PromptInputs<'_>) -> (String, ContextDi
         .selection
         .map(str::trim)
         .filter(|value| !value.is_empty())
-        .map(|selection| match inputs.sections.get(&current_no) {
-            Some(content) => expand_selection(content, selection),
-            None => selection.to_string(),
+        .map(|selection| {
+            let exact = format!(
+                "用户选中：『{selection}』（{} 字）——只改写这部分，其余上下文仅用于理解，不得改写。",
+                non_whitespace_chars(selection)
+            );
+            match inputs.sections.get(&current_no) {
+                Some(content) => {
+                    let context = expand_selection(content, selection);
+                    format!(
+                        "{exact}\n\n选中部分所在段落及前后段（仅供理解，不得整体改写）：\n\n{context}"
+                    )
+                }
+                None => exact,
+            }
         });
     let selection = allocator.take("selection", "选中文字", BUDGET_SELECTION, selection_raw);
     let style = allocator.take(
@@ -614,7 +626,11 @@ pub fn assemble_assistant_prompt(inputs: PromptInputs<'_>) -> (String, ContextDi
         }
         render_block(&mut prompt, "四、相邻章节摘要", Some(&block));
     }
-    render_block(&mut prompt, "五、选中文字（含前后段）", selection.as_deref());
+    render_block(
+        &mut prompt,
+        "五、用户精确选中的文字（含前后段作为理解上下文）",
+        selection.as_deref(),
+    );
     render_block(&mut prompt, "六、资料标题清单", materials.as_deref());
     render_block(&mut prompt, "七、风格要求", style.as_deref());
     render_block(&mut prompt, "八、最近对话", history.as_deref());
@@ -1407,6 +1423,47 @@ mod tests {
             .unwrap();
         assert_eq!(current.limit, BUDGET_CURRENT_SECTION);
         assert!(current.truncated);
+    }
+
+    #[test]
+    fn prompt_selection_marks_exact_range_and_output_contract() {
+        let task = task();
+        let outline = outline();
+        let mut sections = BTreeMap::new();
+        sections.insert(
+            1u32,
+            "第一段虚构文字。\n\n第二段提到虚构关键词，继续写。\n\n第三段虚构收尾。".to_string(),
+        );
+        let (prompt, _) = assemble_assistant_prompt(PromptInputs {
+            task: &task,
+            outline: Some(&outline),
+            sections: &sections,
+            current_section_no: Some(1),
+            selection: Some("虚构关键词"),
+            style: None,
+            materials: &[],
+            knowledge: &[],
+            history: &[],
+            user_text: "润色选中的五个字。",
+        });
+        assert!(
+            prompt.contains("五、用户精确选中的文字（含前后段作为理解上下文）"),
+            "{prompt}"
+        );
+        assert!(
+            prompt.contains("用户选中：『虚构关键词』（5 字）——只改写这部分，其余上下文仅用于理解，不得改写。"),
+            "{prompt}"
+        );
+        assert!(prompt.contains("第一段虚构文字"), "{prompt}");
+        assert!(prompt.contains("第三段虚构收尾"), "{prompt}");
+        assert!(
+            prompt.contains("reply 只包含替换选区的新文字本身"),
+            "{prompt}"
+        );
+        assert!(
+            prompt.contains("不要输出说明、前缀、引导语"),
+            "{prompt}"
+        );
     }
 
     #[test]

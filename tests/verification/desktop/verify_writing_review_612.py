@@ -191,6 +191,15 @@ def main() -> int:
         ]),
         "核验面板不碰审阅、生成或模型通道",
     )
+    check(
+        "selection_verification_read_only",
+        'data-writing-selection-verify=""' in desk_tsx
+        and "copySelectionVerification" in desk_tsx
+        and "navigator.clipboard.writeText" in desk_tsx
+        and "不修改正文，也不自动插入引用" in desk_tsx
+        and "writingCitation" not in desk_tsx,
+        "查证结果只读并可复制解释，不写正文或引用",
+    )
     dimensions = [
         "事实准确性",
         "数据准确性",

@@ -363,6 +363,17 @@ def main() -> int:
         "选中文字轻量工具条与对照预览",
     )
     check(
+        "canvas_selection_verify_card",
+        'data-writing-selection-verify=""' in desk
+        and "data-writing-selection-verdict=" in desk
+        and 'data-writing-selection-explanation=""' in desk
+        and 'data-writing-selection-copy=""' in desk
+        and all(token in desk for token in ("知识库有来源", "互联网公开来源", "无法确认出处"))
+        and "复制解释" in desk
+        and "不要改写文字" in desk,
+        "查证结果为独立只读卡，复制解释不改正文",
+    )
+    check(
         "canvas_assistant_review_tab",
         "writingConsistencyCheck" in assistant_rail
         and 'data-writing-consistency-item=' in assistant_rail

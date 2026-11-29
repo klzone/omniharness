@@ -738,6 +738,43 @@ def main() -> int:
         "选中文字浮出五动作，前后对照卡可应用/换一版/取消",
     )
     check(
+        "writing_selection_suggestion_prefixes",
+        all(
+            token in desk_tsx
+            for token in ("改写说明", "润色说明", "修改说明", "建议", "修订", "说明", "以下是")
+        )
+        and "function stripSuggestionPrefixes" in desk_tsx
+        and "for (let pass = 0; pass < 4; pass += 1)" in desk_tsx,
+        "选区建议循环剥离多层说明前缀与引导句",
+    )
+    check(
+        "writing_selection_instruction_scope",
+        "function selectionInstruction" in desk_tsx
+        and "只改写用户选中的 ${chars} 字" in desk_tsx
+        and "输出且仅输出替换这 ${chars} 字的新文字" in desk_tsx
+        and "不要改写段落其他部分" in desk_tsx,
+        "选区指令锁定选中字数与精确范围",
+    )
+    verify_card = desk_tsx.split("function SelectionVerifyCard", 1)[1].split(
+        "function SelectionPreviewCard", 1
+    )[0]
+    check(
+        "writing_selection_verification_card",
+        'data-writing-selection-verify=""' in verify_card
+        and "data-writing-selection-verdict=" in verify_card
+        and 'data-writing-selection-explanation=""' in verify_card
+        and 'data-writing-selection-copy=""' in verify_card
+        and all(
+            token in desk_tsx
+            for token in ("知识库有来源", "互联网公开来源", "无法确认出处", "复制解释", "换一种解释")
+        )
+        and "不要改写文字" in desk_tsx
+        and "SelectionVerifyCard" in desk_tsx
+        and "应用" not in verify_card
+        and "onApply" not in verify_card,
+        "查证走独立结果卡，只读复制、无应用替换",
+    )
+    check(
         "writing_assistant_shortcuts",
         'key.toLowerCase() === "k"' in desk_tsx
         and "assistantFocusTick" in desk_tsx
@@ -917,6 +954,15 @@ def main() -> int:
             ]
         ),
         "八个动作与必要参数在宿主白名单内校验",
+    )
+    check(
+        "writing_assistant_selection_contract",
+        "五、用户精确选中的文字（含前后段作为理解上下文）" in assistant_rs
+        and "用户选中：『{selection}』（{} 字）——只改写这部分，其余上下文仅用于理解，不得改写。"
+        in assistant_rs
+        and "只包含替换选区的新文字本身" in assistant_rs
+        and "不要输出说明、前缀、引导语" in assistant_rs,
+        "选中块标明精确范围，输出契约禁止说明混入",
     )
     check(
         "writing_assistant_message_log",

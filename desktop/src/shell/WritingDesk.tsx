@@ -119,13 +119,35 @@ function errText(value: unknown): string {
   return value instanceof Error ? value.message : String(value);
 }
 
-const SELECTION_INSTRUCTIONS: Record<string, string> = {
-  润色: "润色这段文字，保持原意和公文语气。只输出改写后的文字。",
-  精简: "精简这段文字，删去空话，保留事实、数字与专有名词。只输出改写后的文字。",
-  扩写: "扩写这段文字，补充具体细节，不编造事实。只输出改写后的文字。",
-  查证: "检查这段文字中的事实、数字与引用，指出风险并给出更稳妥的表述。只输出改写后的文字。",
-  改写: "改写这段文字，换一种更清晰有力的写法。只输出改写后的文字。",
+const SELECTION_INSTRUCTION_LEADS: Record<string, string> = {
+  润色: "润色这部分，保持原意和公文语气",
+  精简: "精简这部分，删去空话，保留事实、数字与专有名词",
+  扩写: "扩写这部分，补充具体细节，不编造事实",
+  改写: "改写这部分，换一种更清晰有力的写法",
 };
+
+function selectionChars(text: string): number {
+  return text.replace(/\s/g, "").length;
+}
+
+function selectionInstruction(action: string, original: string): string {
+  const chars = selectionChars(original);
+  const lead = SELECTION_INSTRUCTION_LEADS[action] ?? "改写这部分";
+  return (
+    `只改写用户选中的 ${chars} 字：『${original}』。${lead}；` +
+    `输出且仅输出替换这 ${chars} 字的新文字，不要改写段落其他部分，不要输出说明、前缀或引导语。`
+  );
+}
+
+function verificationInstruction(original: string, variant: number): string {
+  const retry = variant > 0 ? "换一种解释角度，避免与上一版重复。" : "";
+  return (
+    `查找并解释这段文字的出处、来源或含义：『${original}』。` +
+    "优先在知识库资料里找；知识库没有就说明可能在互联网公开资料中，并解释该表述的含义与常见出处。" +
+    `不要改写文字。${retry}输出 JSON：` +
+    '{"verdict":"知识库有来源|互联网公开来源|无法确认出处","explanation":"出处或含义解释（≤300 字）","source_hint":"可能的文件/标题/URL 线索，没有就空串"}'
+  );
+}
 
 type SelectionEdit = {
   sectionNo: number;
@@ -133,14 +155,41 @@ type SelectionEdit = {
   end: number;
   original: string;
   suggestion: string;
+  verify: SelectionVerification | null;
   action: string;
   anchor: SelectionAnchor;
   variant: number;
   error: string | null;
 };
 
+type SelectionVerdict = "知识库有来源" | "互联网公开来源" | "无法确认出处";
+
+type SelectionVerification = {
+  verdict: SelectionVerdict;
+  explanation: string;
+  sourceHint: string;
+};
+
 function hasQuoteRisk(text: string): boolean {
   return /["“”「」『』]/u.test(text) || /引用|出处/.test(text);
+}
+
+const SUGGESTION_PREFIX =
+  /^(?:改写说明|润色说明|修改说明|改写|润色|精简|扩写|建议|修订|说明)[:：]\s*/u;
+const SUGGESTION_LEAD_IN =
+  /^(?:以下是|下面是|如下是)?(?:改写|润色|修改|精简|扩写|修订|优化)(?:后|过)?(?:的)?(?:文字|文本|内容|段落|文稿|版本|结果)?[:：]\s*/u;
+
+function stripSuggestionPrefixes(text: string): string {
+  let body = text.trim();
+  for (let pass = 0; pass < 4; pass += 1) {
+    const next = body
+      .replace(SUGGESTION_PREFIX, "")
+      .replace(SUGGESTION_LEAD_IN, "")
+      .trim();
+    if (next === body) break;
+    body = next;
+  }
+  return body.replace(/^["“”「」『』]+|["“”「」『』]+$/gu, "").trim();
 }
 
 function cleanSuggestion(raw: string): string {
@@ -149,12 +198,211 @@ function cleanSuggestion(raw: string): string {
   const body = fenced ? fenced[1].trim() : trimmed;
   try {
     const parsed = JSON.parse(body) as Record<string, unknown>;
-    if (typeof parsed.reply === "string" && parsed.reply.trim()) return parsed.reply.trim();
-    if (typeof parsed.text === "string" && parsed.text.trim()) return parsed.text.trim();
+    if (typeof parsed.reply === "string" && parsed.reply.trim()) {
+      return stripSuggestionPrefixes(parsed.reply);
+    }
+    if (typeof parsed.text === "string" && parsed.text.trim()) {
+      return stripSuggestionPrefixes(parsed.text);
+    }
   } catch {
     // 选区改写通常返回纯文本，JSON 解析失败是正常路径。
   }
-  return body.replace(/^(改写|建议|修订)[:：]\s*/, "").replace(/^["““]|[”"”]$/g, "").trim();
+  return stripSuggestionPrefixes(body);
+}
+
+const SELECTION_VERDICTS: SelectionVerdict[] = [
+  "知识库有来源",
+  "互联网公开来源",
+  "无法确认出处",
+];
+
+function normalizeVerdict(value: unknown): SelectionVerdict {
+  const text = typeof value === "string" ? value.trim() : "";
+  const exact = SELECTION_VERDICTS.find((verdict) => text.includes(verdict));
+  if (exact && exact !== "无法确认出处") return exact;
+  if (text.includes("无法确认") || text.includes("不确定")) return "无法确认出处";
+  const negative = ["没有", "未", "无", "不存在", "找不到"].some((token) =>
+    text.includes(token),
+  );
+  if (text.includes("知识库") && !negative) {
+    return "知识库有来源";
+  }
+  if ((text.includes("互联网") || text.includes("网络") || text.includes("公开")) && !negative) {
+    return "互联网公开来源";
+  }
+  return "无法确认出处";
+}
+
+function parseJsonObject(text: string): Record<string, unknown> | null {
+  const trimmed = text.trim();
+  const fenced = trimmed.match(/^```(?:json|text)?\s*([\s\S]*?)\s*```$/i);
+  const body = fenced ? fenced[1].trim() : trimmed;
+  const attempt = (value: string): Record<string, unknown> | null => {
+    try {
+      const parsed = JSON.parse(value) as unknown;
+      return parsed && typeof parsed === "object" && !Array.isArray(parsed)
+        ? (parsed as Record<string, unknown>)
+        : null;
+    } catch {
+      return null;
+    }
+  };
+  const direct = attempt(body);
+  if (direct) return direct;
+  const start = body.indexOf("{");
+  const end = body.lastIndexOf("}");
+  if (start >= 0 && end > start) return attempt(body.slice(start, end + 1));
+  return null;
+}
+
+function parseVerification(raw: string): SelectionVerification | null {
+  let body = raw.trim();
+  for (let depth = 0; depth < 3; depth += 1) {
+    const record = parseJsonObject(body);
+    if (!record) break;
+    const explanation =
+      typeof record.explanation === "string" ? record.explanation.trim() : "";
+    if (explanation) {
+      return {
+        verdict: normalizeVerdict(record.verdict ?? record.reply),
+        explanation,
+        sourceHint: typeof record.source_hint === "string" ? record.source_hint.trim() : "",
+      };
+    }
+    if (typeof record.reply === "string" && record.reply.trim()) {
+      body = record.reply.trim();
+      continue;
+    }
+    break;
+  }
+  const plain = body
+    .replace(/^```(?:json|text)?\s*/i, "")
+    .replace(/\s*```$/u, "")
+    .trim();
+  if (!plain) return null;
+  return { verdict: normalizeVerdict(plain), explanation: plain, sourceHint: "" };
+}
+
+function SelectionVerifyCard({
+  edit,
+  seconds,
+  stopping,
+  onCopy,
+  onRegenerate,
+  onClose,
+  onStop,
+}: {
+  edit: SelectionEdit;
+  seconds: number | null;
+  stopping: boolean;
+  onCopy: () => void;
+  onRegenerate: () => void;
+  onClose: () => void;
+  onStop: () => void;
+}) {
+  const busy = seconds !== null;
+  const anchorPoint = useFollowAnchor(edit.anchor);
+  const cardRef = useRef<HTMLDivElement | null>(null);
+  const [cardHeight, setCardHeight] = useState(320);
+  const width = Math.min(440, Math.max(240, window.innerWidth - 32));
+
+  useLayoutEffect(() => {
+    const node = cardRef.current;
+    if (!node) return;
+    const update = () => setCardHeight(node.getBoundingClientRect().height);
+    update();
+    if (typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(update);
+    observer.observe(node);
+    return () => observer.disconnect();
+  }, [edit.verify, edit.error, busy, width]);
+
+  if (!anchorPoint) return null;
+  const left = Math.min(
+    Math.max(12, anchorPoint.x - 40),
+    Math.max(12, window.innerWidth - width - 16),
+  );
+  const top = placeFloatingCard(anchorPoint.y, cardHeight, window.innerHeight);
+  const chars = selectionChars(edit.original);
+  return (
+    <div
+      ref={cardRef}
+      className="wd-assist-preview is-floating"
+      style={{ left, top, width }}
+      data-writing-selection-verify=""
+      role="dialog"
+      aria-label="选中文字查证"
+    >
+      <div className="wd-assist-preview-head">
+        <strong>第 {edit.sectionNo} 章 · 查证</strong>
+        {busy ? (
+          <span>
+            已用 {seconds} 秒
+            <button
+              type="button"
+              className="wd-assist-stop"
+              onClick={onStop}
+              disabled={stopping}
+              data-writing-selection-stop=""
+            >
+              {stopping ? "停止中…" : "停止"}
+            </button>
+          </span>
+        ) : edit.verify ? (
+          <span className="wd-assist-kind" data-writing-selection-verdict={edit.verify.verdict}>
+            {edit.verify.verdict}
+          </span>
+        ) : (
+          <span>待查看</span>
+        )}
+      </div>
+      <div className="wd-assist-compare">
+        <div>
+          <span className="wd-assist-compare-label">选中文字 · {chars} 字</span>
+          <p>{edit.original}</p>
+        </div>
+        <div>
+          <span className="wd-assist-compare-label">查证结果</span>
+          <p data-writing-selection-explanation="">
+            {busy ? "正在查证…" : edit.verify?.explanation || "暂无结果。"}
+          </p>
+        </div>
+      </div>
+      {edit.verify?.sourceHint ? (
+        <div className="wd-assist-compare">
+          <div>
+            <span className="wd-assist-compare-label">来源线索</span>
+            <p>{edit.verify.sourceHint}</p>
+          </div>
+        </div>
+      ) : null}
+      <p className="wd-assist-warning">仅参考：不修改正文，也不自动插入引用。</p>
+      {edit.error ? <p className="wd-assist-error">{edit.error}</p> : null}
+      <div className="wd-assist-preview-actions">
+        <button
+          type="button"
+          className="wr-primary-button"
+          disabled={busy || !edit.verify}
+          onClick={onCopy}
+          data-writing-selection-copy=""
+        >
+          复制解释
+        </button>
+        <button
+          type="button"
+          className="wr-text-button"
+          disabled={busy}
+          onClick={onRegenerate}
+          data-writing-selection-renew=""
+        >
+          换一种解释
+        </button>
+        <button type="button" className="wr-text-button" onClick={onClose} data-writing-selection-close="">
+          关闭
+        </button>
+      </div>
+    </div>
+  );
 }
 
 function SelectionPreviewCard({
@@ -2147,19 +2395,32 @@ export function WritingDesk({
     variant: number,
   ) {
     if (!activeWritingId) return;
+    const verifyMode = action === "查证";
     selectionStopRef.current = false;
     selectionTaskRef.current = null;
     setSelectionStopping(false);
     setSelectionSeconds(0);
     setSelectionEdit((previous) =>
       previous && previous.original === original
-        ? { ...previous, suggestion: "", error: null, variant }
+        ? {
+            ...previous,
+            sectionNo,
+            start,
+            end,
+            anchor,
+            action,
+            suggestion: "",
+            verify: null,
+            error: null,
+            variant,
+          }
         : {
             sectionNo,
             start,
             end,
             original,
             suggestion: "",
+            verify: null,
             action,
             anchor,
             variant,
@@ -2175,9 +2436,10 @@ export function WritingDesk({
         writing_id: activeWritingId,
         section_no: sectionNo,
         selection: original,
-        user_text:
-          (SELECTION_INSTRUCTIONS[action] ?? "改写这段文字。只输出改写后的文字。") +
-          (variant > 0 ? " 换一种写法，避免与上一版重复。" : ""),
+        user_text: verifyMode
+          ? verificationInstruction(original, variant)
+          : selectionInstruction(action, original) +
+            (variant > 0 ? " 换一种写法，避免与上一版重复。" : ""),
       });
       const raw = await runWritingPrompt(prepared.prompt, {
         settings: submitSettings,
@@ -2187,6 +2449,16 @@ export function WritingDesk({
         shouldStop: () => selectionStopRef.current,
       });
       if (selectionStopRef.current) throw new Error("已停止生成。");
+      if (verifyMode) {
+        const verify = parseVerification(raw);
+        if (!verify || !verify.explanation.trim()) {
+          throw new Error("模型没有返回可用查证结果。");
+        }
+        setSelectionEdit((previous) =>
+          previous ? { ...previous, suggestion: "", verify, error: null } : previous,
+        );
+        return;
+      }
       const suggestion = cleanSuggestion(raw);
       if (!suggestion) throw new Error("模型没有返回可用建议。");
       setSelectionEdit((previous) =>
@@ -2200,7 +2472,9 @@ export function WritingDesk({
               ...previous,
               error:
                 selectionStopRef.current || message.includes("已停止")
-                  ? "已停止生成，原文未改动。"
+                  ? verifyMode
+                    ? "已停止查证，原文未改动。"
+                    : "已停止生成，原文未改动。"
                   : message,
             }
           : previous,
@@ -2229,7 +2503,14 @@ export function WritingDesk({
   }
 
   function applySelectionEdit() {
-    if (!selectionEdit || selectionSeconds !== null || !selectionEdit.suggestion) return;
+    if (
+      !selectionEdit ||
+      selectionSeconds !== null ||
+      selectionEdit.action === "查证" ||
+      !selectionEdit.suggestion
+    ) {
+      return;
+    }
     const applied = replaceInDraft(
       selectionEdit.sectionNo,
       selectionEdit.original,
@@ -2241,6 +2522,24 @@ export function WritingDesk({
       setNotice({ kind: "ok", text: "已替换选区，草稿正在保存。" });
       setSelectionEdit(null);
       setCanvasSelection(null);
+    }
+  }
+
+  async function copySelectionVerification() {
+    const verification = selectionEdit?.verify;
+    if (!verification) return;
+    const text = [
+      verification.verdict,
+      verification.explanation,
+      verification.sourceHint ? "来源线索：" + verification.sourceHint : "",
+    ]
+      .filter(Boolean)
+      .join("\n\n");
+    try {
+      await navigator.clipboard.writeText(text);
+      setNotice({ kind: "ok", text: "查证解释已复制。" });
+    } catch (error) {
+      setNotice({ kind: "err", text: "复制失败：" + errText(error) });
     }
   }
 
@@ -3616,29 +3915,55 @@ export function WritingDesk({
       </div>
 
       {selectionEdit ? (
-        <SelectionPreviewCard
-          edit={selectionEdit}
-          seconds={selectionSeconds}
-          stopping={selectionStopping}
-          onApply={applySelectionEdit}
-          onRegenerate={() => {
-            if (!selectionEdit || selectionSeconds !== null) return;
-            void runSelectionEdit(
-              selectionEdit.sectionNo,
-              selectionEdit.start,
-              selectionEdit.end,
-              selectionEdit.original,
-              selectionEdit.action,
-              selectionEdit.anchor,
-              selectionEdit.variant + 1,
-            );
-          }}
-          onCancel={() => {
-            setSelectionEdit(null);
-            setCanvasSelection(null);
-          }}
-          onStop={stopSelectionEdit}
-        />
+        selectionEdit.action === "查证" ? (
+          <SelectionVerifyCard
+            edit={selectionEdit}
+            seconds={selectionSeconds}
+            stopping={selectionStopping}
+            onCopy={() => void copySelectionVerification()}
+            onRegenerate={() => {
+              if (!selectionEdit || selectionSeconds !== null) return;
+              void runSelectionEdit(
+                selectionEdit.sectionNo,
+                selectionEdit.start,
+                selectionEdit.end,
+                selectionEdit.original,
+                selectionEdit.action,
+                selectionEdit.anchor,
+                selectionEdit.variant + 1,
+              );
+            }}
+            onClose={() => {
+              setSelectionEdit(null);
+              setCanvasSelection(null);
+            }}
+            onStop={stopSelectionEdit}
+          />
+        ) : (
+          <SelectionPreviewCard
+            edit={selectionEdit}
+            seconds={selectionSeconds}
+            stopping={selectionStopping}
+            onApply={applySelectionEdit}
+            onRegenerate={() => {
+              if (!selectionEdit || selectionSeconds !== null) return;
+              void runSelectionEdit(
+                selectionEdit.sectionNo,
+                selectionEdit.start,
+                selectionEdit.end,
+                selectionEdit.original,
+                selectionEdit.action,
+                selectionEdit.anchor,
+                selectionEdit.variant + 1,
+              );
+            }}
+            onCancel={() => {
+              setSelectionEdit(null);
+              setCanvasSelection(null);
+            }}
+            onStop={stopSelectionEdit}
+          />
+        )
       ) : null}
 
       <CanvasStatusBar
