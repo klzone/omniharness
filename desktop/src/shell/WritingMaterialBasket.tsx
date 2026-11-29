@@ -100,7 +100,7 @@ function MaterialRow({
       type="button"
       onClick={() => onOpen(item.material_id)}
       className={
-        "group w-full min-w-0 rounded-xl border px-3 py-2 text-left transition " +
+        "group w-full min-w-0 rounded-[3px] border px-3 py-2 text-left transition " +
         (item.review_status === "待审核"
           ? "border-amber-500/25 bg-amber-500/5 hover:bg-amber-500/10"
           : "border-surface-variant/25 bg-surface-container-low/40 hover:border-primary/25 hover:bg-surface-container-low")
@@ -504,7 +504,7 @@ export function WritingMaterialBasket() {
               type="button"
               onClick={() => void openOriginal()}
               disabled={busy || !source.entity.found}
-              className="mt-2 rounded-full border border-primary/30 px-2.5 py-1 text-[10.5px] text-primary transition hover:bg-primary/10 disabled:opacity-40"
+              className="mt-2 rounded-lg border border-primary/30 px-2.5 py-1 text-[10.5px] text-primary transition hover:bg-primary/10 disabled:opacity-40"
               data-material-open-source=""
             >
               打开原文
@@ -522,7 +522,7 @@ export function WritingMaterialBasket() {
                       type="button"
                       onClick={() => void openRelatedTask(entity)}
                       disabled={busy || !entity.found}
-                      className="max-w-full truncate rounded-full bg-surface-container px-2 py-0.5 text-[10px] text-on-surface-variant hover:bg-surface-container-high disabled:opacity-50"
+                      className="max-w-full truncate rounded-lg bg-surface-container px-2 py-0.5 text-[10px] text-on-surface-variant hover:bg-surface-container-high disabled:opacity-50"
                       data-hover-hint={entity.title ?? entity.id}
                     >
                       {entity.title ?? entity.id}
@@ -547,7 +547,7 @@ export function WritingMaterialBasket() {
                       type="button"
                       onClick={() => void openRelatedKnowledge(entity)}
                       disabled={busy || !entity.found}
-                      className="max-w-full truncate rounded-full bg-surface-container px-2 py-0.5 text-[10px] text-on-surface-variant hover:bg-surface-container-high disabled:opacity-50"
+                      className="max-w-full truncate rounded-lg bg-surface-container px-2 py-0.5 text-[10px] text-on-surface-variant hover:bg-surface-container-high disabled:opacity-50"
                       data-hover-hint={entity.title ?? entity.id}
                     >
                       {entity.title ?? entity.id}
@@ -592,7 +592,7 @@ export function WritingMaterialBasket() {
                   type="button"
                   onClick={() => void runReview(material.material_id, reviewAction, reason.trim())}
                   disabled={busy || !reason.trim()}
-                  className="rounded-full bg-on-surface px-3 py-1 text-[10.5px] text-inverse-on-surface disabled:opacity-40"
+                  className="rounded-lg bg-on-surface px-3 py-1 text-[10.5px] text-inverse-on-surface disabled:opacity-40"
                   data-material-review-submit={reviewAction}
                 >
                   提交{reviewActionLabel}
@@ -603,7 +603,7 @@ export function WritingMaterialBasket() {
                     setReviewAction(null);
                     setReason("");
                   }}
-                  className="rounded-full px-2.5 py-1 text-[10.5px] text-on-surface-variant hover:bg-surface-container"
+                  className="rounded-lg px-2.5 py-1 text-[10.5px] text-on-surface-variant hover:bg-surface-container"
                 >
                   取消
                 </button>
@@ -616,7 +616,7 @@ export function WritingMaterialBasket() {
                   type="button"
                   onClick={() => void runReview(material.material_id, "confirm")}
                   disabled={busy}
-                  className="rounded-full bg-primary px-3 py-1 text-[10.5px] text-on-primary transition hover:opacity-90 disabled:opacity-40"
+                  className="rounded-lg bg-primary px-3 py-1 text-[10.5px] text-on-primary transition hover:opacity-90 disabled:opacity-40"
                   data-material-review-action="confirm"
                 >
                   批准
@@ -630,7 +630,7 @@ export function WritingMaterialBasket() {
                     setReason("");
                   }}
                   disabled={busy}
-                  className="rounded-full border border-amber-500/35 px-3 py-1 text-[10.5px] text-amber-700 transition hover:bg-amber-500/10 disabled:opacity-40"
+                  className="rounded-lg border border-amber-500/35 px-3 py-1 text-[10.5px] text-amber-700 transition hover:bg-amber-500/10 disabled:opacity-40"
                   data-material-review-action="return"
                 >
                   退回
@@ -644,7 +644,7 @@ export function WritingMaterialBasket() {
                     setReason("");
                   }}
                   disabled={busy}
-                  className="rounded-full border border-error/30 px-3 py-1 text-[10.5px] text-error transition hover:bg-error-container/50 disabled:opacity-40"
+                  className="rounded-lg border border-error/30 px-3 py-1 text-[10.5px] text-error transition hover:bg-error-container/50 disabled:opacity-40"
                   data-material-review-action="reject"
                 >
                   拒绝
@@ -655,7 +655,7 @@ export function WritingMaterialBasket() {
                   type="button"
                   onClick={() => void runReview(material.material_id, "defer")}
                   disabled={busy}
-                  className="rounded-full px-3 py-1 text-[10.5px] text-on-surface-variant transition hover:bg-surface-container disabled:opacity-40"
+                  className="rounded-lg px-3 py-1 text-[10.5px] text-on-surface-variant transition hover:bg-surface-container disabled:opacity-40"
                   data-material-review-action="defer"
                 >
                   暂缓
@@ -671,7 +671,7 @@ export function WritingMaterialBasket() {
                   else setConfirmDelete(true);
                 }}
                 disabled={busy}
-                className="rounded-full border border-outline-variant/60 px-3 py-1 text-[10.5px] text-on-surface-variant transition hover:border-error/40 hover:text-error disabled:opacity-40"
+                className="rounded-lg border border-outline-variant/60 px-3 py-1 text-[10.5px] text-on-surface-variant transition hover:border-error/40 hover:text-error disabled:opacity-40"
                 data-material-delete=""
               >
                 {confirmDelete ? "确认移出？" : "移出素材库"}
@@ -680,7 +680,7 @@ export function WritingMaterialBasket() {
                 <button
                   type="button"
                   onClick={() => setConfirmDelete(false)}
-                  className="rounded-full px-2.5 py-1 text-[10.5px] text-outline hover:bg-surface-container"
+                  className="rounded-lg px-2.5 py-1 text-[10.5px] text-outline hover:bg-surface-container"
                 >
                   取消
                 </button>
@@ -719,7 +719,7 @@ export function WritingMaterialBasket() {
               onClick={() => setStatusFilter(null)}
               aria-pressed={statusFilter === null}
               className={
-                "rounded-full px-2.5 py-1 text-[10.5px] transition " +
+                "rounded-lg px-2.5 py-1 text-[10.5px] transition " +
                 (statusFilter === null
                   ? "bg-on-surface text-inverse-on-surface"
                   : "text-on-surface-variant hover:bg-surface-container")
@@ -734,7 +734,7 @@ export function WritingMaterialBasket() {
                 onClick={() => setStatusFilter(statusFilter === status ? null : status)}
                 aria-pressed={statusFilter === status}
                 className={
-                  "rounded-full px-2.5 py-1 text-[10.5px] transition " +
+                  "rounded-lg px-2.5 py-1 text-[10.5px] transition " +
                   (statusFilter === status
                     ? "bg-on-surface text-inverse-on-surface"
                     : "text-on-surface-variant hover:bg-surface-container")
@@ -747,7 +747,7 @@ export function WritingMaterialBasket() {
             <button
               type="button"
               onClick={() => setCreating((value) => !value)}
-              className="neu-chip ml-auto rounded-full px-2.5 py-1 text-[10.5px] text-primary"
+              className="neu-chip ml-auto rounded-lg px-2.5 py-1 text-[10.5px] text-primary"
               aria-expanded={creating}
               data-material-create-toggle=""
             >
@@ -756,7 +756,7 @@ export function WritingMaterialBasket() {
           </div>
 
           {creating ? (
-            <div className="mt-2 flex flex-col gap-1.5 rounded-xl border border-primary/20 bg-primary/5 p-2.5" data-material-create="">
+            <div className="mt-2 flex flex-col gap-1.5 rounded-[3px] border border-primary/20 bg-primary/5 p-2.5" data-material-create="">
               <input
                 value={draftTitle}
                 onChange={(event) => setDraftTitle(event.target.value)}
@@ -793,7 +793,7 @@ export function WritingMaterialBasket() {
                   type="button"
                   onClick={() => void saveCollection()}
                   disabled={busy || !draftContent.trim()}
-                  className="rounded-full bg-primary px-3 py-1 text-[10.5px] text-on-primary disabled:opacity-40"
+                  className="rounded-lg bg-primary px-3 py-1 text-[10.5px] text-on-primary disabled:opacity-40"
                   data-material-create-submit=""
                 >
                   收藏
@@ -801,7 +801,7 @@ export function WritingMaterialBasket() {
                 <button
                   type="button"
                   onClick={() => setCreating(false)}
-                  className="rounded-full px-2.5 py-1 text-[10.5px] text-on-surface-variant hover:bg-surface-container"
+                  className="rounded-lg px-2.5 py-1 text-[10.5px] text-on-surface-variant hover:bg-surface-container"
                 >
                   取消
                 </button>

@@ -130,7 +130,7 @@ export function WritingContinueCard({
         <p className="mt-3.5 text-[12px] text-outline leading-relaxed">正在读取本机成果…</p>
       ) : target ? (
         <div
-          className="mt-3.5 rounded-xl bg-[color:var(--od-neu-sunken)] shadow-[var(--od-neu-inset-1)] px-4 py-4"
+          className="mt-3.5 rounded-[3px] bg-[color:var(--od-neu-sunken)] shadow-[var(--od-neu-inset-1)] px-4 py-4"
           data-continue-target={target.relative_path}
         >
           <div className="flex items-center gap-1.5 flex-wrap">
@@ -151,13 +151,13 @@ export function WritingContinueCard({
           </p>
           <div className="mt-3 flex items-center gap-2">
             <button
-              className="px-3 py-1.5 rounded-full text-[11px] bg-on-surface text-inverse-on-surface hover:opacity-90"
+              className="px-3 py-1.5 rounded-lg text-[11px] bg-on-surface text-inverse-on-surface hover:opacity-90"
               onClick={() => onOpen(target.relative_path)}
             >
               打开这一稿
             </button>
             <button
-              className="px-3 py-1.5 rounded-full text-[11px] border border-primary/30 text-primary hover:bg-primary/10"
+              className="px-3 py-1.5 rounded-lg text-[11px] border border-primary/30 text-primary hover:bg-primary/10"
               onClick={onContinueThread}
               data-hover-hint="回首页，接着最近一段写作对话往下写"
             >
@@ -171,7 +171,7 @@ export function WritingContinueCard({
             <Icon name="edit" className="h-6 w-6" />
           </span>
           <button
-            className="mt-3 px-3.5 py-1.5 rounded-full text-[11px] bg-primary text-on-primary hover:opacity-90"
+            className="mt-3 px-3.5 py-1.5 rounded-lg text-[11px] bg-primary text-on-primary hover:opacity-90"
             onClick={onNewThread}
           >
             去写作
@@ -224,7 +224,7 @@ export function WritingInspirationShelf({
               <div className="flex items-start gap-1">
                 <button
                   onClick={() => onOpenThread(t.id)}
-                  className="group min-w-0 flex-1 text-left rounded-xl px-2.5 py-2 hover:bg-surface-container-low border border-transparent hover:border-primary/20"
+                  className="group min-w-0 flex-1 text-left rounded-[3px] px-2.5 py-2 hover:bg-surface-container-low border border-transparent hover:border-primary/20"
                   data-hover-hint={t.title}
                   data-inspiration-thread={t.id}
                 >
@@ -246,7 +246,7 @@ export function WritingInspirationShelf({
                 {onUseForWriting ? (
                   <button
                     type="button"
-                    className="shrink-0 self-center rounded-full px-2 py-1 text-[9.5px] text-primary hover:bg-primary/10"
+                    className="shrink-0 self-center rounded-lg px-2 py-1 text-[9.5px] text-primary hover:bg-primary/10"
                     onClick={() => onUseForWriting(t)}
                     data-use-thread-for-writing={t.id}
                     data-hover-hint="把这段对话带入写作台，作为新写作需求"
@@ -342,7 +342,7 @@ export function WritingPipeline({
   }, [wantedKey]);
 
   const chip = (active: boolean) =>
-    "px-2.5 py-1 rounded-full text-[11px] leading-none transition border " +
+    "px-2.5 py-1 rounded-lg text-[11px] leading-none transition border " +
     (active
       ? "bg-on-surface text-inverse-on-surface border-on-surface"
       : "bg-surface-container-low text-on-surface-variant border-transparent hover:bg-surface-container");
@@ -444,7 +444,7 @@ export function WritingPipeline({
               data-status-filter={s.key}
               data-hover-hint={s.hint}
               className={
-                "relative text-left rounded-xl border px-3 py-2.5 transition min-w-0 " +
+                "relative text-left rounded-[3px] border px-3 py-2.5 transition min-w-0 " +
                 (active
                   ? "ring-2 ring-offset-1 ring-on-surface/25 " + tone
                   : tone + " hover:brightness-[0.99] hover:ring-1 hover:ring-on-surface/10")
@@ -487,7 +487,7 @@ export function WritingPipeline({
         {stale.length > 0 ? (
           <button
             className={
-              "shrink-0 ml-auto text-[10.5px] rounded-full px-2 py-0.5 border transition " +
+              "shrink-0 ml-auto text-[10.5px] rounded-lg px-2 py-0.5 border transition " +
               (staleOnly
                 ? "bg-amber-500/15 text-amber-700 border-amber-500/30"
                 : "text-amber-700 border-amber-500/20 hover:bg-amber-500/10")
@@ -519,7 +519,7 @@ export function WritingPipeline({
                   <button
                     onClick={() => onOpen(f.relative_path)}
                     className={
-                      "group w-full text-left rounded-xl border px-3.5 py-2.5 min-w-0 transition " +
+                      "group w-full text-left rounded-[3px] border px-3.5 py-2.5 min-w-0 transition " +
                       (staleFile
                         ? "border-amber-500/20 bg-amber-500/5 hover:bg-amber-500/10"
                         : "border-surface-variant/25 bg-surface-container-low/40 hover:bg-surface-container-low hover:border-primary/25")

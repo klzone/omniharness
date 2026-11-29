@@ -27,13 +27,13 @@ type Phase = "idle" | "prepare" | "model" | "confirm";
 type Peek = { title: string; body: string };
 
 const CARD =
-  "bg-[color:var(--od-neu-surface-high)] border border-[color:var(--od-neu-line)] rounded-xl shadow-[var(--od-neu-raise-2)]";
+  "bg-[color:var(--od-neu-surface-high)] border border-[color:var(--od-neu-line)] rounded-[12px] shadow-[var(--od-neu-raise-2)]";
 const FIELD_BASE =
   "neu-inset-field w-full px-2.5 py-1.5 text-[11.5px] leading-relaxed text-on-surface outline-none placeholder:text-outline/70 disabled:opacity-70";
 const FIELD = FIELD_BASE + " rounded-lg";
 const FIELD_AREA = FIELD_BASE + " rounded-[2px]";
 const SECTION_BUTTON =
-  "w-full rounded-xl border px-2.5 py-2 text-left transition ";
+  "w-full rounded-[3px] border px-2.5 py-2 text-left transition ";
 
 const sleep = (ms: number) => new Promise((resolve) => window.setTimeout(resolve, ms));
 
@@ -555,7 +555,7 @@ export function WritingOutlineEditor({
             {!locked ? (
               <button
                 type="button"
-                className="ml-auto inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] text-primary hover:bg-primary/10 disabled:opacity-40"
+                className="ml-auto inline-flex items-center gap-1 rounded-lg px-2 py-0.5 text-[10px] text-primary hover:bg-primary/10 disabled:opacity-40"
                 onClick={addSection}
                 disabled={!outline || busy}
                 data-outline-add=""
@@ -631,7 +631,7 @@ export function WritingOutlineEditor({
                     type="button"
                     onClick={requestGenerate}
                     disabled={busy}
-                    className="inline-flex items-center gap-1.5 rounded-full bg-primary px-3.5 py-1.5 text-[11.5px] text-on-primary hover:opacity-90 disabled:opacity-50"
+                    className="inline-flex items-center gap-1.5 rounded-lg bg-primary px-3.5 py-1.5 text-[11.5px] text-on-primary hover:opacity-90 disabled:opacity-50"
                     data-outline-generate=""
                   >
                     <Icon name="spark" className="h-3.5 w-3.5" />
@@ -674,7 +674,7 @@ export function WritingOutlineEditor({
                         <button
                           type="button"
                           onClick={() => removeSection(selected.no)}
-                          className="ml-auto rounded-full px-2 py-0.5 text-[10px] text-error hover:bg-error-container/40"
+                          className="ml-auto rounded-lg px-2 py-0.5 text-[10px] text-error hover:bg-error-container/40"
                           data-outline-remove=""
                         >
                           删除本章
@@ -759,7 +759,7 @@ export function WritingOutlineEditor({
                         value={regenFrom}
                         onChange={(event) => setRegenFrom(Number(event.target.value))}
                         disabled={busy}
-                        className="rounded-full border border-outline-variant/60 bg-transparent px-2.5 py-1 text-[10.5px] text-on-surface-variant"
+                        className="rounded-lg border border-outline-variant/60 bg-transparent px-2.5 py-1 text-[10.5px] text-on-surface-variant"
                         aria-label="部分重写起点"
                         data-outline-regen-from=""
                       >
@@ -775,7 +775,7 @@ export function WritingOutlineEditor({
                       type="button"
                       onClick={requestGenerate}
                       disabled={busy}
-                      className="inline-flex items-center gap-1.5 rounded-full border border-outline-variant/60 px-3 py-1 text-[11px] text-on-surface-variant hover:border-primary hover:text-primary disabled:opacity-50"
+                      className="inline-flex items-center gap-1.5 rounded-lg border border-outline-variant/60 px-3 py-1 text-[11px] text-on-surface-variant hover:border-primary hover:text-primary disabled:opacity-50"
                       data-outline-regenerate=""
                     >
                       <Icon name="refresh" className="h-3.5 w-3.5" />
@@ -787,7 +787,7 @@ export function WritingOutlineEditor({
                     type="button"
                     onClick={() => void confirmOutline()}
                     disabled={busy}
-                    className="inline-flex items-center gap-1.5 rounded-full bg-on-surface px-3.5 py-1.5 text-[11px] text-inverse-on-surface hover:opacity-90 disabled:opacity-50"
+                    className="inline-flex items-center gap-1.5 rounded-lg bg-on-surface px-3.5 py-1.5 text-[11px] text-inverse-on-surface hover:opacity-90 disabled:opacity-50"
                     data-outline-confirm=""
                   >
                     <Icon name="check" className="h-3.5 w-3.5" />
@@ -819,7 +819,7 @@ export function WritingOutlineEditor({
                     key={id}
                     type="button"
                     onClick={() => void openMaterial(id)}
-                    className="w-full rounded-lg border border-surface-variant/25 bg-surface-container-low/40 px-2 py-1.5 text-left hover:border-primary/25 hover:bg-surface-container-low"
+                    className="w-full rounded-[3px] border border-surface-variant/25 bg-surface-container-low/40 px-2 py-1.5 text-left hover:border-primary/25 hover:bg-surface-container-low"
                     data-outline-material={id}
                   >
                     <span className="block truncate text-[11px] font-medium text-on-surface">
@@ -835,7 +835,7 @@ export function WritingOutlineEditor({
                     key={id}
                     type="button"
                     onClick={() => void openKnowledge(id)}
-                    className="w-full rounded-lg border border-surface-variant/25 bg-surface-container-low/40 px-2 py-1.5 text-left hover:border-primary/25 hover:bg-surface-container-low"
+                    className="w-full rounded-[3px] border border-surface-variant/25 bg-surface-container-low/40 px-2 py-1.5 text-left hover:border-primary/25 hover:bg-surface-container-low"
                     data-outline-knowledge={id}
                   >
                     <span className="block truncate text-[11px] font-medium text-on-surface">{id}</span>

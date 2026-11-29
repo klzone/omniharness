@@ -289,7 +289,7 @@ export function WritingVersionPanel({
         <p className="text-[11px] text-outline">正在读取版本记录…</p>
       ) : versions.length === 0 ? (
         <div
-          className="rounded-xl border border-[color:var(--od-neu-line)] bg-[color:var(--od-neu-surface-high)] px-5 py-9 text-center text-[12px] text-outline"
+          className="rounded-[12px] border border-[color:var(--od-neu-line)] bg-[color:var(--od-neu-surface-high)] px-5 py-9 text-center text-[12px] text-outline"
           data-version-empty="no-versions"
         >
           还没有版本快照。确认大纲或正文后会生成。
@@ -300,7 +300,7 @@ export function WritingVersionPanel({
             {versions.map((version) => (
               <article
                 key={version.version}
-                className="rounded-xl border border-surface-variant/25 bg-surface-container-low/35 px-3 py-2"
+                className="rounded-[3px] border border-surface-variant/25 bg-surface-container-low/35 px-3 py-2"
                 data-version-item={version.version}
               >
                 <div className="flex flex-wrap items-center gap-1.5">

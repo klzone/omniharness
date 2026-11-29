@@ -177,7 +177,7 @@ export function WritingArchivePanel({
         </p>
       ) : null}
 
-      <section aria-label="导出清单" className="rounded-xl bg-surface-container-low/50 px-3 py-2.5" data-archive-exports>
+      <section aria-label="导出清单" className="rounded-[3px] bg-surface-container-low/50 px-3 py-2.5" data-archive-exports>
         <div className="flex flex-wrap items-baseline gap-x-2 gap-y-1">
           <h3 className="text-[12px] font-semibold text-on-surface">导出</h3>
           <span className="mono text-[9.5px] text-outline">
@@ -192,7 +192,7 @@ export function WritingArchivePanel({
             {association.export_receipts.map((receipt, index) => (
               <div
                 key={`${receipt.format}-${receipt.at}-${index}`}
-                className="rounded-lg bg-[color:var(--od-neu-surface-high)] px-2.5 py-1.5"
+                className="rounded-[3px] bg-[color:var(--od-neu-surface-high)] px-2.5 py-1.5"
                 data-archive-export-format={receipt.format}
               >
                 <span className="mono text-[10px] text-on-surface">{receipt.format}</span>
@@ -211,7 +211,7 @@ export function WritingArchivePanel({
       </section>
 
       {association ? (
-        <section aria-label="归档关联" className="rounded-xl bg-surface-container-low/50 px-3 py-2.5" data-archive-association>
+        <section aria-label="归档关联" className="rounded-[3px] bg-surface-container-low/50 px-3 py-2.5" data-archive-association>
           <div className="flex flex-wrap items-baseline gap-x-2 gap-y-1 text-[10px] text-on-surface-variant">
             <span>素材 {association.selected_material_ids.length}</span>
             <span>知识 {association.selected_knowledge_ids.length}</span>
@@ -235,7 +235,7 @@ export function WritingArchivePanel({
       ) : null}
 
       {status === "已定稿" || status === "已归档" ? (
-        <section aria-label="知识回流" className="rounded-xl bg-surface-container-low/50 px-3 py-2.5" data-knowledge-feedback>
+        <section aria-label="知识回流" className="rounded-[3px] bg-surface-container-low/50 px-3 py-2.5" data-knowledge-feedback>
           <div className="flex flex-wrap items-baseline gap-x-2">
             <h3 className="text-[12px] font-semibold text-on-surface">知识回流</h3>
             <span className="text-[9.5px] text-outline">勾选后可复用内容</span>
@@ -258,7 +258,7 @@ export function WritingArchivePanel({
               {candidates.map((candidate, index) => (
                 <label
                   key={`${candidate.title}-${index}`}
-                  className="flex cursor-pointer items-start gap-2 rounded-lg bg-[color:var(--od-neu-surface-high)] px-2.5 py-1.5"
+                  className="flex cursor-pointer items-start gap-2 rounded-[3px] bg-[color:var(--od-neu-surface-high)] px-2.5 py-1.5"
                   data-knowledge-feedback-candidate={index}
                 >
                   <input

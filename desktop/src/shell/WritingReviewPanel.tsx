@@ -414,7 +414,7 @@ export function WritingReviewPanel({ writingId, onApplied, onOpenVersions }: Wri
       ) : null}
 
       {findings === null && !busy ? (
-        <div className="rounded-xl border border-dashed border-outline-variant/50 px-3 py-5" data-review-empty="no-result">
+        <div className="rounded-[12px] border border-dashed border-outline-variant/50 px-3 py-5" data-review-empty="no-result">
           <p className="text-[12px] text-on-surface-variant">还没有审阅结果。</p>
           <p className="mt-1 text-[11px] text-outline">
             按十维检查当前已确认正文，AI 只提出问题，不改正文。选中一条问题后先生成修订预览。
@@ -440,7 +440,7 @@ export function WritingReviewPanel({ writingId, onApplied, onOpenVersions }: Wri
             return (
               <article
                 key={key}
-                className="rounded-xl border border-[color:var(--od-neu-line)] bg-[color:var(--od-neu-surface-high)] px-3 py-2.5 shadow-[var(--od-neu-raise-2)]"
+                className="rounded-[3px] border border-[color:var(--od-neu-line)] bg-[color:var(--od-neu-surface-high)] px-3 py-2.5 shadow-[var(--od-neu-raise-2)]"
                 data-review-finding={key}
                 data-review-dimension={finding.dimension}
               >

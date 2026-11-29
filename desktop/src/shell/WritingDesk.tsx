@@ -1350,7 +1350,7 @@ function LibraryDrawer({
           ) : tab === "tasks" ? (
             <>
               {task ? (
-                <div className="mb-3 flex items-center gap-2 rounded-lg bg-[color:var(--od-neu-sunken)] px-3 py-2 shadow-[var(--od-neu-inset-1)]">
+                <div className="mb-3 flex items-center gap-2 rounded-[3px] bg-[color:var(--od-neu-sunken)] px-3 py-2 shadow-[var(--od-neu-inset-1)]">
                   <span className="shrink-0 text-[9.5px] text-[color:var(--od-neu-ink-3)]">继续上次</span>
                   <span className="min-w-0 flex-1 truncate text-[11px] font-medium text-[color:var(--od-neu-ink)]">
                     {task.title}

@@ -32,7 +32,7 @@ type DraftOrigin = "generated" | "revised";
 type Peek = { title: string; body: string };
 
 const CARD =
-  "bg-[color:var(--od-neu-surface-high)] border border-[color:var(--od-neu-line)] rounded-xl shadow-[var(--od-neu-raise-2)]";
+  "bg-[color:var(--od-neu-surface-high)] border border-[color:var(--od-neu-line)] rounded-[12px] shadow-[var(--od-neu-raise-2)]";
 const FIELD_BASE =
   "neu-inset-field w-full px-2.5 py-1.5 text-[11.5px] leading-relaxed text-on-surface outline-none placeholder:text-outline/70 disabled:opacity-70";
 const FIELD = FIELD_BASE + " rounded-lg";
@@ -663,7 +663,7 @@ export function WritingSectionEditor({
                     type="button"
                     onClick={() => setSelectedNo(section.no)}
                     className={
-                      "w-full rounded-xl border px-2.5 py-2 text-left transition " +
+                      "w-full rounded-[3px] border px-2.5 py-2 text-left transition " +
                       (active
                         ? "border-primary/20 bg-primary/5"
                         : "border-transparent hover:bg-surface-container-low")
@@ -772,7 +772,7 @@ export function WritingSectionEditor({
                         type="button"
                         onClick={() => void confirmDraft()}
                         disabled={busy}
-                        className="inline-flex items-center gap-1.5 rounded-full bg-on-surface px-3 py-1.5 text-[11px] text-inverse-on-surface hover:opacity-90 disabled:opacity-50"
+                        className="inline-flex items-center gap-1.5 rounded-lg bg-on-surface px-3 py-1.5 text-[11px] text-inverse-on-surface hover:opacity-90 disabled:opacity-50"
                         data-section-confirm=""
                       >
                         <Icon name="check" className="h-3.5 w-3.5" />
@@ -785,7 +785,7 @@ export function WritingSectionEditor({
                           setAiDraftText(null);
                         }}
                         disabled={busy}
-                        className="rounded-full px-2.5 py-1 text-[10.5px] text-outline hover:bg-surface-container disabled:opacity-50"
+                        className="rounded-lg px-2.5 py-1 text-[10.5px] text-outline hover:bg-surface-container disabled:opacity-50"
                         data-section-discard=""
                       >
                         丢弃
@@ -818,7 +818,7 @@ export function WritingSectionEditor({
                 ) : null}
 
                 {!draft && !confirmedContent ? (
-                  <div className="rounded-xl border border-dashed border-outline-variant/50 px-3 py-5" data-section-empty="">
+                  <div className="rounded-[12px] border border-dashed border-outline-variant/50 px-3 py-5" data-section-empty="">
                     <p className="text-[12px] text-on-surface-variant">本章还没有稿件。</p>
                     <p className="mt-1 text-[11px] text-outline">生成后先以 AI 建议预览，确认后才写入正文。</p>
                   </div>
@@ -829,7 +829,7 @@ export function WritingSectionEditor({
                     type="button"
                     onClick={() => void generateSection()}
                     disabled={busy}
-                    className="inline-flex items-center gap-1.5 rounded-full bg-primary px-3.5 py-1.5 text-[11.5px] text-on-primary hover:opacity-90 disabled:opacity-50"
+                    className="inline-flex items-center gap-1.5 rounded-lg bg-primary px-3.5 py-1.5 text-[11.5px] text-on-primary hover:opacity-90 disabled:opacity-50"
                     data-section-generate=""
                   >
                     <Icon name="spark" className="h-3.5 w-3.5" />
@@ -889,7 +889,7 @@ export function WritingSectionEditor({
                         type="button"
                         onClick={() => void reviseSection()}
                         disabled={busy}
-                        className="inline-flex items-center gap-1.5 rounded-full border border-primary/30 px-3 py-1 text-[11px] text-primary hover:bg-primary/10 disabled:opacity-50"
+                        className="inline-flex items-center gap-1.5 rounded-lg border border-primary/30 px-3 py-1 text-[11px] text-primary hover:bg-primary/10 disabled:opacity-50"
                         data-section-revise=""
                       >
                         <Icon name="refresh" className="h-3.5 w-3.5" />
@@ -943,7 +943,7 @@ export function WritingSectionEditor({
                     <button
                       type="button"
                       onClick={() => void openMaterial(row.id)}
-                      className="min-w-0 flex-1 rounded-lg border border-surface-variant/25 bg-surface-container-low/40 px-2 py-1.5 text-left hover:border-primary/25 hover:bg-surface-container-low"
+                      className="min-w-0 flex-1 rounded-[3px] border border-surface-variant/25 bg-surface-container-low/40 px-2 py-1.5 text-left hover:border-primary/25 hover:bg-surface-container-low"
                       data-section-material={row.id}
                     >
                       <span className="block truncate text-[11px] font-medium text-on-surface">{row.title}</span>
@@ -951,7 +951,7 @@ export function WritingSectionEditor({
                     </button>
                     <button
                       type="button"
-                      className="shrink-0 self-center rounded-full px-2 py-1 text-[10px] text-outline hover:bg-surface-container"
+                      className="shrink-0 self-center rounded-lg px-2 py-1 text-[10px] text-outline hover:bg-surface-container"
                       disabled={mappingBusy}
                       onClick={() =>
                         void updateSectionMaterials(effectiveMaterialIds.filter((id) => id !== row.id))
@@ -967,7 +967,7 @@ export function WritingSectionEditor({
                     key={id}
                     type="button"
                     onClick={() => void openKnowledge(id)}
-                    className="w-full rounded-lg border border-surface-variant/25 bg-surface-container-low/40 px-2 py-1.5 text-left hover:border-primary/25 hover:bg-surface-container-low"
+                    className="w-full rounded-[3px] border border-surface-variant/25 bg-surface-container-low/40 px-2 py-1.5 text-left hover:border-primary/25 hover:bg-surface-container-low"
                     data-section-knowledge={id}
                   >
                     <span className="block truncate text-[11px] font-medium text-on-surface">{id}</span>
@@ -992,13 +992,13 @@ export function WritingSectionEditor({
               <div className="space-y-1">
                 {libraryRows.map((row) => (
                   <div key={row.id} className="flex items-stretch gap-1">
-                    <span className="min-w-0 flex-1 rounded-lg border border-surface-variant/25 bg-surface-container-low/40 px-2 py-1.5">
+                    <span className="min-w-0 flex-1 rounded-[3px] border border-surface-variant/25 bg-surface-container-low/40 px-2 py-1.5">
                       <span className="block truncate text-[10.5px] font-medium text-on-surface">{row.title}</span>
                       <span className="mt-0.5 block truncate text-[9.5px] text-outline">{row.summary || row.id}</span>
                     </span>
                     <button
                       type="button"
-                      className="shrink-0 self-center rounded-full px-2 py-1 text-[10px] text-primary hover:bg-primary/10"
+                      className="shrink-0 self-center rounded-lg px-2 py-1 text-[10px] text-primary hover:bg-primary/10"
                       disabled={mappingBusy}
                       onClick={() =>
                         void updateSectionMaterials([...effectiveMaterialIds, row.id])
@@ -1036,7 +1036,7 @@ export function WritingSectionEditor({
                   return (
                     <div
                       key={String(citation.source_kind) + "-" + citation.source_id + "-" + index}
-                      className="rounded-lg border border-surface-variant/25 bg-surface-container-low/40 px-2 py-1.5"
+                      className="rounded-[3px] border border-surface-variant/25 bg-surface-container-low/40 px-2 py-1.5"
                       data-section-citation={index}
                     >
                       <div className="flex items-baseline gap-1.5">

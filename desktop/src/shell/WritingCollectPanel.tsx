@@ -462,7 +462,7 @@ export function WritingCollectPanel({
 
       {/* 联网检索：检索词预填主题；选中后先读全文，再一次完成落盘、确认与采纳。 */}
       <section
-        className="rounded-xl border border-[color:var(--od-neu-line)] bg-[color:var(--od-neu-surface)] px-3 py-3"
+        className="rounded-[3px] border border-[color:var(--od-neu-line)] bg-[color:var(--od-neu-surface)] px-3 py-3"
         data-writing-websearch=""
       >
         <div className="flex items-baseline gap-2">
@@ -508,7 +508,7 @@ export function WritingCollectPanel({
               return (
                 <li
                   key={key}
-                  className="rounded-lg border border-[color:var(--od-neu-line)] bg-[color:var(--od-neu-surface-high)] px-3 py-2"
+                  className="rounded-[3px] border border-[color:var(--od-neu-line)] bg-[color:var(--od-neu-surface-high)] px-3 py-2"
                   data-writing-websearch-item={key}
                 >
                   <div className="text-[12px] font-medium leading-snug text-[color:var(--od-neu-ink)] break-words">
@@ -572,7 +572,7 @@ export function WritingCollectPanel({
           </p>
         ) : null}
         <details
-          className="rounded-xl border border-[color:var(--od-neu-line)] bg-[color:var(--od-neu-surface)] px-3 py-2.5"
+          className="rounded-[3px] border border-[color:var(--od-neu-line)] bg-[color:var(--od-neu-surface)] px-3 py-2.5"
           data-writing-worklog-candidates=""
         >
           <summary className="cursor-pointer text-[12.5px] font-semibold text-[color:var(--od-neu-ink)]">
@@ -607,7 +607,7 @@ export function WritingCollectPanel({
               {worklogData.items.map((item) => (
                 <li
                   key={item.record_id}
-                  className="rounded-lg border border-[color:var(--od-neu-line)] bg-[color:var(--od-neu-surface-high)] px-2.5 py-2"
+                  className="rounded-[3px] border border-[color:var(--od-neu-line)] bg-[color:var(--od-neu-surface-high)] px-2.5 py-2"
                   data-writing-worklog-candidate={item.record_id}
                 >
                   <label className="flex cursor-pointer items-start gap-2">
@@ -656,7 +656,7 @@ export function WritingCollectPanel({
         </details>
 
         <details
-          className="rounded-xl border border-[color:var(--od-neu-line)] bg-[color:var(--od-neu-surface)] px-3 py-2.5"
+          className="rounded-[3px] border border-[color:var(--od-neu-line)] bg-[color:var(--od-neu-surface)] px-3 py-2.5"
           data-writing-task-candidates=""
         >
           <summary className="cursor-pointer text-[12.5px] font-semibold text-[color:var(--od-neu-ink)]">
@@ -691,7 +691,7 @@ export function WritingCollectPanel({
               {taskData.items.map((item) => (
                 <li
                   key={item.task_id}
-                  className="rounded-lg border border-[color:var(--od-neu-line)] bg-[color:var(--od-neu-surface-high)] px-2.5 py-2"
+                  className="rounded-[3px] border border-[color:var(--od-neu-line)] bg-[color:var(--od-neu-surface-high)] px-2.5 py-2"
                   data-writing-task-candidate={item.task_id}
                 >
                   <label className="flex cursor-pointer items-start gap-2">
@@ -745,7 +745,7 @@ export function WritingCollectPanel({
           正在检索素材…
         </p>
       ) : !data || data.items.length === 0 ? (
-        <div className="rounded-xl bg-[color:var(--od-neu-sunken)] px-4 py-6 text-center text-[11px] leading-relaxed text-[color:var(--od-neu-ink-3)]">
+        <div className="rounded-[12px] bg-[color:var(--od-neu-sunken)] px-4 py-6 text-center text-[11px] leading-relaxed text-[color:var(--od-neu-ink-3)]">
           还没有推荐候选。可以先联网检索，或在素材库补充素材。
         </div>
       ) : (
@@ -756,7 +756,7 @@ export function WritingCollectPanel({
             return (
               <article
                 key={item.kind + ":" + id}
-                className="rounded-xl border border-[color:var(--od-neu-line)] bg-[color:var(--od-neu-surface)] px-3 py-2.5 shadow-[var(--od-neu-raise-1)]"
+                className="rounded-[3px] border border-[color:var(--od-neu-line)] bg-[color:var(--od-neu-surface)] px-3 py-2.5 shadow-[var(--od-neu-raise-1)]"
                 data-writing-collect-item={id}
                 data-writing-collect-selected={item.selected ? "true" : "false"}
               >

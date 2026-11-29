@@ -63,7 +63,7 @@ const FIELD_BASE =
 const FIELD = FIELD_BASE + " rounded-lg";
 const FIELD_AREA = FIELD_BASE + " rounded-[2px]";
 const BTN_PRIMARY =
-  "rounded-full bg-primary px-4 py-1.5 text-[12.5px] text-on-primary transition hover:opacity-90 disabled:opacity-40";
+  "rounded-lg bg-primary px-4 py-1.5 text-[12.5px] text-on-primary transition hover:opacity-90 disabled:opacity-40";
 
 const sleep = (ms: number) => new Promise((resolve) => window.setTimeout(resolve, ms));
 
@@ -184,7 +184,7 @@ function TaskRow({ task, onOpen }: { task: WritingTask; onOpen: (id: string) => 
       type="button"
       onClick={() => onOpen(task.writing_id)}
       className={
-        "group w-full min-w-0 rounded-xl border px-3 py-2 text-left transition " +
+        "group w-full min-w-0 rounded-[3px] border px-3 py-2 text-left transition " +
         (closed
           ? "border-surface-variant/20 bg-surface-container-low/30 hover:border-primary/20 hover:bg-surface-container-low"
           : "border-surface-variant/25 bg-surface-container-low/40 hover:border-primary/25 hover:bg-surface-container-low")
@@ -474,7 +474,7 @@ export function WritingWorkbench({
         </div>
       ) : null}
 
-      <section className="rounded-xl border border-primary/20 bg-primary/5 p-2.5" data-writing-create="">
+      <section className="rounded-[3px] border border-primary/20 bg-primary/5 p-2.5" data-writing-create="">
         {draft ? (
           <div className="flex flex-col gap-2" data-writing-draft="">
             <div className="flex items-center gap-1.5">
@@ -557,7 +557,7 @@ export function WritingWorkbench({
               />
             </div>
 
-            <details className="rounded-lg border border-surface-variant/25 bg-surface-container-low/40 px-2 py-1.5">
+            <details className="rounded-[3px] border border-surface-variant/25 bg-surface-container-low/40 px-2 py-1.5">
               <summary className="cursor-pointer text-[11.5px] text-outline">补充条件：主题、目的、受众、风格</summary>
               <div className="mt-1.5 grid grid-cols-1 sm:grid-cols-2 gap-1.5">
                 <input
@@ -658,7 +658,7 @@ export function WritingWorkbench({
             </div>
 
             {sourceText ? (
-              <details className="rounded-lg border border-surface-variant/25 bg-surface-container-low/40 px-2 py-1.5">
+              <details className="rounded-[3px] border border-surface-variant/25 bg-surface-container-low/40 px-2 py-1.5">
                 <summary className="cursor-pointer text-[11px] text-outline">
                   查看原始需求（{sourceText.length} 字）
                 </summary>
@@ -720,7 +720,7 @@ export function WritingWorkbench({
             onClick={() => setTypeFilter(null)}
             aria-pressed={typeFilter === null}
             className={
-              "rounded-full px-3 py-1.5 text-[11.5px] transition " +
+              "rounded-lg px-3 py-1.5 text-[11.5px] transition " +
               (typeFilter === null
                 ? "bg-on-surface text-inverse-on-surface"
                 : "text-on-surface-variant hover:bg-surface-container")
@@ -735,7 +735,7 @@ export function WritingWorkbench({
               onClick={() => setTypeFilter(typeFilter === type ? null : type)}
               aria-pressed={typeFilter === type}
               className={
-                "rounded-full px-3 py-1.5 text-[11.5px] transition " +
+                "rounded-lg px-3 py-1.5 text-[11.5px] transition " +
                 (typeFilter === type
                   ? "bg-on-surface text-inverse-on-surface"
                   : "text-on-surface-variant hover:bg-surface-container")
@@ -748,7 +748,7 @@ export function WritingWorkbench({
           <button
             type="button"
             onClick={() => setReloadTick((n) => n + 1)}
-            className="ml-auto rounded-full px-3 py-1.5 text-[11.5px] text-outline transition hover:bg-surface-container"
+            className="ml-auto rounded-lg px-3 py-1.5 text-[11.5px] text-outline transition hover:bg-surface-container"
             data-writing-refresh=""
           >
             刷新
@@ -973,7 +973,7 @@ export function WritingThinkPanel({
 
   return (
     <div className={"flex min-h-0 flex-col gap-3 " + (className ?? "")} data-writing-think="">
-      <section className="rounded-xl border border-[color:var(--od-neu-line)] bg-[color:var(--od-neu-surface-high)] p-3 shadow-[var(--od-neu-raise-2)]">
+      <section className="rounded-[12px] border border-[color:var(--od-neu-line)] bg-[color:var(--od-neu-surface-high)] p-3 shadow-[var(--od-neu-raise-2)]">
         <div className="flex items-baseline gap-2">
           <h3 className="text-[13px] font-semibold text-on-surface">写前思考</h3>
           {meta ? (
@@ -1037,7 +1037,7 @@ export function WritingThinkPanel({
                       aria-pressed={checked}
                       onClick={() => setPointChoice(toggle(pointChoice, index))}
                       className={
-                        "flex w-full items-start gap-2 rounded-xl border px-2.5 py-2 text-left text-[11.5px] leading-relaxed transition " +
+                        "flex w-full items-start gap-2 rounded-[3px] border px-2.5 py-2 text-left text-[11.5px] leading-relaxed transition " +
                         (checked
                           ? "border-[color:var(--od-neu-accent)] bg-primary/10 text-on-surface"
                           : "border-[color:var(--od-neu-line)] bg-[color:var(--od-neu-surface)] text-on-surface-variant")
@@ -1068,7 +1068,7 @@ export function WritingThinkPanel({
                       aria-pressed={checked}
                       onClick={() => setViewpointChoice(toggle(viewpointChoice, index))}
                       className={
-                        "w-full rounded-xl border px-2.5 py-2 text-left transition " +
+                        "w-full rounded-[3px] border px-2.5 py-2 text-left transition " +
                         (checked
                           ? "border-[color:var(--od-neu-accent)] bg-primary/10"
                           : "border-[color:var(--od-neu-line)] bg-[color:var(--od-neu-surface)]")
@@ -1138,7 +1138,7 @@ export function WritingThinkPanel({
               {result.outline_options.map((option, index) => (
                 <div
                   key={index}
-                  className="rounded-xl border border-[color:var(--od-neu-line)] bg-[color:var(--od-neu-surface)] p-2.5"
+                  className="rounded-[3px] border border-[color:var(--od-neu-line)] bg-[color:var(--od-neu-surface)] p-2.5"
                   data-writing-think-option={index}
                 >
                   <div className="flex items-baseline gap-2">
@@ -1286,7 +1286,7 @@ function TaskDetail({
             aria-selected={tab === item.key}
             onClick={() => setTab(item.key)}
             className={
-              "rounded-full px-3 py-1.5 text-[12px] transition " +
+              "rounded-lg px-3 py-1.5 text-[12px] transition " +
               (tab === item.key
                 ? "bg-on-surface text-inverse-on-surface"
                 : "text-on-surface-variant hover:bg-surface-container")
