@@ -1,4 +1,4 @@
-import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
+import { type ReactNode, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 
 import { getCurrentWindow } from "@tauri-apps/api/window";
 
@@ -43,6 +43,11 @@ import { WritingSectionEditor } from "./WritingSectionEditor";
 import { WritingVersionPanel } from "./WritingVersionPanel";
 import { WritingThinkPanel, WritingWorkbench } from "./WritingWorkbench";
 import { runWritingPrompt, WritingAssistantRail } from "./WritingAssistantRail";
+import {
+  placeFloatingCard,
+  useFollowAnchor,
+  type SelectionAnchor,
+} from "./selectionAnchor";
 import {
   WritingSubmitSettingsContext,
   type WritingSubmitSettings,
@@ -129,7 +134,7 @@ type SelectionEdit = {
   original: string;
   suggestion: string;
   action: string;
-  anchor: { x: number; y: number };
+  anchor: SelectionAnchor;
   variant: number;
   error: string | null;
 };
@@ -170,11 +175,31 @@ function SelectionPreviewCard({
   onStop: () => void;
 }) {
   const busy = seconds !== null;
-  const width = Math.min(440, Math.max(320, window.innerWidth - 32));
-  const left = Math.min(Math.max(12, edit.anchor.x - 40), Math.max(12, window.innerWidth - width - 16));
-  const top = Math.min(Math.max(12, edit.anchor.y + 16), Math.max(12, window.innerHeight - 260));
+  const anchorPoint = useFollowAnchor(edit.anchor);
+  const cardRef = useRef<HTMLDivElement | null>(null);
+  const [cardHeight, setCardHeight] = useState(320);
+  const width = Math.min(440, Math.max(240, window.innerWidth - 32));
+
+  useLayoutEffect(() => {
+    const node = cardRef.current;
+    if (!node) return;
+    const update = () => setCardHeight(node.getBoundingClientRect().height);
+    update();
+    if (typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(update);
+    observer.observe(node);
+    return () => observer.disconnect();
+  }, [edit.suggestion, edit.error, busy, width]);
+
+  if (!anchorPoint) return null;
+  const left = Math.min(
+    Math.max(12, anchorPoint.x - 40),
+    Math.max(12, window.innerWidth - width - 16),
+  );
+  const top = placeFloatingCard(anchorPoint.y, cardHeight, window.innerHeight);
   return (
     <div
+      ref={cardRef}
       className="wd-assist-preview is-floating"
       style={{ left, top, width }}
       data-writing-selection-preview=""
@@ -2116,7 +2141,7 @@ export function WritingDesk({
     end: number,
     original: string,
     action: string,
-    anchor: { x: number; y: number },
+    anchor: SelectionAnchor,
     variant: number,
   ) {
     if (!activeWritingId) return;

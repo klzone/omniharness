@@ -20,6 +20,24 @@ import "./settings-panel.css";
 import "./markdown.css";
 import "./reading.css";
 
+// macOS 触控板捏合会放大 webview 内容并窄化布局视口。宿主未暴露 WKWebView 的
+// allowsMagnification，这里在页面入口拦截手势与 Ctrl+滚轮缩放。
+function blockViewportZoom() {
+  const stop = (event: Event) => event.preventDefault();
+  document.addEventListener("gesturestart", stop, { passive: false });
+  document.addEventListener("gesturechange", stop, { passive: false });
+  document.addEventListener("gestureend", stop, { passive: false });
+  document.addEventListener(
+    "wheel",
+    (event) => {
+      if (event.ctrlKey) event.preventDefault();
+    },
+    { passive: false },
+  );
+}
+
+blockViewportZoom();
+
 ReactDOM.createRoot(document.getElementById("root") as HTMLElement).render(
   <React.StrictMode>
     <ErrorBoundary>

@@ -8188,6 +8188,8 @@ button.wr-backlink:hover {
 }
 
 .wd-canvas-page.is-focus .wd-canvas-paper {
+  width: 100%;
+  min-width: min(100%, 560px);
   max-width: 760px;
   padding: 30px 46px 40px;
   border-color: transparent;
@@ -8196,7 +8198,27 @@ button.wr-backlink:hover {
 }
 
 .wd-canvas-page.is-focus .wd-canvas-main {
+  width: 100%;
+  min-width: min(100%, 560px);
+  overflow-x: auto;
   padding: 0 8px 20px;
+}
+
+.wd-canvas-page.is-focus .wd-canvas-main-inner {
+  width: 100%;
+  min-width: min(100%, 560px);
+  margin: 0 auto;
+}
+
+/* 专注模式下提示条收窄为一行内联说明，关闭按钮仍由组件逻辑保留。 */
+.wd-canvas-page.is-focus .wd-notice {
+  margin: 4px 0 0;
+  padding: 4px 8px;
+  border-radius: 8px;
+  background: transparent;
+  box-shadow: none;
+  font-size: 11px;
+  line-height: 1.45;
 }
 
 .wd-canvas-page.is-focus .wd-canvas-section {
@@ -8266,6 +8288,11 @@ button.wr-backlink:hover {
     grid-template-columns: 224px minmax(0, 1fr) 320px;
     gap: 12px;
   }
+
+  .wd-canvas-shell.is-focus {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0;
+  }
 }
 
 @media (max-width: 1180px) {
@@ -8276,6 +8303,10 @@ button.wr-backlink:hover {
   .wd-canvas-shell {
     grid-template-columns: 224px minmax(0, 1fr);
   }
+
+  .wd-canvas-shell.is-focus {
+    grid-template-columns: minmax(0, 1fr);
+  }
 }
 
 @media (max-width: 980px) {
@@ -8284,6 +8315,10 @@ button.wr-backlink:hover {
   }
 
   .wd-canvas-shell {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .wd-canvas-shell.is-focus {
     grid-template-columns: minmax(0, 1fr);
   }
 
@@ -8337,6 +8372,13 @@ button.wr-backlink:hover {
   .wd-canvas-shell.is-outline-collapsed.is-assistant-collapsed {
     grid-template-columns: 224px minmax(0, 1fr);
   }
+
+  .wd-canvas-shell.is-focus,
+  .wd-canvas-shell.is-focus.is-outline-collapsed,
+  .wd-canvas-shell.is-focus.is-assistant-collapsed,
+  .wd-canvas-shell.is-focus.is-outline-collapsed.is-assistant-collapsed {
+    grid-template-columns: minmax(0, 1fr);
+  }
 }
 
 @media (max-width: 980px) {
@@ -8346,6 +8388,15 @@ button.wr-backlink:hover {
   .wd-canvas-shell.is-outline-collapsed.is-assistant-collapsed {
     grid-template-columns: minmax(0, 1fr);
   }
+}
+
+/* 专注模式不继承折叠栏的列宽：无论宽度与折叠状态，始终保持单列正文。 */
+.wd-canvas-shell.is-focus,
+.wd-canvas-shell.is-focus.is-outline-collapsed,
+.wd-canvas-shell.is-focus.is-assistant-collapsed,
+.wd-canvas-shell.is-focus.is-outline-collapsed.is-assistant-collapsed {
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0;
 }
 
 /* OD-WT-815 写作 / 审校分时与审校工作区 */

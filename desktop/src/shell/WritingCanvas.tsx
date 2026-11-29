@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 
 import type { WritingOutlineConfirmed, WritingSectionState } from "../types";
+import { useFollowAnchor, type SelectionAnchor } from "./selectionAnchor";
 
 export type WritingSaveState =
   | { kind: "idle" }
@@ -24,6 +25,32 @@ function cnNumber(value: number): string {
 
 function countWords(content: string | null | undefined): number {
   return content ? content.replace(/\s/g, "").length : 0;
+}
+
+/** 文本域没有选区矩形 API；按字号、行高与换行估算光标所在行的位置。 */
+function caretPoint(element: HTMLTextAreaElement, index: number): { x: number; y: number } {
+  const rect = element.getBoundingClientRect();
+  const style = window.getComputedStyle(element);
+  const fontSize = Number.parseFloat(style.fontSize) || 16;
+  const lineHeight = Number.parseFloat(style.lineHeight) || fontSize * 1.8;
+  const paddingLeft = Number.parseFloat(style.paddingLeft) || 0;
+  const paddingTop = Number.parseFloat(style.paddingTop) || 0;
+  const paddingRight = Number.parseFloat(style.paddingRight) || 0;
+  const columns = Math.max(
+    1,
+    Math.floor((rect.width - paddingLeft - paddingRight) / (fontSize * 1.05)),
+  );
+  const lines = element.value.slice(0, index).split("\n");
+  let line = 0;
+  for (let cursor = 0; cursor < lines.length - 1; cursor += 1) {
+    line += Math.max(1, Math.ceil(lines[cursor].length / columns));
+  }
+  const last = lines[lines.length - 1] ?? "";
+  line += Math.floor(last.length / columns);
+  return {
+    x: rect.left + paddingLeft + (last.length % columns) * fontSize * 1.05,
+    y: rect.top + paddingTop + (line + 1) * lineHeight - element.scrollTop,
+  };
 }
 
 function saveLabel(state: WritingSaveState): string {
@@ -197,7 +224,7 @@ export function WritingCanvas({
     end: number,
     text: string,
     action: (typeof SELECTION_ACTIONS)[number],
-    anchor: { x: number; y: number },
+    anchor: SelectionAnchor,
   ) => void;
   onSelectionChange: (text: string | null) => void;
   reviewMode: boolean;
@@ -208,10 +235,10 @@ export function WritingCanvas({
     start: number;
     end: number;
     text: string;
-    x: number;
-    y: number;
+    anchor: SelectionAnchor;
   } | null>(null);
   const [highlight, setHighlight] = useState<{ sectionNo: number; paragraphNo: number } | null>(null);
+  const toolbarPoint = useFollowAnchor(toolbar?.anchor ?? null);
 
   useEffect(() => {
     if (!locateTarget) return;
@@ -275,14 +302,22 @@ export function WritingCanvas({
       return;
     }
     const rect = element.getBoundingClientRect();
-    const anchor = point ?? { x: rect.left + 48, y: rect.top + 36 };
+    const caret =
+      point ??
+      caretPoint(element, element.selectionDirection === "backward" ? start : end);
+    const localX = Math.min(Math.max(caret.x - rect.left, 0), rect.width);
+    const localY = Math.max(caret.y - rect.top, 0);
     setToolbar({
       sectionNo: Number(element.dataset.writingCanvasInput),
       start,
       end,
       text,
-      x: anchor.x,
-      y: anchor.y,
+      anchor: {
+        element,
+        offsetX: localX,
+        offsetY: localY,
+        elementScrollTop: element.scrollTop,
+      },
     });
     onSelectionChange(text);
   }
@@ -456,13 +491,16 @@ export function WritingCanvas({
           </div>
         ) : null}
       </section>
-      {toolbar ? (
+      {toolbar && toolbarPoint && toolbarPoint.y >= 0 && toolbarPoint.y <= window.innerHeight ? (
         <div
           className="wd-assist-toolbar"
           style={{
-            top: Math.max(8, toolbar.y - 48),
+            top:
+              toolbarPoint.y - 44 >= 8
+                ? toolbarPoint.y - 44
+                : Math.min(window.innerHeight - 44, toolbarPoint.y + 16),
             left: Math.min(
-              Math.max(8, toolbar.x - 36),
+              Math.max(8, toolbarPoint.x - 36),
               Math.max(8, window.innerWidth - 380),
             ),
           }}
@@ -479,7 +517,7 @@ export function WritingCanvas({
               data-writing-selection-action={action}
               onMouseDown={(event) => event.preventDefault()}
               onClick={() => {
-                const anchor = { x: toolbar.x, y: toolbar.y };
+                const anchor = toolbar.anchor;
                 setToolbar(null);
                 onSelectionAction(
                   toolbar.sectionNo,

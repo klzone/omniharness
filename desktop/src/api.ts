@@ -3209,7 +3209,6 @@ export const shell = {
   writingDraftGet(writingId: string): Promise<WritingDraftState> {
     return invoke<WritingDraftState>("writing_draft_get", {
       writingId,
-      writing_id: writingId,
     }).catch((e) => {
       throw new Error(normalizeError(e));
     });
@@ -3219,9 +3218,6 @@ export const shell = {
   writingDraftSave(input: WritingDraftSaveInput): Promise<WritingDraftSaveResult> {
     return invoke<WritingDraftSaveResult>("writing_draft_save", {
       request: input,
-      writingId: input.writing_id,
-      baseVersion: input.base_version,
-      sections: input.sections,
     }).catch((e) => {
       throw new Error(normalizeError(e));
     });
@@ -3231,8 +3227,6 @@ export const shell = {
   writingDraftCommit(input: WritingDraftCommitInput): Promise<WritingDraftCommitResult> {
     return invoke<WritingDraftCommitResult>("writing_draft_commit", {
       request: input,
-      writingId: input.writing_id,
-      note: input.note ?? null,
     }).catch((e) => {
       throw new Error(normalizeError(e));
     });
@@ -3242,7 +3236,6 @@ export const shell = {
   writingDraftDiscard(input: WritingDraftDiscardInput): Promise<WritingDraftDiscardResult> {
     return invoke<WritingDraftDiscardResult>("writing_draft_discard", {
       request: input,
-      writingId: input.writing_id,
     }).catch((e) => {
       throw new Error(normalizeError(e));
     });
@@ -3252,9 +3245,6 @@ export const shell = {
   writingQuickStart(input: WritingQuickStartInput = {}): Promise<WritingTask> {
     return invoke<WritingTask>("writing_quick_start", {
       request: input,
-      title: input.title ?? null,
-      document_type: input.document_type ?? null,
-      seed_text: input.seed_text ?? null,
     }).catch((e) => {
       throw new Error(normalizeError(e));
     });
@@ -3306,7 +3296,7 @@ export const shell = {
   /** 一致性检查（只读）：问题清单供审校页签展示。 */
   writingConsistencyCheck(writingId: string): Promise<WritingConsistencyReport> {
     return invoke<WritingConsistencyReport>("writing_consistency_check", {
-      writing_id: writingId,
+      writingId,
     }).catch((e) => {
       throw new Error(normalizeError(e));
     });

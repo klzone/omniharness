@@ -122,6 +122,13 @@
 - **复跑（script）：** cargo 1486 passed / 2 ignored；tsc 0；npm test 150/150；build 0；verify_writing_094 145/145；hardening 77/77（324）；security_phase4 43/43。
 - **未验证（交接用户）：** 真实窗口全流程（画布编辑/专注/助手/批量审校/研究/PDF 导出）；真实模型输出质量；Windows 实机。
 
+## OD-WT-820：6A/6B 实机问题修复（2026-11-29，用户实测三问题）
+
+- **专注模式布局（file fact）：** 专注模式主栏/内层/纸面补 width:100% 与 min-width 防御；三处 media query 补专注单列规则+文末兜底；提示条收窄；tauri.conf zoomHotkeysEnabled:false；main.tsx 拦截触控板捏合手势（原生 allowsMagnification Tauri 未暴露，极端情况可能绕过——已声明）。
+- **一致性检查参数（file fact）：** api.ts writingConsistencyCheck/writingDraftGet 改传 camelCase writingId（Tauri v2 默认参数命名）；request 结构体类命令清理多余顶层蛇形键；verify_writing_094 新增「writing_* 命令第一层参数无蛇形命名」静态断言。
+- **浮动卡跟随滚动（file fact）：** 新增 selectionAnchor.ts（元素引用+相对位置+滚动位置，滚动/缩放/尺寸变化时重测）；工具条跟随锚点、选区滚出视口隐藏、键盘选区按行高估算位置；预览卡实时测量高度，底部不足翻到选区上方，解决底部截断。
+- **验证（script，ARCHITECT 复跑）：** cargo 1486 passed / 2 ignored；tsc 0；npm test 150/150；build 0；verify_writing_094 149/149；ui_610 39/39；review_612 40/40；hardening 77/77；security_phase4 43/43。
+
 ## 6C 模型部分：模型选择解耦与任务级切换（OD-WT-812，2026-11-29）
 
 - **界面借鉴（2 句）：** Condens/Notion 类文档编辑器把设置收进标题行的一枚芯片，不打断正文；作用域用分段控件放在同一个弹出层，切换作用域不离开当前文档。

@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import re
 import subprocess
 import sys
 import tempfile
@@ -42,6 +43,50 @@ def compile_ts(files: list[Path], out_dir: Path) -> subprocess.CompletedProcess[
         ],
         DESKTOP,
     )
+
+
+def invoke_top_level_keys(src: str, prefix: str = "writing_") -> dict[str, set[str]]:
+    """收集 api.ts 中 invoke 调用对象的第一层键名（request 内部字段不算）。"""
+    found: dict[str, set[str]] = {}
+    pattern = re.compile(r'invoke<[^>]*>\s*\(\s*"([^"]+)"\s*,\s*\{')
+    for match in pattern.finditer(src):
+        command = match.group(1)
+        if not command.startswith(prefix):
+            continue
+        brace = match.end() - 1
+        depth = 0
+        end = brace
+        for index in range(brace, len(src)):
+            if src[index] == "{":
+                depth += 1
+            elif src[index] == "}":
+                depth -= 1
+                if depth == 0:
+                    end = index
+                    break
+        block = src[brace + 1:end]
+        keys: set[str] = set()
+        depth = 0
+        part: list[str] = []
+        for char in block:
+            if char in "([{":
+                depth += 1
+            elif char in ")]}":
+                depth -= 1
+            if char == "," and depth == 0:
+                text = "".join(part).strip()
+                part = []
+                key = re.match(r"([A-Za-z_$][\w$]*)\s*(?::|$)", text)
+                if key:
+                    keys.add(key.group(1))
+            else:
+                part.append(char)
+        text = "".join(part).strip()
+        key = re.match(r"([A-Za-z_$][\w$]*)\s*(?::|$)", text)
+        if key:
+            keys.add(key.group(1))
+        found.setdefault(command, set()).update(keys)
+    return found
 
 
 PROBE = r"""
@@ -1203,6 +1248,50 @@ def main() -> int:
         and "想先聊聊思路？在这里聊，随时「带入写作」" in home_chat
         and "writingQuickStart" in home_chat,
         "首页写作场景改为入口页 + 最近稿件，对话留在下方并弱化",
+    )
+
+    # ---- OD-WT-820 实机问题：专注布局、命令参数与浮层跟随滚动 ----
+    anchor_ts = (SRC / "shell" / "selectionAnchor.ts").read_text(encoding="utf-8")
+    main_tsx = (SRC / "main.tsx").read_text(encoding="utf-8")
+    tauri_conf = (DESKTOP / "src-tauri" / "tauri.conf.json").read_text(encoding="utf-8")
+    writing_args = invoke_top_level_keys(api_ts)
+    check(
+        "writing_command_args_camel_case",
+        writing_args.get("writing_consistency_check") == {"writingId"}
+        and writing_args.get("writing_draft_get") == {"writingId"}
+        and all(
+            not any("_" in key for key in keys)
+            for keys in writing_args.values()
+        ),
+        "writing 命令直接参数全用 camelCase；request 结构体内部字段不受影响",
+    )
+    check(
+        "writing_selection_float_follows_scroll",
+        "useFollowAnchor" in anchor_ts
+        and "measureAnchor" in anchor_ts
+        and "getBoundingClientRect" in anchor_ts
+        and 'addEventListener("scroll", schedule' in anchor_ts
+        and "useFollowAnchor" in canvas_tsx
+        and "useFollowAnchor" in desk_tsx
+        and "placeFloatingCard" in desk_tsx
+        and "cardHeight" in desk_tsx,
+        "工具条与预览卡按锚点元素实时测量，滚动与窗口变化时跟随并防底部遮挡",
+    )
+    check(
+        "writing_focus_layout_guard",
+        ".wd-canvas-page.is-focus .wd-canvas-main" in theme_css
+        and ".wd-canvas-page.is-focus .wd-canvas-main-inner" in theme_css
+        and theme_css.count("min-width: min(100%, 560px)") >= 3
+        and theme_css.count(".wd-canvas-shell.is-focus") >= 6
+        and ".wd-canvas-page.is-focus .wd-notice" in theme_css,
+        "专注模式主栏与纸面有最小宽度，媒体查询保留单列，提示条收窄",
+    )
+    check(
+        "writing_viewport_zoom_guard",
+        "gesturestart" in main_tsx
+        and "event.ctrlKey" in main_tsx
+        and '"zoomHotkeysEnabled": false' in tauri_conf,
+        "窗口禁用缩放手势热键，页面入口拦截触控板捏合与 Ctrl+滚轮",
     )
 
     # ---- 编译并执行真实派生模块 ----

@@ -20,6 +20,7 @@
         "minHeight": 640,
         "resizable": true,
         "decorations": false,
+        "zoomHotkeysEnabled": false,
         "center": true
       }
     ],
