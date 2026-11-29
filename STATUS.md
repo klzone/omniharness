@@ -1905,3 +1905,5 @@ M desktop/src-tauri/src/model_settings.rs（阶段 A 并行改动，非本次）
 - **调查方式（file fact + 本机 ls/rg）：** 通读 docs/ 架构与决策文档、engine/omnidesk_engine/ 源码头部（serve.py、task_core.py、web_api_adapter.py）、src-tauri 关键模块（engine_supervisor、task_store、thread_store、event_log、host_access、local_http、net_guard）、~/OmniDesk/ 真实数据根结构（engine-state 台账 60+、work/任务 Markdown、dsh-home sessions）。
 - **未验证：** 四象限视图完整度、DSH 0.2.1→0.2.2 旧会话 resume、SSE 弱网稳定性、热备份一致性、GLM→DeepSeek→GLM 三步真实演练；已在 architecture-review.md 附录列明验证方法。
 - **未改动：** 业务代码、配置、数据根、runtime/ 均未触碰；仅新增专项文档与本条记录。
+- **验证（script，ARCHITECT 复跑）：** cargo 1486 passed / 2 ignored；tsc 0；npm test 150/150；build 0；verify_writing_094 149/149；ui_610 39/39；review_612 40/40；hardening 77/77；security_phase4 43/43。
+- **提交（git fact）：** 8d8d5897a0（三问题修复）与 062d34337e（验收截图目录移出版本库加入 .gitignore——截图含个人对话线程标题，按 Git 策略不入公开仓库，本地文件保留）已推送。新版编译 11:26（0.2.69 App 可用；DMG 因 hdiutil unmount 资源忙未产出，App 直测不受影响）。
