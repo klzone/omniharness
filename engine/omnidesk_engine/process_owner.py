@@ -641,9 +641,10 @@ def reclaim_owner(
 
     if inspection.status == "active_engine":
         host_alive = bool(record.host_pid) and is_alive(record.host_pid)
-        # pid 可能被无关进程复用：宿主 pid 还活着但不再是本产品进程时，
-        # 按登记已失效处理，不能拿「另一个实例」当理由拒绝启动。
-        if host_alive and not _is_omnidesk_host_cmdline(_proc_cmdline(record.host_pid)):
+        # pid 可能被无关进程复用：只有拿到「确认不是本产品进程」的命令行证据，
+        # 才按登记失效处理；读不到命令行时保守按他人实例对待，绝不盲回收。
+        host_cmd = _proc_cmdline(record.host_pid) if host_alive else []
+        if host_alive and host_cmd and not _is_omnidesk_host_cmdline(host_cmd):
             host_alive = False
         if our_host_pid is None:
             # 引擎侧从不抢占仍登记为活跃的引擎。

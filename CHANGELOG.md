@@ -4,6 +4,19 @@ All notable changes to this project will be documented in this file.
 
 ---
 
+## [0.2.71] - 2026-11-30
+
+### Fixed
+- 启动时误报 engine_unavailable「另一个 OmniDesk 实例正在使用同一数据根」：登记里的宿主 pid 只判存活，pid 被无关进程复用后误判成他人实例；现在按命令行确认「确实不是本产品进程」才回收登记，读不到命令行时仍保守拒绝，绝不盲回收。
+- 进程标题 shim（omnidesk-dsh）改写 argv 后，遗留 DSH 子进程组通不过身份核验、无法回收，同数据根从此永远起不来；进程身份识别接受该标题，孤儿进程组恢复可回收。
+- 首页选取模型时，「思考等级」按钮被顶部导航栏遮住：弹层改为 portal + fixed 定位，按面板真实高度自动上下翻转并夹进视口，滚动与缩放时跟随按钮。
+
+### Changed
+- 首页空态输入框整体下移，避开上部问候块，竖直位置居中偏低。
+
+### Verification
+- cargo test --lib 1487 passed / 0 failed / 2 ignored；verify_process_lifecycle_074 21/21；verify_process_platform_133 28/28；引擎侧进程单测 18 OK；npm test 150/150；npx tsc --noEmit 0；npm run build 0。
+
 ## [0.2.70] - 2026-11-29
 
 ### Fixed

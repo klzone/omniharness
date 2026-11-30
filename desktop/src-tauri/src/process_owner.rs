@@ -194,8 +194,9 @@ fn reclaim_before_start_windows(state_dir: &Path, path: &Path) -> Result<Reclaim
     if let Some(record) = record {
         let me = std::process::id() as i32;
         let host_alive = record.host_pid > 0 && is_alive(record.host_pid);
-        let host_identity_ok = !host_alive || is_omnidesk_host_cmd(&proc_cmdline(record.host_pid));
-        if host_alive && host_identity_ok && record.host_pid != me {
+        let host_cmd = if host_alive { proc_cmdline(record.host_pid) } else { Vec::new() };
+        let host_confirmed_foreign = !host_cmd.is_empty() && !is_omnidesk_host_cmd(&host_cmd);
+        if host_alive && !host_confirmed_foreign && record.host_pid != me {
             return Err("另一个 OmniDesk 实例正在使用同一数据根，未启动新引擎".into());
         }
         if is_alive(record.pid) {
@@ -304,12 +305,13 @@ pub fn reclaim_before_start(state_dir: &Path, grace: Duration) -> Result<Reclaim
         && matches!(proc_stat(record.pid), Some((s, pgrp)) if s != 'Z' && pgrp == record.pgid)
         && proc_cmdline(record.pid) == record.cmdline;
     let host_alive = record.host_pid > 0 && is_alive(record.host_pid);
-    // pid 可能被无关进程复用：宿主 pid 活着但命令行已不是本产品进程时，
-    // 按登记失效处理，不能拿「另一个 OmniDesk 实例」当理由拒绝启动。
-    let host_identity_ok = !host_alive || is_omnidesk_host_cmd(&proc_cmdline(record.host_pid));
+    // pid 可能被无关进程复用（OD-ARCH-074c）：只有拿到「确认不是本产品进程」
+    // 的命令行证据才按登记失效处理；读不到命令行时保守按他人实例对待，绝不盲回收。
+    let host_cmd = if host_alive { proc_cmdline(record.host_pid) } else { Vec::new() };
+    let host_confirmed_foreign = !host_cmd.is_empty() && !is_omnidesk_host_cmd(&host_cmd);
 
     // 先判定「是否别人的活跃实例」：任何情况下都不能先动它的子进程组。
-    if alive && identity_ok && host_alive && host_identity_ok && record.host_pid != me {
+    if alive && identity_ok && host_alive && !host_confirmed_foreign && record.host_pid != me {
         return Err("另一个 OmniDesk 实例正在使用同一数据根，未启动新引擎".into());
     }
     // 身份不一致的存活进程一律不碰，也不继续往下回收。

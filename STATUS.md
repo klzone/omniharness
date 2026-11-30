@@ -8,6 +8,7 @@
   - 既有测试夹具 live_instance_owned_by_another_host_is_refused 的 host_pid=1 在新语义下落到回收分支会杀掉自身进程组；夹具改为再起一个 argv 带 omnidesk-host-fixture 的常驻子进程充当「他人宿主」。
 - **选模型弹层遮挡（file fact）：** ModelPicker 弹层原先绝对定位在输入卡内向上展开，首页空态输入卡偏高，弹层钻进顶部导航栏导致思考等级按钮不可点。改为与 CategoryPicker 同一套 portal + fixed 定位：按面板真实高度自动上/下翻转并夹进视口，滚动/缩放跟随。首页空态下方留白 0.62→1.15，抵消骨架上部问候块固定高度，输入框下移。
 - **验证（script，实际执行）：** desktop/src-tauri cargo test --lib → 1487 passed / 0 failed / 2 ignored；verify_process_platform_133 → 28/28；verify_process_lifecycle_074 → 21/21（修复前 N/O/P/R 4 项失败）；engine test_process_owner_unit → 18 OK；npm test → 150/150；npx tsc --noEmit → 0；npm run build → 0。
+- **0.2.71 收口（file fact）：** 宿主/引擎两侧都改为「拿到确认不是本产品的命令行证据才判登记失效」，读不到命令行时保守按他人实例对待，避免盲回收误伤真实并发实例；版本号 0.2.70→0.2.71，CHANGELOG 补条目，推送 main 触发 Release 工作流构建 macOS universal dmg 与 Windows x64 NSIS。
 - **未验证：** 真实 Tauri 窗口点击选模型（弹层位置由用户实机复核）；Windows 实机 pid 复用路径（逻辑同源，未实机跑）。
 
 ## 材料写作专项升级：Phase 1 审计与实施计划（2026-11-28，未改产品代码）
