@@ -215,7 +215,24 @@ def is_engine_cmdline(cmdline: Iterable[str]) -> bool:
     if any("omnidesk_engine" in arg for arg in args):
         return True
     exe = args[0].rsplit("/", 1)[-1] if args else ""
+    # OD-PROC-149b：DSH 子进程用 --require shim 把标题改成 omnidesk-dsh，
+    # setproctitle 会整段重写 argv——之后 ps 里只剩这个名字。必须认它，
+    # 否则孤儿组永远无法通过身份核验、卡死同数据根的回收。
+    if exe == "omnidesk-dsh":
+        return True
     return exe.startswith("node") and any(arg.endswith("bin.js") for arg in args[1:])
+
+
+def _is_omnidesk_host_cmdline(cmdline: Iterable[str]) -> bool:
+    """登记里的宿主 pid 是否真是本产品的宿主进程（防 pid 复用误判）。"""
+    args = list(cmdline)
+    if not args:
+        return False
+    joined = " ".join(args)
+    if "omnidesk" in joined.lower():
+        return True
+    exe = args[0].rsplit("/", 1)[-1] if args else ""
+    return exe.startswith("omnidesk-")
 
 
 def group_members(pgid: int) -> list[tuple[int, list[str]]]:
@@ -624,6 +641,10 @@ def reclaim_owner(
 
     if inspection.status == "active_engine":
         host_alive = bool(record.host_pid) and is_alive(record.host_pid)
+        # pid 可能被无关进程复用：宿主 pid 还活着但不再是本产品进程时，
+        # 按登记已失效处理，不能拿「另一个实例」当理由拒绝启动。
+        if host_alive and not _is_omnidesk_host_cmdline(_proc_cmdline(record.host_pid)):
+            host_alive = False
         if our_host_pid is None:
             # 引擎侧从不抢占仍登记为活跃的引擎。
             raise OwnerConflict("另一个 OmniDesk 实例正在使用同一数据根，未启动新引擎")

@@ -1,4 +1,5 @@
-import { type ReactNode, useEffect, useRef, useState } from "react";
+import { type ReactNode, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { Icon } from "../components/Icon";
 import {
   DEFAULT_EFFORT_KEY,
@@ -77,6 +78,15 @@ export function ModelPicker({
 }) {
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLDivElement | null>(null);
+  const buttonRef = useRef<HTMLButtonElement | null>(null);
+  const panelRef = useRef<HTMLDivElement | null>(null);
+  /**
+   * 浮层用 portal 挂到 body 并 position: fixed（与 CategoryPicker 同一套做法）。
+   * 原先绝对定位在输入卡里向上展开，首页空态时输入卡位置偏高，弹层直接钻进
+   * 顶部导航栏下面，「思考等级」按钮点不到。fixed + 按真实高度上下翻转 +
+   * 夹在视口内，保证弹层始终完整可见、可点。
+   */
+  const [anchor, setAnchor] = useState<{ left: number; top: number; width: number } | null>(null);
   const catalogModels = catalog?.available ? catalog.models ?? [] : [];
   /**
    * OD-ARCH-178 阶段 C：档位按钮由当前模型（provider+model）的声明驱动。
@@ -106,11 +116,66 @@ export function ModelPicker({
   useEffect(() => {
     if (!open) return;
     const onDocClick = (e: MouseEvent) => {
-      if (ref.current && !ref.current.contains(e.target as Node)) setOpen(false);
+      const target = e.target as Node;
+      if (ref.current?.contains(target) || panelRef.current?.contains(target)) return;
+      setOpen(false);
     };
     document.addEventListener("mousedown", onDocClick);
     return () => document.removeEventListener("mousedown", onDocClick);
   }, [open]);
+
+  /** 按触发按钮的真实位置与面板高度算 fixed 坐标：上方空间够则向上，不够则向下，再夹进视口。 */
+  const place = useCallback(() => {
+    const btn = buttonRef.current;
+    if (!btn) return;
+    const margin = 8;
+    const gap = 6;
+    const rect = btn.getBoundingClientRect();
+    const width = panelWidth;
+    const measured = panelRef.current?.offsetHeight ?? 0;
+    const estimated = measured || 320;
+    const below = window.innerHeight - rect.bottom - gap - margin;
+    const above = rect.top - gap - margin;
+    let top: number;
+    if (dropUp && above >= Math.min(estimated, above) && above >= below) {
+      top = rect.top - gap - Math.min(estimated, above);
+    } else if (below >= estimated || below >= above) {
+      top = rect.bottom + gap;
+    } else {
+      top = rect.top - gap - Math.min(estimated, above);
+    }
+    top = Math.max(
+      margin,
+      Math.min(
+        top,
+        window.innerHeight - margin - Math.min(estimated, window.innerHeight - margin * 2),
+      ),
+    );
+    const left = Math.max(margin, Math.min(rect.right - width, window.innerWidth - margin - width));
+    setAnchor({ left, top, width });
+  }, [dropUp, panelWidth]);
+
+  useLayoutEffect(() => {
+    if (!open) {
+      setAnchor(null);
+      return;
+    }
+    place();
+    const frame = window.requestAnimationFrame(place);
+    return () => window.cancelAnimationFrame(frame);
+  }, [open, place]);
+
+  // 页面/栏内滚动或窗口尺寸变化时跟着按钮走，浮层不会飘在原地。
+  useEffect(() => {
+    if (!open) return;
+    const onScrollOrResize = () => place();
+    window.addEventListener("resize", onScrollOrResize);
+    window.addEventListener("scroll", onScrollOrResize, true);
+    return () => {
+      window.removeEventListener("resize", onScrollOrResize);
+      window.removeEventListener("scroll", onScrollOrResize, true);
+    };
+  }, [open, place]);
 
   const label =
     currentProvider && currentModel
@@ -122,6 +187,7 @@ export function ModelPicker({
   return (
     <div className="relative" ref={ref}>
       <button
+        ref={buttonRef}
         type="button"
         onClick={() => setOpen((v) => !v)}
         disabled={busy}
@@ -136,13 +202,14 @@ export function ModelPicker({
         <span className="text-[9px] opacity-70">{open ? "▲" : "▼"}</span>
       </button>
 
-      {open ? (
+      {open && anchor
+        ? createPortal(
         <div
+          ref={panelRef}
+          style={{ left: anchor.left, top: anchor.top, width: anchor.width }}
           className={
-            "neu-popover absolute right-0 rounded-2xl p-3 z-50 " +
-            (dropUp ? "bottom-full mb-2" : "top-full mt-2")
+            "neu-popover fixed rounded-2xl p-3 z-[95] "
           }
-          style={{ width: panelWidth }}
         >
           {header}
           {readOnly ? null : (
@@ -270,8 +337,10 @@ export function ModelPicker({
               {catalog.reason ?? "当前通道不支持直读模型目录。"}
             </p>
           ) : null}
-        </div>
-      ) : null}
+        </div>,
+        document.body,
+      )
+        : null}
     </div>
   );
 }

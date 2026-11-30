@@ -61,7 +61,18 @@ fn is_engine_cmd(cmd: &[String]) -> bool {
         .first()
         .map(|p| p.rsplit(|c| c == '/' || c == '\\').next().unwrap_or(p))
         .unwrap_or("");
+    // OD-PROC-149b：DSH 子进程的标题 shim 会把 argv 重写成 omnidesk-dsh，
+    // 不认它会让孤儿组永远过不了身份核验（拒绝回收 → 换数据根也起不来）。
+    if exe.eq_ignore_ascii_case("omnidesk-dsh") {
+        return true;
+    }
     is_node_image(exe) && cmd.iter().skip(1).any(|a| a.ends_with("bin.js"))
+}
+
+/// 登记里的宿主 pid 是否真是本产品宿主进程（防 pid 复用被当成「另一个实例」）。
+fn is_omnidesk_host_cmd(cmd: &[String]) -> bool {
+    cmd.iter()
+        .any(|a| a.to_ascii_lowercase().contains("omnidesk"))
 }
 
 /// node 镜像名是否属于本产品。
@@ -183,7 +194,8 @@ fn reclaim_before_start_windows(state_dir: &Path, path: &Path) -> Result<Reclaim
     if let Some(record) = record {
         let me = std::process::id() as i32;
         let host_alive = record.host_pid > 0 && is_alive(record.host_pid);
-        if host_alive && record.host_pid != me {
+        let host_identity_ok = !host_alive || is_omnidesk_host_cmd(&proc_cmdline(record.host_pid));
+        if host_alive && host_identity_ok && record.host_pid != me {
             return Err("另一个 OmniDesk 实例正在使用同一数据根，未启动新引擎".into());
         }
         if is_alive(record.pid) {
@@ -292,9 +304,12 @@ pub fn reclaim_before_start(state_dir: &Path, grace: Duration) -> Result<Reclaim
         && matches!(proc_stat(record.pid), Some((s, pgrp)) if s != 'Z' && pgrp == record.pgid)
         && proc_cmdline(record.pid) == record.cmdline;
     let host_alive = record.host_pid > 0 && is_alive(record.host_pid);
+    // pid 可能被无关进程复用：宿主 pid 活着但命令行已不是本产品进程时，
+    // 按登记失效处理，不能拿「另一个 OmniDesk 实例」当理由拒绝启动。
+    let host_identity_ok = !host_alive || is_omnidesk_host_cmd(&proc_cmdline(record.host_pid));
 
     // 先判定「是否别人的活跃实例」：任何情况下都不能先动它的子进程组。
-    if alive && identity_ok && host_alive && record.host_pid != me {
+    if alive && identity_ok && host_alive && host_identity_ok && record.host_pid != me {
         return Err("另一个 OmniDesk 实例正在使用同一数据根，未启动新引擎".into());
     }
     // 身份不一致的存活进程一律不碰，也不继续往下回收。
@@ -600,16 +615,27 @@ mod tests {
     #[test]
     fn live_instance_owned_by_another_host_is_refused() {
         let dir = temp_state("shared");
-        // 用一个子进程冒充「另一个宿主仍在使用的引擎」：cmdline 与登记完全一致，
-        // 但登记里的 host_pid 指向别的存活进程。
+        // 用两个子进程冒充「另一个宿主 + 它的引擎」：引擎 cmdline 与登记完全一致，
+        // host_pid 指向另一个仍存活的宿主子进程。
         // OD-WR-314：旧夹具用 sh -c "sleep 30"，sh 可能以 exec 方式执行单条命令，
         // argv 会在登记与 reclaim 之间变成 sleep 30，测试偶发落到「身份不符」分支。
         // 改用 python 常驻：解释器持住 argv，不会把自己替换成 sleep。
+        // argv 里带 omnidesk 字样：pid 复用防护（OD-ARCH-074c）会把「活着但不是
+        // 本产品进程」的 host_pid 判成登记失效，夹具必须像真宿主一样报身份。
         let python = engine_stub_python();
+        // 夹具宿主：argv 带 omnidesk 字样，通过 pid 复用防护（OD-ARCH-074c）的
+        // 宿主身份核验——「活着但不是本产品进程」的 host_pid 会被判成登记失效。
+        let mut host_child = Command::new(&python)
+            .arg("-c")
+            .arg("import time; time.sleep(30)")
+            .arg("omnidesk-host-fixture")
+            .spawn()
+            .expect("spawn host fixture");
         let mut child = Command::new(&python)
             .arg("-c")
             .arg("import time; time.sleep(30)")
             .arg("omnidesk_engine")
+            .arg("omnidesk-host-fixture")
             .spawn()
             .expect("spawn sh");
         let pid = child.id() as i32;
@@ -625,7 +651,7 @@ mod tests {
         let record = serde_json::json!({
             "pid": pid,
             "pgid": pgrp,
-            "host_pid": 1,
+            "host_pid": host_child.id() as i32,
             "boot_id": boot_id().unwrap_or_default(),
             "channel": "web-api",
             "started_at": 0.0,
@@ -640,6 +666,8 @@ mod tests {
         assert!(owner_path(&dir).exists(), "另一实例的登记不得被删除");
         let _ = child.kill();
         let _ = child.wait();
+        let _ = host_child.kill();
+        let _ = host_child.wait();
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

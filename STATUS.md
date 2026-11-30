@@ -1,5 +1,15 @@
 # 执行状态
 
+## OD-UI-905：engine_unavailable 误报与首页选模型弹层遮挡（2026-11-30）
+
+- **engine_unavailable 两个真实缺陷（file fact + 脚本复现）：**
+  1. owner.json 的 host_pid 只用 is_alive 判活，pid 被无关进程复用后被误判「另一个 OmniDesk 实例正在使用同一数据根」。修复：宿主侧（process_owner.rs 两个回收入口）与引擎侧（process_owner.py reclaim_owner）都对 host_pid 增加命令行身份核验（含 omnidesk 字样才算他人实例），否则按登记失效回收。
+  2. OD-PROC-149b 进程标题 shim 把 DSH 子进程 argv 重写成 omnidesk-dsh，孤儿进程组身份核验失败 → unknown_live → 拒绝回收，同根之后永远起不来（verify_process_lifecycle_074 N/O/P/R 四项由此失败，已实跑复现）。修复：is_engine_cmdline/is_engine_cmd 接受 omnidesk-dsh 标题。
+  - 既有测试夹具 live_instance_owned_by_another_host_is_refused 的 host_pid=1 在新语义下落到回收分支会杀掉自身进程组；夹具改为再起一个 argv 带 omnidesk-host-fixture 的常驻子进程充当「他人宿主」。
+- **选模型弹层遮挡（file fact）：** ModelPicker 弹层原先绝对定位在输入卡内向上展开，首页空态输入卡偏高，弹层钻进顶部导航栏导致思考等级按钮不可点。改为与 CategoryPicker 同一套 portal + fixed 定位：按面板真实高度自动上/下翻转并夹进视口，滚动/缩放跟随。首页空态下方留白 0.62→1.15，抵消骨架上部问候块固定高度，输入框下移。
+- **验证（script，实际执行）：** desktop/src-tauri cargo test --lib → 1487 passed / 0 failed / 2 ignored；verify_process_platform_133 → 28/28；verify_process_lifecycle_074 → 21/21（修复前 N/O/P/R 4 项失败）；engine test_process_owner_unit → 18 OK；npm test → 150/150；npx tsc --noEmit → 0；npm run build → 0。
+- **未验证：** 真实 Tauri 窗口点击选模型（弹层位置由用户实机复核）；Windows 实机 pid 复用路径（逻辑同源，未实机跑）。
+
 ## 材料写作专项升级：Phase 1 审计与实施计划（2026-11-28，未改产品代码）
 
 - **事实（file fact）：** 基于 0.2.68（HEAD 26d842b60e）完成材料写作模块 Phase 1 只读静态审计，输出 docs/od-wt-700-writing-upgrade-audit.md。核心事实：简报数据模型已实现但无编辑命令与界面；知识候选参数链路存在但 UI 不传、宿主不兜底；审阅命令与 API 已实现但写作台零调用；素材提示词截断常量在 writing_outline.rs:54 与 writing_section.rs:40 重复定义；状态机后端完整但「待核验→待审核」UI 断死；G9 知识回流命令/API/界面均已实现。

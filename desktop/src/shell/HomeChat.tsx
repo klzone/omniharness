@@ -5085,9 +5085,11 @@ export function HomeChat({
         </div>
       </div>
 
-      {/* 空态：快捷入口紧跟输入框，整组落在页面中下部；下方留白把输入区托起来。 */}
+      {/* 空态：快捷入口紧跟输入框，整组落在页面中下部；下方留白把输入区托起来。
+          下方留白权重高于上方（0.62→1.15），抵消骨架上部问候块的固定高度，
+          否则输入框整体偏上、选择模型时弹层会钻进顶部导航栏（2026-11-30 反馈）。 */}
       {empty && emptyFooter ? <div className="shrink-0">{emptyFooter}</div> : null}
-      {empty ? <div className="shrink-0" style={{ flexGrow: 0.62, flexBasis: 0 }} /> : null}
+      {empty ? <div className="shrink-0" style={{ flexGrow: 1.15, flexBasis: 0 }} /> : null}
 
       {/* OD-ARCH-096：模型切换结果改走右下角提示条（60 秒自动关闭、可手动关闭）。 */}
       <StatusToast message={modelNote} onDismiss={() => setModelNote(null)} />
