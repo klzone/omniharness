@@ -2273,6 +2273,23 @@ export default function SettingsPanel({ profileEpoch = 0 }: { profileEpoch?: num
     }
   }, [refreshAdmission]);
 
+  /**
+   * 显式接管数据根（2026-11-30 用户反馈）：启动时被「另一个实例」挡住、
+   * 且用户确认那个实例已经不再使用后，按登记回收它遗留的引擎与 DSH 子进程。
+   */
+  const reclaimOwner = useCallback(async () => {
+    setPermissionBusy(true);
+    try {
+      const r = await host.reclaimForeignEngine();
+      setPermissionNote("已接管数据根：" + r.note + "（" + r.action + "）");
+    } catch (e) {
+      setPermissionNote("接管失败：" + String(e));
+    } finally {
+      await refreshAdmission();
+      setPermissionBusy(false);
+    }
+  }, [refreshAdmission]);
+
   const saveArtifactRoot = useCallback(async () => {
     setBusy(true);
     setError(null);
@@ -5923,6 +5940,16 @@ export default function SettingsPanel({ profileEpoch = 0 }: { profileEpoch?: num
           "任务没跑起来"这类问题；日常使用不需要打开。停止引擎只在你点击上方按钮时发生，
           不会自动执行。
         </p>
+        <p className="hint">
+          如果启动时提示「另一个 OmniDesk 实例正在使用同一数据根」，说明上一个实例的
+          引擎登记还在。确认那个窗口确实已经关闭、不再使用后，可以点下面按钮接管：
+          宿主会先按登记核验进程身份，核验通过才回收，避免误杀真正在用的实例。
+        </p>
+        <div className="actions">
+          <button className="ghost" onClick={() => void reclaimOwner()} disabled={permissionBusy}>
+            接管数据根（回收上一个实例的引擎）
+          </button>
+        </div>
         {permissionNote ? <p className="hint">{permissionNote}</p> : null}
         {/* OD-ARCH-075：当前运行通道是启动参数决定的只读事实，界面不提供切换。 */}
         <details className="tech" open>

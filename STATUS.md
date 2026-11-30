@@ -11,6 +11,14 @@
 - **0.2.71 收口（file fact）：** 宿主/引擎两侧都改为「拿到确认不是本产品的命令行证据才判登记失效」，读不到命令行时保守按他人实例对待，避免盲回收误伤真实并发实例；版本号 0.2.70→0.2.71，CHANGELOG 补条目，推送 main 触发 Release 工作流构建 macOS universal dmg 与 Windows x64 NSIS。
 - **未验证：** 真实 Tauri 窗口点击选模型（弹层位置由用户实机复核）；Windows 实机 pid 复用路径（逻辑同源，未实机跑）。
 
+## OD-UI-906：0.2.71 仍报「另一个实例」与显式接管（2026-11-30，用户 Windows 实测反馈）
+
+- **事实（user report + file fact）：** 0.2.71 在 Windows 上仍提示「另一个 OmniDesk 实例正在使用同一数据根，未启动新引擎」。该文案不带 state_dir，来自宿主侧 reclaim_before_start 的活跃实例保护分支：登记里的引擎仍存活且身份一致，登记宿主 pid 也存活且命令行看起来是本产品进程。可能是旧实例窗口关闭后进程未退，或共用同一数据根的另一款同源应用（用户提到同时开着 workbuddy）。
+- **可诊断性（file fact）：** 拒绝文案补充占用引擎 pid、宿主 pid 与数据根路径，用户可直接在任务管理器对上号。
+- **恢复入口（file fact）：** 新增宿主命令 engine_reclaim_foreign_owner 与设置页「引擎诊断」里的「接管数据根（回收上一个实例的引擎）」按钮：按 owner.json 核验引擎身份（pid/pgid/命令行或 Windows 镜像名一致）后回收引擎进程组与 DSH 子进程并删除登记；核验不通过仍然拒绝。命令基线 324→325。
+- **验证（script）：** cargo test --lib 1487 passed / 0 failed / 2 ignored；verify_hardening_2043 77/77；verify_process_lifecycle_074 21/21；npm test 150/150；tsc 0；build 0。
+- **未验证：** Windows 实机上的接管与 pid 定位（需用户用 0.2.72 复测）；workbuddy 与本产品共用数据根时的具体进程身份（需用户提供占用 pid）。
+
 ## 材料写作专项升级：Phase 1 审计与实施计划（2026-11-28，未改产品代码）
 
 - **事实（file fact）：** 基于 0.2.68（HEAD 26d842b60e）完成材料写作模块 Phase 1 只读静态审计，输出 docs/od-wt-700-writing-upgrade-audit.md。核心事实：简报数据模型已实现但无编辑命令与界面；知识候选参数链路存在但 UI 不传、宿主不兜底；审阅命令与 API 已实现但写作台零调用；素材提示词截断常量在 writing_outline.rs:54 与 writing_section.rs:40 重复定义；状态机后端完整但「待核验→待审核」UI 断死；G9 知识回流命令/API/界面均已实现。

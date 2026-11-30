@@ -4,6 +4,17 @@ All notable changes to this project will be documented in this file.
 
 ---
 
+## [0.2.72] - 2026-11-30
+
+### Fixed
+- 「另一个 OmniDesk 实例正在使用同一数据根」的提示补上占用方信息：占用引擎 pid、宿主 pid 与数据根路径，便于直接定位是哪一个进程还端着数据根。
+
+### Added
+- 设置 → 引擎诊断新增「接管数据根（回收上一个实例的引擎）」：确认旧实例已不再使用后，宿主按 owner.json 核验引擎身份，核验通过才回收引擎进程组与其 DSH 子进程并删除登记；身份无法核验时仍然拒绝，不做进程名模糊扫描。
+
+### Verification
+- cargo test --lib 1487 passed / 0 failed / 2 ignored；verify_hardening_2043 77/77（命令基线 324→325）；verify_process_lifecycle_074 21/21；npm test 150/150；npx tsc --noEmit 0；npm run build 0。
+
 ## [0.2.71] - 2026-11-30
 
 ### Fixed

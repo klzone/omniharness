@@ -1006,6 +1006,29 @@ fn engine_shutdown(state: State<'_, SharedHost>) -> Result<serde_json::Value, St
     }
 }
 
+/// 设置页显式接管数据根（2026-11-30 用户反馈）。
+///
+/// 常规启动在「另一个宿主仍登记为活跃」时拒绝启动，这是避免误杀并发实例的
+/// 保护。用户在设置页确认上一个实例已不再使用后，可在这里按 owner.json 核验
+/// 并回收它留下的引擎与 DSH 子进程组；身份无法核验时依然拒绝。
+#[tauri::command(async)]
+fn engine_reclaim_foreign_owner(state: State<'_, SharedHost>) -> Result<serde_json::Value, String> {
+    let engine_state_dir = {
+        let host = state.lock().unwrap();
+        host.paths.engine_state.clone()
+    };
+    let outcome = crate::process_owner::force_reclaim_owner(
+        &engine_state_dir,
+        Duration::from_secs(5),
+    )?;
+    Ok(serde_json::json!({
+        "status": outcome.status,
+        "action": outcome.action,
+        "note": outcome.detail,
+        "engine_state_dir": engine_state_dir.display().to_string(),
+    }))
+}
+
 /// 会话清单：需要引擎启动，因此与描述命令共用同一准入判定。
 #[tauri::command(async)]
 fn engine_list_sessions(
@@ -11285,6 +11308,7 @@ pub fn run() {
             engine_approval_respond,
             engine_question_answer,
             engine_shutdown,
+            engine_reclaim_foreign_owner,
             engine_list_sessions,
             engine_recover_session,
             engine_fork_session,

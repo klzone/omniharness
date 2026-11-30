@@ -418,6 +418,29 @@ export const host = {
     });
   },
 
+  /**
+   * 显式接管数据根（2026-11-30 用户反馈）。
+   *
+   * 只在启动时被上一个实例的登记挡住、用户确认旧实例已不再使用时调用。
+   * 宿主按 owner.json 核验身份后回收遗留引擎与 DSH 子进程，并删除登记；
+   * 身份无法核验时返回错误，不做进程名模糊扫描。
+   */
+  reclaimForeignEngine(): Promise<{
+    status: string;
+    action: string;
+    note: string;
+    engine_state_dir: string;
+  }> {
+    return invoke<{
+      status: string;
+      action: string;
+      note: string;
+      engine_state_dir: string;
+    }>("engine_reclaim_foreign_owner").catch((e) => {
+      throw new Error(normalizeError(e));
+    });
+  },
+
   /** 宿主侧文件选择框（OD-HARDEN-2043）：选中的路径已在宿主登记，可直接读取。 */
   pickFiles(options: {
     title?: string;

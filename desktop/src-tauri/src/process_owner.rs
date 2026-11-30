@@ -197,7 +197,12 @@ fn reclaim_before_start_windows(state_dir: &Path, path: &Path) -> Result<Reclaim
         let host_cmd = if host_alive { proc_cmdline(record.host_pid) } else { Vec::new() };
         let host_confirmed_foreign = !host_cmd.is_empty() && !is_omnidesk_host_cmd(&host_cmd);
         if host_alive && !host_confirmed_foreign && record.host_pid != me {
-            return Err("另一个 OmniDesk 实例正在使用同一数据根，未启动新引擎".into());
+            return Err(format!(
+                "另一个 OmniDesk 实例正在使用同一数据根，未启动新引擎（占用引擎 pid={}，宿主 pid={}，数据根 {}）",
+                record.pid,
+                record.host_pid,
+                state_dir.display()
+            ));
         }
         if is_alive(record.pid) {
             let image = crate::platform::process_image(record.pid).unwrap_or_default();
@@ -312,7 +317,12 @@ pub fn reclaim_before_start(state_dir: &Path, grace: Duration) -> Result<Reclaim
 
     // 先判定「是否别人的活跃实例」：任何情况下都不能先动它的子进程组。
     if alive && identity_ok && host_alive && !host_confirmed_foreign && record.host_pid != me {
-        return Err("另一个 OmniDesk 实例正在使用同一数据根，未启动新引擎".into());
+        return Err(format!(
+            "另一个 OmniDesk 实例正在使用同一数据根，未启动新引擎（占用引擎 pid={}，宿主 pid={}，数据根 {}）",
+            record.pid,
+            record.host_pid,
+            state_dir.display()
+        ));
     }
     // 身份不一致的存活进程一律不碰，也不继续往下回收。
     if alive && !identity_ok {
@@ -358,6 +368,94 @@ pub fn reclaim_before_start(state_dir: &Path, grace: Duration) -> Result<Reclaim
         status: "stale_record".into(),
         action: "removed_stale_record".into(),
         detail: "登记对应的进程已不存在，已删除".into(),
+    })
+}
+
+/// 用户显式接管数据根（设置页手动点击，2026-11-30 用户反馈）。
+///
+/// 常规启动回收在「另一个宿主仍登记为活跃」时会拒绝，这是避免误杀并发实例的
+/// 保护。用户确认上一个实例已不再使用后，走本入口按登记核验并回收它留下的
+/// 引擎与 DSH 子进程组。身份无法核验时仍然拒绝，不做进程名模糊扫描。
+pub fn force_reclaim_owner(state_dir: &Path, grace: Duration) -> Result<ReclaimOutcome, String> {
+    let path = owner_path(state_dir);
+    if !path.exists() {
+        return Ok(ReclaimOutcome {
+            status: "none".into(),
+            action: "none".into(),
+            detail: "没有引擎所有者登记，无需回收".into(),
+        });
+    }
+    let Some(record) = read_owner(state_dir) else {
+        return Err(format!(
+            "引擎所有者登记无法解析，拒绝回收：{}",
+            path.display()
+        ));
+    };
+    let mut action = "none";
+
+    #[cfg(windows)]
+    {
+        if is_alive(record.pid) {
+            let image = crate::platform::process_image(record.pid).unwrap_or_default();
+            if !image_is_python(&image) {
+                return Err(format!(
+                    "登记引擎 pid={} 的镜像 {} 不是本产品引擎，拒绝回收",
+                    record.pid, image
+                ));
+            }
+            crate::platform::kill_process_tree(record.pid)?;
+            action = "killed_engine_tree";
+        }
+        if record.child_pid > 1 && is_alive(record.child_pid) {
+            let image = crate::platform::process_image(record.child_pid).unwrap_or_default();
+            if !image_is_node(&image) {
+                return Err(format!(
+                    "遗留 DSH 进程 pid={} 的镜像 {} 不是本产品节点，拒绝回收",
+                    record.child_pid, image
+                ));
+            }
+            crate::platform::kill_process_tree(record.child_pid)?;
+            if action == "none" {
+                action = "killed_child_tree";
+            }
+        }
+    }
+
+    #[cfg(not(windows))]
+    {
+        if is_alive(record.pid) {
+            let identity_ok = matches!(
+                proc_stat(record.pid),
+                Some((state, pgrp)) if state != 'Z' && pgrp == record.pgid
+            ) && proc_cmdline(record.pid) == record.cmdline;
+            if !identity_ok {
+                return Err(format!(
+                    "登记引擎 pid={} 身份无法核验，拒绝回收；请先结束该进程再重试",
+                    record.pid
+                ));
+            }
+            let forced = terminate_group(record.pgid, Some(record.pid), grace)?;
+            action = if forced { "sigkill_group" } else { "sigterm_group" };
+        }
+        if record.child_pgid > 1 && record.child_pgid != record.pgid {
+            if !group_members(record.child_pgid).is_empty() {
+                let forced = terminate_group(record.child_pgid, Some(record.child_pid), grace)?;
+                if action == "none" {
+                    action = if forced { "sigkill_child_group" } else { "sigterm_child_group" };
+                }
+            }
+        }
+    }
+
+    std::fs::remove_file(&path)
+        .map_err(|e| format!("回收后删除登记失败（{}）：{}", path.display(), e))?;
+    Ok(ReclaimOutcome {
+        status: "forced_reclaim".into(),
+        action: action.into(),
+        detail: format!(
+            "已回收引擎 pid={} 与 DSH 子进程（宿主 pid={}）",
+            record.pid, record.host_pid
+        ),
     })
 }
 
