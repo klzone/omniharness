@@ -4683,11 +4683,45 @@ button.wr-backlink:hover {
   --pj-rail: 152px;
 }
 
+/* 2026-11-30 用户反馈：时间轴可横向滑动，今天默认落在可视宽度 1/3 处。
+   轨道按 3 个视野长度铺开，标签、任务条、今天线都按轨道百分比定位。 */
+.pj-gantt-scroll {
+  overflow-x: auto;
+  overflow-y: hidden;
+  padding-top: 6px;
+  padding-bottom: 4px;
+  scrollbar-width: thin;
+  scrollbar-color: var(--od-neu-line-strong) transparent;
+}
+
+.pj-gantt-scroll::-webkit-scrollbar {
+  height: 6px;
+}
+
+.pj-gantt-scroll::-webkit-scrollbar-thumb {
+  border-radius: 3px;
+  background: var(--od-neu-line-strong);
+}
+
+.pj-gantt-track {
+  width: 300%;
+  min-width: 100%;
+}
+
 .pj-gantt-scale {
   display: grid;
   grid-template-columns: var(--pj-rail) minmax(0, 1fr);
   padding-bottom: 8px;
   border-bottom: 1px solid var(--od-neu-line-strong);
+}
+
+/* 横向滑动时项目轨固定在左侧，日期刻度随轨道移动。 */
+.pj-gantt-scale > span:first-child,
+.pj-proj-rail {
+  position: sticky;
+  left: 0;
+  z-index: 4;
+  background: var(--od-neu-surface);
 }
 
 .pj-gantt-scale-cells {

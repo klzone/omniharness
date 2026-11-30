@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 
 import { shell } from "../api";
 import { Icon } from "../components/Icon";
@@ -872,10 +872,10 @@ const QUADRANT_SHORT: Record<string, string> = {
 };
 
 const RANGE_OPTIONS = [
-  { key: "1m", label: "1 个月", months: 1 },
-  { key: "3m", label: "3 个月", months: 3 },
-  { key: "6m", label: "半年", months: 6 },
-  { key: "1y", label: "1 年", months: 12 },
+  { key: "1m", label: "1 个月", days: 31 },
+  { key: "3m", label: "3 个月", days: 92 },
+  { key: "6m", label: "半年", days: 183 },
+  { key: "1y", label: "1 年", days: 366 },
 ] as const;
 type RangeKey = (typeof RANGE_OPTIONS)[number]["key"];
 
@@ -1109,17 +1109,26 @@ export function TaskQuadrantBoard({
   }, [tasks, today]);
 
   const timeline = useMemo(() => {
-    const totalMonths = RANGE_OPTIONS.find((option) => option.key === range)?.months ?? 1;
-    const start = new Date(today.getFullYear(), today.getMonth(), 1);
-    const end = new Date(start.getFullYear(), start.getMonth() + totalMonths, 1);
-    return { start, end, span: Math.max(1, end.getTime() - start.getTime()), totalMonths };
+    // 2026-11-30 用户反馈：窗口原先从当月 1 号开始，今天贴在右边缘，后面的任务看不见。
+    // 视野长度仍由档位决定，但时间轴按「今天左侧 1/3、右侧 2/3」锚定，并向前后各
+    // 多铺一个视野长度，形成 3 倍宽的轨道，可横向滑动查看更早或更晚的任务。
+    const visibleDays = RANGE_OPTIONS.find((option) => option.key === range)?.days ?? 31;
+    const dayMs = 24 * 60 * 60 * 1000;
+    const visibleSpan = visibleDays * dayMs;
+    const anchorStart = today.getTime() - visibleSpan / 3;
+    const start = new Date(anchorStart - visibleSpan);
+    const span = visibleSpan * 3;
+    return { start, end: new Date(start.getTime() + span), span, visibleSpan };
   }, [range, today]);
 
   const ticks = useMemo(
-    () =>
-      Array.from({ length: 7 }, (_, index) =>
-        new Date(timeline.start.getTime() + (timeline.span * index) / 6),
-      ),
+    () => {
+      // 每个视野长度 6 格，整条轨道三个视野长度，共 19 个刻度。
+      const count = 19;
+      return Array.from({ length: count }, (_, index) =>
+        new Date(timeline.start.getTime() + (timeline.span * index) / (count - 1)),
+      );
+    },
     [timeline],
   );
 
@@ -1231,6 +1240,36 @@ export function TaskQuadrantBoard({
   }, [statusModal, tasks, nowMs]);
 
   const todayPercent = ((today.getTime() - timeline.start.getTime()) / timeline.span) * 100;
+
+  /**
+   * 甘特轨道默认定位（2026-11-30 用户反馈）：把「今天」放在可视窗口横向 1/3 处，
+   * 右侧留出 2/3 给后续任务。只在首次进入或切换档位时执行，用户手动滑动后
+   * 不会被下一次刷新拽回去。
+   */
+  const ganttScrollRef = useRef<HTMLDivElement | null>(null);
+  const ganttScrollInitRef = useRef<RangeKey | null>(null);
+  useLayoutEffect(() => {
+    if (ganttScrollInitRef.current === range) return;
+    const el = ganttScrollRef.current;
+    if (!el) return;
+    const track = el.querySelector<HTMLElement>("[data-pj-gantt-track]");
+    if (!track || el.clientWidth === 0) return;
+    const trackWidth = track.scrollWidth || track.offsetWidth;
+    const railWidth =
+      parseFloat(getComputedStyle(track).getPropertyValue("--pj-rail")) || 152;
+    const todayRatio = Math.max(
+      0,
+      Math.min(1, (today.getTime() - timeline.start.getTime()) / timeline.span),
+    );
+    // 以「时间轴画布」而不是整条轨道为参照：今天落在画布可视宽度的 1/3 处。
+    const canvasWidth = Math.max(1, trackWidth - railWidth);
+    const canvasViewport = Math.max(1, el.clientWidth - railWidth);
+    el.scrollLeft = Math.max(
+      0,
+      todayRatio * canvasWidth - canvasViewport / 3,
+    );
+    ganttScrollInitRef.current = range;
+  }, [range, ganttGroups, today, timeline]);
 
   /** 四象限与甘特行共用同一个编辑弹窗入口。 */
   function openEditor(taskId: string) {
@@ -1546,7 +1585,12 @@ export function TaskQuadrantBoard({
             当前范围内没有带截止日期的任务。
           </p>
         ) : (
-          <div className="relative flex flex-col" data-pj-gantt-body="">
+          <div className="pj-gantt-scroll" ref={ganttScrollRef} data-pj-gantt-scroll="">
+          <div
+            className="pj-gantt-track relative flex flex-col"
+            data-pj-gantt-body=""
+            data-pj-gantt-track=""
+          >
             <div className="pj-gantt-scale" aria-hidden="true">
               <span />
               <span className="pj-gantt-scale-cells">
@@ -1557,7 +1601,7 @@ export function TaskQuadrantBoard({
                       "pj-gantt-scale-lbl" +
                       (day.toDateString() === today.toDateString() ? " is-today" : "")
                     }
-                    style={{ left: (index / 6) * 100 + "%" }}
+                    style={{ left: (index / (ticks.length - 1)) * 100 + "%" }}
                   >
                     {mmdd(day)}
                   </span>
@@ -1691,6 +1735,7 @@ export function TaskQuadrantBoard({
                 已折叠 {collapsedCount} 组，展开查看
               </p>
             ) : null}
+          </div>
           </div>
         )}
       </div>

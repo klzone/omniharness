@@ -1,5 +1,10 @@
 # 执行状态
 
+## OD-UI-907：项目甘特默认视野与横向滑动（2026-11-30，用户截图反馈）
+- **UI 参考（MCP 只读检索）：** screenshots-design-inspiration 检索 gantt/timeline，参考 Teamweek（分段缩放 + 左侧固定名称列）与 Lucidchart（时间轴横向平移）。借鉴两点：项目轨固定、时间轴可横向滑动，今天默认落在视野 1/3，右侧留给后续任务。
+- **改动（file fact）：** 时间轴由「当月 1 号 → 下月 1 号」改为以今天为锚点向前后各铺一个档位长度、共 3 个视野长度的轨道；甘特滚动容器横向滚动、轨道宽 300%、项目轨 sticky 固定；首次进入与切换档位时把今天定位到时间轴画布 1/3 处（滚动位置按真实轨道与栏宽计算，用户手动滑动后不被刷新拽回）；刻度由 7 个改为 19 个（每视野 6 格）。
+- **验证（script + 静态预览）：** tsc 0；npm test 150/150；npm build 0；verify_project_601 15/15；verify_project_602 18/18；verify_project_ui_716 9/9；verify_task_quadrant_ui_402 10/10。另用 headless Chrome 渲染同结构静态预览（真实 theme.css）复核：今天竖线落在画布 1/3 处、项目轨横向固定、底部出现横向滚动条、条块位置随滚动正确平移。
+- **未验证：** 真实 Tauri 窗口内触控板滑动与窗口极窄时的观感（需用户实机验收）。
 ## OD-UI-905：engine_unavailable 误报与首页选模型弹层遮挡（2026-11-30）
 
 - **engine_unavailable 两个真实缺陷（file fact + 脚本复现）：**

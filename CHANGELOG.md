@@ -4,6 +4,15 @@ All notable changes to this project will be documented in this file.
 
 ---
 
+## [0.2.73] - 2026-11-30
+
+### Changed
+- 项目跟踪甘特图改为可横向滑动：项目轨固定在左侧，时间轴按 3 个档位长度铺开，底部出现横向滚动条，可以查看更早或更晚的任务。
+- 甘特默认视野改为「今天落在画布 1/3 处」，右侧 2/3 留给后续任务；切换 1 个月 / 3 个月 / 半年 / 1 年档位时重新定位到今天，手动滑动后不会被刷新拽回。
+
+### Verification
+- npx tsc --noEmit 0；npm run test 150/150；npm run build 0；verify_project_601 15/15；verify_project_602 18/18；verify_project_ui_716 9/9；verify_task_quadrant_ui_402 10/10。
+
 ## [0.2.72] - 2026-11-30
 
 ### Fixed
