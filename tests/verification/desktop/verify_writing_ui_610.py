@@ -302,12 +302,12 @@ def main() -> int:
         'className="wd-canvas-stage-dot"' in desk
         and 'className="wd-canvas-stage-label"' in desk
         and "stageLabel" not in canvas
-        and 'wd-canvas-confirmed-dot' in canvas
+        and 'wd-outline-dot is-' in canvas
         and "wd-canvas-more-group" in desk
         and "wd-canvas-more-sep" in theme
         and "向 AI 助手提问" in assistant_rail
         and ".wd-canvas-stage-dot" in theme
-        and ".wd-canvas-confirmed-dot" in theme,
+        and ".wd-outline-dot.is-done" in theme,
         "写作分页精修：阶段点、目录状态点、菜单分组与短占位落地",
     )
     check(

@@ -568,75 +568,132 @@ export function OutlineRail({
     Object.prototype.hasOwnProperty.call(draft, sectionNo) &&
     draft[sectionNo].trim().length > 0;
 
+  const sectionCount = outline?.outline.sections.length ?? 0;
+  const confirmedCount = outline
+    ? outline.outline.sections.filter((section) => sectionStates[section.no]?.confirmed).length
+    : 0;
+  const progressPct = sectionCount > 0 ? Math.round((confirmedCount / sectionCount) * 100) : 0;
+
   return (
     <aside
       className={"wd-canvas-outline" + (collapsed ? " is-collapsed" : "")}
       data-writing-outline-rail=""
       aria-label="章节目录"
     >
-      <div className="wd-canvas-outline-head">
-        {!collapsed ? <span className="wd-canvas-outline-title">章节目录</span> : null}
+      {collapsed ? (
         <button
           type="button"
-          className="wd-canvas-rail-toggle"
+          className="wd-rail-handle"
           onClick={onToggle}
-          title={collapsed ? "展开章节目录" : "收起章节目录"}
-          aria-expanded={!collapsed}
+          title="展开目录大纲"
+          aria-expanded={false}
           data-writing-outline-toggle=""
         >
-          {collapsed ? "›" : "‹"}
+          <svg className="wd-rail-handle-ic" viewBox="0 0 16 16" aria-hidden="true" focusable="false">
+            <path d="M5.5 4h7.5M5.5 8h7.5M5.5 12h7.5" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" />
+            <circle cx="2.75" cy="4" r="1" fill="currentColor" />
+            <circle cx="2.75" cy="8" r="1" fill="currentColor" />
+            <circle cx="2.75" cy="12" r="1" fill="currentColor" />
+          </svg>
+          <span className="wd-rail-handle-label">目录</span>
         </button>
-      </div>
-      {collapsed ? null : outline ? (
-        <>
-          <ol className="wd-canvas-outline-list">
-            {outline.outline.sections.map((section) => {
-              const active = section.no === activeSectionNo;
-              const state = sectionStates[section.no];
-              const total = totalOf(section.no);
-              const drafted = hasDraft(section.no);
-              return (
-                <li key={section.no}>
-                  <button
-                    type="button"
-                    className={"wd-canvas-outline-item" + (active ? " is-active" : "")}
-                    onClick={() => onSelect(section.no)}
-                    data-writing-outline-item={section.no}
-                  >
-                    <span className="no">{String(section.no).padStart(2, "0")}</span>
-                    <span className="name">{section.heading}</span>
-                    <span className="meta">
-                      {total > 0 ? <span className="wc">{total} 字</span> : null}
-                      {drafted ? (
-                        <i className="wd-canvas-draft-dot" title="有未提交草稿" />
-                      ) : state?.confirmed ? (
-                        <i
-                          className="wd-canvas-confirmed-dot"
-                          title={state ? "已确认 · 第 " + state.version + " 版" : "已确认"}
-                        />
-                      ) : null}
-                    </span>
-                  </button>
-                </li>
-              );
-            })}
-          </ol>
-          <button
-            type="button"
-            className="wd-canvas-outline-foot"
-            onClick={onOpenVersions}
-            data-writing-outline-versions=""
-          >
-            版本记录
-          </button>
-        </>
       ) : (
-        <div className="wd-canvas-outline-empty">
-          <p>还没有章节结构。</p>
-          <button type="button" className="wr-text-button" onClick={onOpenOutline}>
-            拟大纲
-          </button>
-        </div>
+        <>
+          <div className="wd-canvas-outline-head">
+            <span className="wd-rail-ic" aria-hidden="true">
+              <svg viewBox="0 0 16 16" width="14" height="14" focusable="false">
+                <path d="M5.5 4h7.5M5.5 8h7.5M5.5 12h7.5" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" />
+                <circle cx="2.75" cy="4" r="1" fill="currentColor" />
+                <circle cx="2.75" cy="8" r="1" fill="currentColor" />
+                <circle cx="2.75" cy="12" r="1" fill="currentColor" />
+              </svg>
+            </span>
+            <span className="wd-canvas-outline-title">目录大纲</span>
+            <button
+              type="button"
+              className="wd-canvas-rail-toggle"
+              onClick={onToggle}
+              title="收起目录大纲"
+              aria-expanded={true}
+              data-writing-outline-toggle=""
+            >
+              ‹
+            </button>
+          </div>
+          {outline ? (
+            <>
+              <ol className="wd-canvas-outline-list">
+                {outline.outline.sections.map((section) => {
+                  const active = section.no === activeSectionNo;
+                  const state = sectionStates[section.no];
+                  const total = totalOf(section.no);
+                  const drafted = hasDraft(section.no);
+                  const dotKind = active
+                    ? "active"
+                    : state?.confirmed
+                      ? "done"
+                      : drafted
+                        ? "draft"
+                        : "empty";
+                  return (
+                    <li key={section.no}>
+                      <button
+                        type="button"
+                        className={"wd-canvas-outline-item" + (active ? " is-active" : "")}
+                        onClick={() => onSelect(section.no)}
+                        data-writing-outline-item={section.no}
+                      >
+                        <i
+                          className={"wd-outline-dot is-" + dotKind}
+                          title={
+                            active
+                              ? "当前章节"
+                              : state?.confirmed
+                                ? "已确认 · 第 " + state.version + " 版"
+                                : drafted
+                                  ? "有未提交草稿"
+                                  : "尚未起草"
+                          }
+                          aria-hidden="true"
+                        />
+                        <span className="no">{String(section.no).padStart(2, "0")}</span>
+                        <span className="name">{section.heading}</span>
+                        <span className="meta">
+                          {total > 0 ? <span className="wc">{total}</span> : null}
+                        </span>
+                      </button>
+                    </li>
+                  );
+                })}
+              </ol>
+              <div className="wd-canvas-outline-bottom">
+                <div className="wd-outline-progress" aria-label={`章节进度 ${progressPct}%`}>
+                  <div className="wd-outline-progress-track">
+                    <div className="wd-outline-progress-fill" style={{ width: `${progressPct}%` }} />
+                  </div>
+                  <span className="wd-outline-progress-meta">
+                    {confirmedCount}/{sectionCount} 章
+                  </span>
+                </div>
+                <button
+                  type="button"
+                  className="wd-canvas-outline-foot"
+                  onClick={onOpenVersions}
+                  data-writing-outline-versions=""
+                >
+                  版本记录
+                </button>
+              </div>
+            </>
+          ) : (
+            <div className="wd-canvas-outline-empty">
+              <p>还没有章节结构。</p>
+              <button type="button" className="wr-text-button" onClick={onOpenOutline}>
+                拟大纲
+              </button>
+            </div>
+          )}
+        </>
       )}
     </aside>
   );

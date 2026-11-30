@@ -1,5 +1,13 @@
 # 执行状态
 
+## OD-WT-825：文案写作 UI 重构审计与收口（2026-12-01，Gemini 改造后审计）
+
+- **审计对象（file fact）：** docs/reviews/writing-ui-redesign-audit.md 所述 4 个前端文件改动。改动范围与文档一致，未触碰 Rust、数据格式与 runtime。
+- **通过项：** 左右栏默认收起、Cmd/Ctrl+K 与专题研究入口自动展开、审校模式不套用助手折叠类、1180px 断点列宽修正、折叠把手 aria/title/focus-visible 与原有 data-writing-* 锚点保留。tsc 与 build 通过。
+- **修正项（file fact）：** ①20px 面板圆角与 OD-WT-821 四档圆角体系冲突（卡片/侧栏/纸面 12px），并触发 verify_writing_ui_610 的 large-frame 断言；恢复 .wd-canvas-outline/.wd-assist-rail/.wd-canvas-paper/.wd-review-workspace 为 12px，保留去边框与 raise-2 阴影。②阶段指示 999px 胶囊与 8px 档不符，恢复 8px。③目录状态点改名使 verify_writing_ui_610 断言失效，按新语义更新为 wd-outline-dot（仍校验画布与主题两侧）。④草稿状态圆点与 meta 小圆点重复，删除后者。⑤目录项丢掉序号后无法对照正文章节号，恢复 01.. 序号列（18px），状态圆点保留。
+- **验证（script + 静态预览）：** tsc 0；npm test 150/150；npm build 0；writing_094 153/153；ui_610 44/44；editor_611 28/28；review_612 41/41；store_601 25/25；archive_614 23/23；hardening_2043 77/77。headless Chrome + 真实 theme.css 渲染 1180/1280/1440 三档静态预览，折叠把手、纸面居中、目录序号/状态点/进度条与右栏页签均正常。
+- **未验证：** 真实 Tauri 窗口的 Cmd+K 焦点落点、选区工具条在栏收起/展开切换后的实时定位。
+
 ## OD-UI-907：项目甘特默认视野与横向滑动（2026-11-30，用户截图反馈）
 - **UI 参考（MCP 只读检索）：** screenshots-design-inspiration 检索 gantt/timeline，参考 Teamweek（分段缩放 + 左侧固定名称列）与 Lucidchart（时间轴横向平移）。借鉴两点：项目轨固定、时间轴可横向滑动，今天默认落在视野 1/3，右侧留给后续任务。
 - **改动（file fact）：** 时间轴由「当月 1 号 → 下月 1 号」改为以今天为锚点向前后各铺一个档位长度、共 3 个视野长度的轨道；甘特滚动容器横向滚动、轨道宽 300%、项目轨 sticky 固定；首次进入与切换档位时把今天定位到时间轴画布 1/3 处（滚动位置按真实轨道与栏宽计算，用户手动滑动后不被刷新拽回）；刻度由 7 个改为 19 个（每视野 6 格）。

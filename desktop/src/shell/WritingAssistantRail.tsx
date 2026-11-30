@@ -1040,18 +1040,54 @@ export function WritingAssistantRail({
       data-writing-assistant-rail=""
       aria-label="AI 助手"
     >
-      <div className="wd-assist-head">
-        {collapsed ? null : <span className="wd-assist-title">AI 助手</span>}
-        <button
-          type="button"
-          className="wd-canvas-rail-toggle"
-          onClick={onToggle}
-          title={collapsed ? "展开 AI 助手" : "收起 AI 助手"}
-          aria-expanded={!collapsed}
-          data-writing-assistant-toggle=""
-        >
-          {collapsed ? "‹" : "›"}
-        </button>
+      <div className={"wd-assist-head" + (collapsed ? " is-collapsed" : "")}>
+        {collapsed ? (
+          <button
+            type="button"
+            className="wd-rail-handle"
+            onClick={onToggle}
+            title="展开本章资料与助手"
+            aria-expanded={false}
+            data-writing-assistant-toggle=""
+          >
+            <svg className="wd-rail-handle-ic" viewBox="0 0 16 16" aria-hidden="true" focusable="false">
+              <path
+                d="M8 2.2l1.2 3.3L12.5 6.7l-3.3 1.2L8 11.2 6.8 7.9 3.5 6.7l3.3-1.2L8 2.2z"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="1.3"
+                strokeLinejoin="round"
+              />
+              <path d="M12.2 10.6l.5 1.4 1.4.5-1.4.5-.5 1.4-.5-1.4-1.4-.5 1.4-.5.5-1.4z" fill="currentColor" />
+            </svg>
+            <span className="wd-rail-handle-label">资料</span>
+          </button>
+        ) : (
+          <>
+            <span className="wd-rail-ic" aria-hidden="true">
+              <svg viewBox="0 0 16 16" width="14" height="14" focusable="false">
+                <path
+                  d="M2.5 4.2A1.5 1.5 0 0 1 4 2.7h2.7l1.3 1.4h4A1.5 1.5 0 0 1 13.5 5.6v6.2a1.5 1.5 0 0 1-1.5 1.5H4a1.5 1.5 0 0 1-1.5-1.5V4.2z"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="1.3"
+                  strokeLinejoin="round"
+                />
+              </svg>
+            </span>
+            <span className="wd-assist-title">本章资料</span>
+            <button
+              type="button"
+              className="wd-canvas-rail-toggle"
+              onClick={onToggle}
+              title="收起本章资料与助手"
+              aria-expanded={true}
+              data-writing-assistant-toggle=""
+            >
+              ›
+            </button>
+          </>
+        )}
       </div>
       {collapsed ? null : (
         <>

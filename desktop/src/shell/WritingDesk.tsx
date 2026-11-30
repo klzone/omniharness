@@ -1736,8 +1736,10 @@ export function WritingDesk({
     paragraphNo: number;
     tick: number;
   } | null>(null);
-  const [outlineCollapsed, setOutlineCollapsed] = useState(false);
-  const [assistantCollapsed, setAssistantCollapsed] = useState(false);
+  // 默认专注写作：左右两栏（目录大纲、本章资料与助手）初始收起，只显示中间写作画布；
+  // 点击边缘「目录 / 资料」把手或触发助手快捷键时按需展开。
+  const [outlineCollapsed, setOutlineCollapsed] = useState(true);
+  const [assistantCollapsed, setAssistantCollapsed] = useState(true);
   const [assistantFocusTick, setAssistantFocusTick] = useState(0);
   const [assistantResearchTick, setAssistantResearchTick] = useState(0);
   const [canvasSelection, setCanvasSelection] = useState<string | null>(null);
@@ -3753,7 +3755,7 @@ export function WritingDesk({
           "wd-canvas-shell" +
           (focusMode ? " is-focus" : "") +
           (outlineCollapsed ? " is-outline-collapsed" : "") +
-          (assistantCollapsed ? " is-assistant-collapsed" : "")
+          (viewMode !== "review" && assistantCollapsed ? " is-assistant-collapsed" : "")
         }
       >
         {!focusMode ? (

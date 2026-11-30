@@ -4,6 +4,20 @@ All notable changes to this project will be documented in this file.
 
 ---
 
+## [0.2.74] - 2026-12-01
+
+### Changed
+- 文案写作页改为默认专注写作：进入稿件后「目录大纲」与「本章资料」左右栏默认收起，两侧边缘保留竖向「目录 / 资料」浮胶囊把手，点击展开；Cmd+K 与专题研究入口仍会自动展开右栏。
+- 写作页视觉对齐暖羊皮纸新拟物：页头胶囊化、面板去边框加雕塑阴影、目录项状态圆点与章节确认进度凹槽、右栏页签胶囊、写作/审校切换陶土红实心激活态、控件补齐按压态。
+- 审校模式下右栏固定为审校工作区，不再因助手栏折叠而被压窄。
+
+### Fixed
+- 恢复写作页既有四档圆角体系（目录栏、助手栏、纸面、审校区 12px，阶段指示 8px），避免与 0.2.70 定稿的设计规范冲突。
+- 目录状态圆点与草稿小点重复表达同一状态，移除重复小点；目录项恢复 01.. 序号列，便于与正文章节号对照。
+
+### Verification
+- npx tsc --noEmit 0；npm run test 150/150；npm run build 0；verify_writing_094 153/153；verify_writing_ui_610 44/44；verify_writing_editor_611 28/28；verify_writing_review_612 41/41；verify_writing_store_601 25/25；verify_writing_archive_614 23/23；verify_hardening_2043 77/77。
+
 ## [0.2.73] - 2026-11-30
 
 ### Changed
