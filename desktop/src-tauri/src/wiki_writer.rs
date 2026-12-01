@@ -192,6 +192,15 @@ fn validate_wiki_path(relative: &str) -> Result<String, String> {
     Ok(normalized)
 }
 
+/// 供整合计划（Plan 5）校验目标路径的只读入口。
+///
+/// 语义与写入前的 `validate_wiki_path` 完全一致：五类 Wiki 目录、Markdown
+/// 扩展名、拒绝 raw/ 与 inbox/、拒绝穿越与隐藏目录。这里只暴露校验结果，
+/// 不改变写入流程本身。
+pub fn validate_wiki_target(relative: &str) -> Result<String, String> {
+    validate_wiki_path(relative)
+}
+
 fn normalize_sha256(value: &str) -> Result<String, String> {
     let normalized = value.trim().to_ascii_lowercase();
     if normalized.len() != 64 || !normalized.chars().all(|c| c.is_ascii_hexdigit()) {

@@ -21,10 +21,19 @@ use crate::knowledge_ingest::{
 };
 use crate::profile_rules::RulePolicy;
 use crate::vault_note;
+use serde_json::Value;
 
 pub const REVIEW_SCHEMA: &str = "omnidesk.knowledge-review.v1";
 pub const REVIEW_DIR: &str = "knowledge-reviews";
+/// 普通卡片审核项。
+pub const REVIEW_KIND_CARDS: &str = "cards";
+/// 整合操作审核项（Plan 5 的 critical op）。
+pub const REVIEW_KIND_CONSOLIDATION: &str = "consolidation";
 const REVIEW_MAX_RESULT_BYTES: usize = 1024 * 1024;
+
+fn default_review_kind() -> String {
+    REVIEW_KIND_CARDS.to_string()
+}
 
 #[derive(Debug, Clone, Deserialize, Serialize)]
 pub struct ReviewRecord {
@@ -34,6 +43,15 @@ pub struct ReviewRecord {
     pub created_at: f64,
     pub status: String,
     pub decided_at: Option<f64>,
+    /// `cards`（存量默认）或 `consolidation`。旧记录没有该字段时按 cards 读取。
+    #[serde(default = "default_review_kind")]
+    pub kind: String,
+    /// 整合审核项所属批次；卡片审核为空。
+    #[serde(default)]
+    pub batch_id: String,
+    /// 整合审核项的幂等键（kplan op_id），用于重放时避免重复入队。
+    #[serde(default)]
+    pub source_op_id: String,
     #[serde(default)]
     pub rejected_cards: Vec<IngestRejection>,
     #[serde(default)]
@@ -46,6 +64,12 @@ pub struct ReviewItem {
     pub status: String,
     pub created_at: f64,
     pub decided_at: Option<f64>,
+    pub kind: String,
+    pub batch_id: String,
+    pub source_op_id: String,
+    pub operation_count: usize,
+    /// 整合审核项自包含的 kplan 摘要 JSON；卡片审核为 null。
+    pub kplan: Option<Value>,
     pub card_count: usize,
     pub cards: Vec<IngestCard>,
     pub source_paths: Vec<String>,
@@ -64,6 +88,9 @@ pub struct ReviewListing {
 pub struct ReviewDecisionReport {
     pub review: ReviewItem,
     pub apply: Option<ApplyReport>,
+    /// 整合审核项通过后单个 op 的执行结果；卡片审核为 None。
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub consolidation: Option<crate::consolidation_knowledge::ReviewedOperationOutcome>,
     pub governance_errors: Vec<String>,
 }
 
@@ -89,6 +116,48 @@ fn parse_cards(result_text: &str) -> Result<IngestPayload, String> {
 }
 
 fn item_from_record(record: &ReviewRecord) -> ReviewItem {
+    if record.kind.trim() == REVIEW_KIND_CONSOLIDATION {
+        let summary: Option<Value> = serde_json::from_str(record.result_text.trim()).ok();
+        let operation_count = summary
+            .as_ref()
+            .and_then(|value| value.get("operations"))
+            .and_then(Value::as_array)
+            .map(Vec::len)
+            .unwrap_or(0);
+        let targets: Vec<String> = summary
+            .as_ref()
+            .and_then(|value| value.get("operations"))
+            .and_then(Value::as_array)
+            .map(|ops| {
+                ops.iter()
+                    .filter_map(|op| op.get("target").and_then(Value::as_str))
+                    .map(str::to_string)
+                    .collect()
+            })
+            .unwrap_or_default();
+        let parse_error = if summary.is_some() {
+            None
+        } else {
+            Some("整合审核摘要不是合法 kplan JSON".to_string())
+        };
+        return ReviewItem {
+            id: record.id.clone(),
+            status: record.status.clone(),
+            created_at: record.created_at,
+            decided_at: record.decided_at,
+            kind: REVIEW_KIND_CONSOLIDATION.to_string(),
+            batch_id: record.batch_id.clone(),
+            source_op_id: record.source_op_id.clone(),
+            operation_count,
+            kplan: summary.clone(),
+            card_count: 0,
+            cards: Vec::new(),
+            source_paths: targets,
+            parse_error,
+            rejected_cards: record.rejected_cards.clone(),
+            warnings: record.warnings.clone(),
+        };
+    }
     match parse_cards(&record.result_text) {
         Ok(payload) => {
             let mut sources: Vec<String> = payload
@@ -103,6 +172,11 @@ fn item_from_record(record: &ReviewRecord) -> ReviewItem {
                 status: record.status.clone(),
                 created_at: record.created_at,
                 decided_at: record.decided_at,
+                kind: REVIEW_KIND_CARDS.to_string(),
+                batch_id: String::new(),
+                source_op_id: String::new(),
+                operation_count: 0,
+                kplan: None,
                 card_count: payload.cards.len(),
                 cards: payload.cards,
                 source_paths: sources,
@@ -116,6 +190,11 @@ fn item_from_record(record: &ReviewRecord) -> ReviewItem {
             status: record.status.clone(),
             created_at: record.created_at,
             decided_at: record.decided_at,
+            kind: REVIEW_KIND_CARDS.to_string(),
+            batch_id: String::new(),
+            source_op_id: String::new(),
+            operation_count: 0,
+            kplan: None,
             card_count: 0,
             cards: Vec::new(),
             source_paths: Vec::new(),
@@ -573,6 +652,9 @@ pub fn stage(
         created_at: now,
         status: "pending".to_string(),
         decided_at: None,
+        kind: REVIEW_KIND_CARDS.to_string(),
+        batch_id: String::new(),
+        source_op_id: String::new(),
         rejected_cards: validation.rejected_cards.clone(),
         warnings,
     };
@@ -601,6 +683,117 @@ pub fn stage(
         return Err(format!("治理提案写入失败，暂存已回滚：{e}"));
     }
     Ok(item)
+}
+
+fn read_valid_records(review_dir: &Path) -> Vec<ReviewRecord> {
+    let mut records = Vec::new();
+    let Ok(entries) = fs::read_dir(review_dir) else {
+        return records;
+    };
+    for entry in entries.flatten() {
+        let path = entry.path();
+        if path.extension().and_then(|e| e.to_str()) != Some("json") {
+            continue;
+        }
+        let Ok(text) = fs::read_to_string(&path) else {
+            continue;
+        };
+        if let Ok(record) = serde_json::from_str::<ReviewRecord>(&text) {
+            if record.schema == REVIEW_SCHEMA {
+                records.push(record);
+            }
+        }
+    }
+    records
+}
+
+/// 是否已有同一 op_id 的整合审核项（无论待审或已裁决）。
+pub fn find_consolidation_review(review_dir: &Path, source_op_id: &str) -> Option<ReviewItem> {
+    if source_op_id.trim().is_empty() {
+        return None;
+    }
+    let mut found = read_valid_records(review_dir)
+        .into_iter()
+        .filter(|record| {
+            record.kind.trim() == REVIEW_KIND_CONSOLIDATION
+                && record.source_op_id.trim() == source_op_id.trim()
+        })
+        .collect::<Vec<_>>();
+    found.sort_by(|a, b| {
+        b.created_at
+            .partial_cmp(&a.created_at)
+            .unwrap_or(std::cmp::Ordering::Equal)
+    });
+    found.first().map(item_from_record)
+}
+
+/// 把一条 critical 整合操作放入审核队列。
+///
+/// 同一 `source_op_id` 重复入队时直接返回已有审核项，保证 kplan 重放不会产生
+/// 重复待审记录。`result_text` 是只含该操作的 kplan 摘要，自包含可展示。
+pub fn stage_consolidation(
+    root: &Path,
+    review_dir: &Path,
+    batch_id: &str,
+    op_id: &str,
+    target: &str,
+    result_text: &str,
+    policy: &RulePolicy,
+    utc_offset_minutes: i32,
+) -> Result<ReviewItem, String> {
+    if let Some(existing) = find_consolidation_review(review_dir, op_id) {
+        return Ok(existing);
+    }
+    if result_text.trim().is_empty() {
+        return Err("整合审核摘要为空，未进入审核。".to_string());
+    }
+    if result_text.len() > REVIEW_MAX_RESULT_BYTES {
+        return Err(format!(
+            "整合审核摘要 {} 字节，超过 {} 字节上限。",
+            result_text.len(),
+            REVIEW_MAX_RESULT_BYTES
+        ));
+    }
+    let summary: Value = serde_json::from_str(result_text.trim())
+        .map_err(|e| format!("整合审核摘要不是合法 JSON：{e}"))?;
+    if summary.get("schema").and_then(Value::as_str) != Some(crate::consolidation_knowledge::KPLAN_SCHEMA) {
+        return Err("整合审核摘要 schema 不是 omnidesk.kplan.v1。".to_string());
+    }
+    let now = crate::task_shell::now_secs();
+    let id = new_id(now);
+    let record = ReviewRecord {
+        schema: REVIEW_SCHEMA.to_string(),
+        id: id.clone(),
+        result_text: result_text.trim().to_string(),
+        created_at: now,
+        status: "pending".to_string(),
+        decided_at: None,
+        kind: REVIEW_KIND_CONSOLIDATION.to_string(),
+        batch_id: batch_id.trim().to_string(),
+        source_op_id: op_id.trim().to_string(),
+        rejected_cards: Vec::new(),
+        warnings: Vec::new(),
+    };
+    create_record(review_dir, &record)?;
+    let hash = crate::sha256::sha256_hex(result_text.as_bytes());
+    let entry = GovernanceEntry {
+        action: "propose".to_string(),
+        subject: format!("review/{id}"),
+        sha256: hash,
+        note: format!("待审核整合操作：{op_id} → {target}（critical）"),
+    };
+    if let Err(e) = knowledge_governance::append_record_at(
+        root,
+        knowledge_governance::KIND_REVIEW_DECISIONS,
+        &entry,
+        policy,
+        now as i64,
+        utc_offset_minutes,
+    ) {
+        let _ = fs::remove_file(record_path(review_dir, &record.id)?);
+        return Err(format!("治理提案写入失败，整合审核暂存已回滚：{e}"));
+    }
+    Ok(item_from_record(&record))
 }
 
 /// 列出全部审核项（含已裁决项），损坏文件跳过并计数。
@@ -679,6 +872,20 @@ pub fn decide(
     let now = crate::task_shell::now_secs();
     let mut governance_errors = Vec::new();
     let mut apply = None;
+
+    if record.kind.trim() == REVIEW_KIND_CONSOLIDATION {
+        return decide_consolidation(
+            root,
+            review_dir,
+            record,
+            action,
+            next_status,
+            policy,
+            utc_offset_minutes,
+            now,
+            governance_errors,
+        );
+    }
 
     if action == "approve" {
         let scan = crate::knowledge_vault::scan_vault(root, app_root)?;
@@ -795,6 +1002,77 @@ pub fn decide(
     Ok(ReviewDecisionReport {
         review: item_from_record(&record),
         apply,
+        consolidation: None,
+        governance_errors,
+    })
+}
+
+/// 整合审核项的最小裁决钩子（Plan 5，操作级审核）。
+///
+/// 通过时在同一控制点执行该 op，避免「已批准但尚未落盘」的中间态；拒绝只记
+/// 审核决策，不触碰知识库。只有 critical 操作会走这里，low/normal 已在
+/// `knowledge_consolidate_apply` 中自动执行。
+fn decide_consolidation(
+    root: &Path,
+    review_dir: &Path,
+    mut record: ReviewRecord,
+    action: &'static str,
+    next_status: &'static str,
+    policy: &RulePolicy,
+    utc_offset_minutes: i32,
+    now: f64,
+    mut governance_errors: Vec<String>,
+) -> Result<ReviewDecisionReport, String> {
+    let mut consolidation = None;
+    if action == "approve" {
+        let value = parse_result_text(&record.result_text)?;
+        let outcome = crate::consolidation_knowledge::apply_reviewed_operation(root, &value)?;
+        let entry = GovernanceEntry {
+            action: "approve".to_string(),
+            subject: format!("review/{}", record.id),
+            sha256: crate::sha256::sha256_hex(record.result_text.as_bytes()),
+            note: format!(
+                "通过整合操作：{} → {}（{}）",
+                outcome.op_id, outcome.target, outcome.action
+            ),
+        };
+        if let Err(e) = knowledge_governance::append_record_at(
+            root,
+            knowledge_governance::KIND_REVIEW_DECISIONS,
+            &entry,
+            policy,
+            now as i64,
+            utc_offset_minutes,
+        ) {
+            governance_errors.push(format!("审核决策记录写入失败：{e}"));
+        }
+        consolidation = Some(outcome);
+    } else {
+        let entry = GovernanceEntry {
+            action: action.to_string(),
+            subject: format!("review/{}", record.id),
+            sha256: crate::sha256::sha256_hex(record.result_text.as_bytes()),
+            note: "整合操作未执行".to_string(),
+        };
+        if let Err(e) = knowledge_governance::append_record_at(
+            root,
+            knowledge_governance::KIND_REVIEW_DECISIONS,
+            &entry,
+            policy,
+            now as i64,
+            utc_offset_minutes,
+        ) {
+            return Err(format!("审核决策记录写入失败，状态保持待审核：{e}"));
+        }
+    }
+
+    record.status = next_status.to_string();
+    record.decided_at = Some(now);
+    write_record(review_dir, &record)?;
+    Ok(ReviewDecisionReport {
+        review: item_from_record(&record),
+        apply: None,
+        consolidation,
         governance_errors,
     })
 }

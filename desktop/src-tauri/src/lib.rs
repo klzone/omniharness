@@ -25,6 +25,7 @@ pub mod external_open;
 pub mod artifact_open;
 pub mod availability;
 pub mod consolidation;
+pub mod consolidation_knowledge;
 pub mod flow_pack;
 pub mod habit_cards;
 pub mod habit_audit;
@@ -6215,6 +6216,51 @@ fn knowledge_ingest_apply(
     Ok(knowledge_ingest::apply_payload(&root, &value, &scan))
 }
 
+/// 读取一批 atom 暂存，检索相关 Wiki 页并落整合计划输入（幂等）。
+#[tauri::command(async)]
+fn knowledge_consolidate_prepare(
+    state: State<'_, SharedHost>,
+    batch_id: String,
+) -> Result<consolidation_knowledge::ConsolidationPrepareResult, String> {
+    let paths = {
+        let host = state.lock().unwrap();
+        host.paths.clone()
+    };
+    let offset = worklog_offset_minutes(&state);
+    let root = configured_vault_root(&paths)?;
+    let now = crate::task_shell::now_secs() as i64;
+    let created_at = knowledge_ingest::rfc3339_local(now, offset);
+    consolidation_knowledge::prepare_consolidation(&root, &batch_id, &created_at)
+}
+
+/// 校验并执行整合计划：low/normal 自动落库，critical 转操作级审核。
+#[tauri::command(async)]
+fn knowledge_consolidate_apply(
+    state: State<'_, SharedHost>,
+    batch_id: String,
+    kplan_text: String,
+) -> Result<consolidation_knowledge::ConsolidationApplyReport, String> {
+    let paths = {
+        let host = state.lock().unwrap();
+        host.paths.clone()
+    };
+    let offset = worklog_offset_minutes(&state);
+    let policy = current_rule_policy(&state)?;
+    let root = configured_vault_root(&paths)?;
+    let review_dir = knowledge_review::dir(&paths.engine_state);
+    let now = crate::task_shell::now_secs() as i64;
+    consolidation_knowledge::apply_consolidation(
+        &root,
+        &review_dir,
+        Some(&paths.config),
+        &batch_id,
+        &kplan_text,
+        &policy,
+        offset,
+        now,
+    )
+}
+
 /// 把一批原始资料字节准入到 raw/，并记录哈希、准入时间与字节数。
 /// 先幂等初始化骨架；同哈希拒绝，同名不同内容换名，raw 永不覆盖。
 #[tauri::command(async)]
@@ -11503,6 +11549,8 @@ pub fn run() {
             knowledge_ingest_init,
             knowledge_ingest_prepare,
             knowledge_ingest_apply,
+            knowledge_consolidate_prepare,
+            knowledge_consolidate_apply,
             knowledge_raw_admit,
             knowledge_raw_admit_paths,
             knowledge_governance_list,

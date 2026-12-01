@@ -6,6 +6,7 @@
 //!   * `review-decisions.v1.md`：审核与冲突裁决记录；
 //!   * `admission-rules.v1.md`：准入规则记录。
 //!   * `source_registry.v1.jsonl`：Source 注册表（Plan 1，JSONL 一行一 Source）。
+//!   * `consolidation.v1.md`：每批整合的执行摘要（Plan 5）。
 //!
 //! 写入只经宿主函数 `append_record`，没有对模型或前端的写命令。每行在落盘前
 //! 都经过 `profile_rules::mask_privacy`，与工作记录链路使用同一隐私口径。
@@ -26,11 +27,14 @@ pub const KIND_RAW_ADMISSIONS: &str = "raw_admissions";
 pub const KIND_REVIEW_DECISIONS: &str = "review_decisions";
 pub const KIND_ADMISSION_RULES: &str = "admission_rules";
 pub const KIND_SOURCE_REGISTRY: &str = "source_registry";
+/// 整合执行记录（Plan 5）：每批一条，不记录逐 op 正文。
+pub const KIND_CONSOLIDATION: &str = "consolidation";
 
 pub const RAW_ADMISSIONS_FILE: &str = "raw_admissions.v1.md";
 pub const REVIEW_DECISIONS_FILE: &str = "review-decisions.v1.md";
 pub const ADMISSION_RULES_FILE: &str = "admission-rules.v1.md";
 pub const SOURCE_REGISTRY_FILE: &str = "source_registry.v1.jsonl";
+pub const CONSOLIDATION_FILE: &str = "consolidation.v1.md";
 
 pub const SOURCE_ACTION_ADMIT: &str = "admit";
 pub const SOURCE_ACTION_REPLACE: &str = "replace";
@@ -153,8 +157,9 @@ fn kind_meta(kind: &str) -> Result<(&'static str, &'static str), String> {
         KIND_REVIEW_DECISIONS => Ok((REVIEW_DECISIONS_FILE, "知识审核与裁决记录")),
         KIND_ADMISSION_RULES => Ok((ADMISSION_RULES_FILE, "准入规则")),
         KIND_SOURCE_REGISTRY => Ok((SOURCE_REGISTRY_FILE, "Source 注册表")),
+        KIND_CONSOLIDATION => Ok((CONSOLIDATION_FILE, "知识整合记录")),
         other => Err(format!(
-            "未知的治理记录类型：{other}；只接受 raw_admissions / review_decisions / admission_rules / source_registry"
+            "未知的治理记录类型：{other}；只接受 raw_admissions / review_decisions / admission_rules / source_registry / consolidation"
         )),
     }
 }
