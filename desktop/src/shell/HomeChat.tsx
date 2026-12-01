@@ -31,11 +31,14 @@ import { injectHabits, recordHabitInjection } from "../habitInjection";
 import {
   buildKnowledgeContext,
   citationsFromHits,
+  classifyQueryMode,
   detectKnowledgeIntent,
   filterKnowledgeHits,
   KNOWLEDGE_MAX_CARDS,
+  knowledgeContextFor,
   knowledgeNoticeText,
   knowledgeSearchKeyword,
+  knowledgeTierNoticeText,
   type KnowledgeCitation,
 } from "../knowledgeRetrieval";
 import { currentEngineSubmitDecision } from "../engineAdmission";
@@ -3424,43 +3427,61 @@ export function HomeChat({
         let knowledgeCitations: KnowledgeCitation[] = [];
         let knowledgeNotice: string | null = null;
         if (detectKnowledgeIntent(text)) {
-          const keyword = knowledgeSearchKeyword(text);
-          if (!keyword) {
-            knowledgeNotice = "已识别 @知识库，但没有可检索的词；本轮未注入知识库上下文。";
-          } else {
+          const classification = classifyQueryMode(text);
+          if (classification.mode === "deep") {
             try {
-              const search = await shell.knowledgeVaultSearch({
-                keyword,
-                tags: [],
-                properties: [],
-              });
-              // 宿主搜索是字面子串匹配，且会扫到 inbox/索引/用户笔记；这里只保留 AI 建的知识卡。
-              const cardHits = filterKnowledgeHits(search.hits);
-              const hits = cardHits.slice(0, 3);
-              if (cardHits.length === 0) {
-                knowledgeNotice = knowledgeNoticeText(search.hits.length, 0, 0);
-              } else {
-                const notes: KnowledgeVaultNote[] = [];
-                for (const hit of hits.slice(0, KNOWLEDGE_MAX_CARDS)) {
-                  try {
-                    notes.push(await shell.knowledgeVaultReadNote(hit.relative_path));
-                  } catch {
-                    // 单张卡读不到时用命中摘要，不因一张卡失败放弃整轮检索。
-                  }
-                }
-                knowledgeContext = buildKnowledgeContext(hits, notes);
-                knowledgeCitations = citationsFromHits(
-                  hits.slice(0, KNOWLEDGE_MAX_CARDS),
-                  KNOWLEDGE_MAX_CARDS,
-                );
-                knowledgeNotice = knowledgeNoticeText(
-                  search.hits.length,
-                  cardHits.length,
-                  knowledgeCitations.length,
-                );
-              }
+              const deep = await shell.knowledgeDeepQuery(text);
+              const assembled = knowledgeContextFor(null, [], deep);
+              knowledgeContext = assembled.context;
+              knowledgeCitations = assembled.citations;
+              knowledgeNotice = knowledgeTierNoticeText(
+                classification,
+                knowledgeCitations.length,
+                deep.gaps,
+                deep.sources_trace.filter((source) => source.excerpt.trim().length > 0).length,
+              );
             } catch (e) {
-              knowledgeNotice = "知识库检索失败：" + String(e) + "；本轮未注入知识库上下文。";
+              knowledgeNotice = "知识库深度检索失败：" + String(e) + "；本轮未注入知识库上下文。";
+            }
+          } else {
+            const keyword = knowledgeSearchKeyword(text);
+            if (!keyword) {
+              knowledgeNotice = "已识别 @知识库，但没有可检索的词；本轮未注入知识库上下文。";
+            } else {
+              try {
+                const search = await shell.knowledgeVaultSearch({
+                  keyword,
+                  tags: [],
+                  properties: [],
+                });
+                // 宿主搜索是字面子串匹配，且会扫到 inbox/索引/用户笔记；这里只保留 AI 建的知识卡。
+                const cardHits = filterKnowledgeHits(search.hits);
+                const hits = cardHits.slice(0, 3);
+                if (cardHits.length === 0) {
+                  knowledgeNotice = knowledgeNoticeText(search.hits.length, 0, 0);
+                } else {
+                  const notes: KnowledgeVaultNote[] = [];
+                  for (const hit of hits.slice(0, KNOWLEDGE_MAX_CARDS)) {
+                    try {
+                      notes.push(await shell.knowledgeVaultReadNote(hit.relative_path));
+                    } catch {
+                      // 单张卡读不到时用命中摘要，不因一张卡失败放弃整轮检索。
+                    }
+                  }
+                  knowledgeContext = buildKnowledgeContext(hits, notes);
+                  knowledgeCitations = citationsFromHits(
+                    hits.slice(0, KNOWLEDGE_MAX_CARDS),
+                    KNOWLEDGE_MAX_CARDS,
+                  );
+                  knowledgeNotice = knowledgeNoticeText(
+                    search.hits.length,
+                    cardHits.length,
+                    knowledgeCitations.length,
+                  );
+                }
+              } catch (e) {
+                knowledgeNotice = "知识库检索失败：" + String(e) + "；本轮未注入知识库上下文。";
+              }
             }
           }
         }

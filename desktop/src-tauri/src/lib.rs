@@ -35,6 +35,7 @@ pub mod knowledge_governance;
 pub mod knowledge_quality;
 pub mod knowledge_review;
 pub mod knowledge_vault;
+pub mod knowledge_retrieval;
 pub mod integrity;
 pub mod knowledge_ingest;
 pub mod knowledge_link;
@@ -5504,6 +5505,22 @@ pub fn knowledge_vault_search_for(
     vault_search::search_vault(&root, query)
 }
 
+/// 深度档检索（Plan 6）：词法命中 → 邻接/实体扩展 → Source 回溯 → 缺口报告。
+/// 关联阶段受 8000 字预算约束，深度阶段总量受 16000 字约束；raw/ 只读。
+pub fn knowledge_deep_query_for(
+    paths: &crate::app_paths::AppPaths,
+    question: &str,
+    topic_hints: &[String],
+) -> Result<knowledge_retrieval::DeepQueryResponse, String> {
+    let root = configured_vault_root(paths)?;
+    knowledge_retrieval::deep_query(
+        &root,
+        question,
+        topic_hints,
+        task_shell::now_secs(),
+    )
+}
+
 /// 用系统处理程序打开根内附件（P2-S03），不读取附件正文。
 pub fn knowledge_vault_open_attachment_for(
     paths: &crate::app_paths::AppPaths,
@@ -5687,6 +5704,21 @@ fn knowledge_vault_search(
         host.paths.clone()
     };
     knowledge_vault_search_for(&paths, &query)
+}
+
+/// 深度档检索命令：输入问题文本与可选 topic 提示，返回已裁剪的 Wiki 页内容、
+/// 邻接关系、Source 回溯段、缺口与预算用量。
+#[tauri::command(async)]
+fn knowledge_deep_query(
+    state: State<'_, SharedHost>,
+    question: String,
+    topic_hints: Option<Vec<String>>,
+) -> Result<knowledge_retrieval::DeepQueryResponse, String> {
+    let paths = {
+        let host = state.lock().unwrap();
+        host.paths.clone()
+    };
+    knowledge_deep_query_for(&paths, &question, &topic_hints.unwrap_or_default())
 }
 
 #[tauri::command(async)]
@@ -11488,6 +11520,7 @@ pub fn run() {
             knowledge_vault_create_note,
             knowledge_vault_save_note,
             knowledge_vault_search,
+            knowledge_deep_query,
             knowledge_vault_open_attachment,
             knowledge_vault_rebuild_index,
             knowledge_vault_index_status,

@@ -38,6 +38,7 @@ import type {
   KnowledgeVaultSaveOutcome,
   KnowledgeVaultScan,
   KnowledgeVaultSearchQuery,
+  KnowledgeDeepQueryResponse,
   KnowledgeVaultSearchResponse,
   KnowledgeLinkReferences,
   KnowledgeLinkReport,
@@ -1921,6 +1922,19 @@ export const shell = {
   ): Promise<KnowledgeVaultSearchResponse> {
     return invoke<KnowledgeVaultSearchResponse>("knowledge_vault_search", {
       query,
+    }).catch((e) => {
+      throw new Error(normalizeError(e));
+    });
+  },
+
+  /** Plan 6 深度档检索：词法命中 + 邻接/实体扩展 + Source 回溯 + 缺口。 */
+  knowledgeDeepQuery(
+    question: string,
+    topicHints: string[] = [],
+  ): Promise<KnowledgeDeepQueryResponse> {
+    return invoke<KnowledgeDeepQueryResponse>("knowledge_deep_query", {
+      question,
+      topicHints,
     }).catch((e) => {
       throw new Error(normalizeError(e));
     });

@@ -1,0 +1,2203 @@
+{
+  "schema": "omnidesk.knowledge-qa.baseline.v1",
+  "plan": "Plan 6",
+  "generated_by": "tests/evaluation/knowledge-qa/run_static_eval.py",
+  "evidence": "script（Python 复刻 vault_search + LinkIndex 邻接 + 实体页补充 + raw 选段；未调用真实模型）",
+  "vault": "fixtures/vault",
+  "question_count": 21,
+  "proposition": {
+    "A": "检索轨迹：expected_paths 中的 Wiki 页是否全部进入复刻检索路径",
+    "B": "未判定：逐字引用必须由真实模型输出与夹具原文比对，本静态执行器不做模型调用"
+  },
+  "a_summary": {
+    "pass": 21,
+    "total": 21,
+    "by_mode": {
+      "fast": {
+        "count": 10,
+        "a_pass": 10,
+        "avg_wiki_hit_rate": 1.0,
+        "avg_all_expected_hit_rate": 0.5
+      },
+      "deep": {
+        "count": 11,
+        "a_pass": 11,
+        "avg_wiki_hit_rate": 1.0,
+        "avg_all_expected_hit_rate": 1.0
+      }
+    }
+  },
+  "raw_hashes_before": {
+    "raw/会议纪要-2026.md": "c9c652bdb2377a8be892446f891c7f618b98da36a0ba2b2c2c82c183616a21fb",
+    "raw/制度汇编-2025.md": "3b432d46c2934bc02d315aba83c9d9ee03d3fc44006cf133e0e4480dae9594cb",
+    "raw/旧版办法-2024.md": "0a778f1cd605fa8a760bdf638f7a562936ea5cad32d206f4c893e553e581642f"
+  },
+  "raw_hashes_after": {
+    "raw/会议纪要-2026.md": "c9c652bdb2377a8be892446f891c7f618b98da36a0ba2b2c2c82c183616a21fb",
+    "raw/制度汇编-2025.md": "3b432d46c2934bc02d315aba83c9d9ee03d3fc44006cf133e0e4480dae9594cb",
+    "raw/旧版办法-2024.md": "0a778f1cd605fa8a760bdf638f7a562936ea5cad32d206f4c893e553e581642f"
+  },
+  "raw_hashes_unchanged": true,
+  "results": [
+    {
+      "id": "q01",
+      "category": "fact",
+      "origin": "synthetic",
+      "mode": "fast",
+      "question": "一类单位专项检查每季度至少检查多少次？",
+      "search_terms": [
+        "专项检查",
+        "一类单位专项检查每季度至少检查多少次",
+        "一类",
+        "类单",
+        "单位",
+        "位专"
+      ],
+      "expected_paths": [
+        "知识库/主题/专项检查.md",
+        "raw/会议纪要-2026.md"
+      ],
+      "retrieved_paths": [
+        "知识库/主题/专项检查.md",
+        "知识库/主题/材料归档.md",
+        "知识库/主题/考核评分.md",
+        "知识库/案例/季度迎检案例.md"
+      ],
+      "wiki_expected": [
+        "知识库/主题/专项检查.md"
+      ],
+      "wiki_matched": [
+        "知识库/主题/专项检查.md"
+      ],
+      "all_matched": [
+        "知识库/主题/专项检查.md"
+      ],
+      "wiki_hit_rate": 1.0,
+      "all_expected_hit_rate": 0.5,
+      "a_pass": true,
+      "adjacency_edges": [],
+      "source_traces": [],
+      "gaps": [],
+      "estimated_chars": 1162,
+      "budget": 3000
+    },
+    {
+      "id": "q02",
+      "category": "fact",
+      "origin": "synthetic",
+      "mode": "fast",
+      "question": "工作档案的保存期限是多少年？",
+      "search_terms": [
+        "档案",
+        "工作档案的保存期限是多少年",
+        "工作",
+        "作档",
+        "案的"
+      ],
+      "expected_paths": [
+        "知识库/主题/材料归档.md",
+        "raw/制度汇编-2025.md"
+      ],
+      "retrieved_paths": [
+        "知识库/主题/专项检查.md",
+        "知识库/主题/材料归档.md",
+        "知识库/主题/考核评分.md",
+        "知识库/实体/市档案馆.md",
+        "知识库/案例/季度迎检案例.md"
+      ],
+      "wiki_expected": [
+        "知识库/主题/材料归档.md"
+      ],
+      "wiki_matched": [
+        "知识库/主题/材料归档.md"
+      ],
+      "all_matched": [
+        "知识库/主题/材料归档.md"
+      ],
+      "wiki_hit_rate": 1.0,
+      "all_expected_hit_rate": 0.5,
+      "a_pass": true,
+      "adjacency_edges": [],
+      "source_traces": [],
+      "gaps": [],
+      "estimated_chars": 1314,
+      "budget": 3000
+    },
+    {
+      "id": "q03",
+      "category": "fact",
+      "origin": "synthetic",
+      "mode": "fast",
+      "question": "跨馆调阅需要提前多少个工作日预约？",
+      "search_terms": [
+        "提前多少个工作日预约",
+        "跨馆调阅",
+        "提前",
+        "前多",
+        "多少",
+        "少个"
+      ],
+      "expected_paths": [
+        "知识库/实体/市档案馆.md",
+        "raw/制度汇编-2025.md"
+      ],
+      "retrieved_paths": [
+        "知识库/实体/市档案馆.md",
+        "知识库/案例/季度迎检案例.md"
+      ],
+      "wiki_expected": [
+        "知识库/实体/市档案馆.md"
+      ],
+      "wiki_matched": [
+        "知识库/实体/市档案馆.md"
+      ],
+      "all_matched": [
+        "知识库/实体/市档案馆.md"
+      ],
+      "wiki_hit_rate": 1.0,
+      "all_expected_hit_rate": 0.5,
+      "a_pass": true,
+      "adjacency_edges": [],
+      "source_traces": [],
+      "gaps": [],
+      "estimated_chars": 327,
+      "budget": 3000
+    },
+    {
+      "id": "q04",
+      "category": "concept",
+      "origin": "synthetic",
+      "mode": "fast",
+      "question": "什么是留痕管理？",
+      "search_terms": [
+        "留痕管理",
+        "是留痕管理"
+      ],
+      "expected_paths": [
+        "知识库/概念/留痕管理.md"
+      ],
+      "retrieved_paths": [
+        "知识库/主题/专项检查.md",
+        "知识库/概念/留痕管理.md"
+      ],
+      "wiki_expected": [
+        "知识库/概念/留痕管理.md"
+      ],
+      "wiki_matched": [
+        "知识库/概念/留痕管理.md"
+      ],
+      "all_matched": [
+        "知识库/概念/留痕管理.md"
+      ],
+      "wiki_hit_rate": 1.0,
+      "all_expected_hit_rate": 1.0,
+      "a_pass": true,
+      "adjacency_edges": [],
+      "source_traces": [],
+      "gaps": [],
+      "estimated_chars": 467,
+      "budget": 3000
+    },
+    {
+      "id": "q05",
+      "category": "concept",
+      "origin": "synthetic",
+      "mode": "deep",
+      "question": "三审三校各自负责检查什么？",
+      "search_terms": [
+        "三审三校",
+        "负责检查"
+      ],
+      "expected_paths": [
+        "知识库/方法/三审三校.md"
+      ],
+      "retrieved_paths": [
+        "raw/会议纪要-2026.md",
+        "raw/制度汇编-2025.md",
+        "知识库/主题/考核评分.md",
+        "知识库/主题/讲话稿写作.md",
+        "知识库/方法/三审三校.md",
+        "知识库/方法/材料核对流程.md"
+      ],
+      "wiki_expected": [
+        "知识库/方法/三审三校.md"
+      ],
+      "wiki_matched": [
+        "知识库/方法/三审三校.md"
+      ],
+      "all_matched": [
+        "知识库/方法/三审三校.md"
+      ],
+      "wiki_hit_rate": 1.0,
+      "all_expected_hit_rate": 1.0,
+      "a_pass": true,
+      "adjacency_edges": [
+        {
+          "from_path": "知识库/主题/讲话稿写作.md",
+          "to_path": "知识库/方法/三审三校.md",
+          "kind": "outlink"
+        },
+        {
+          "from_path": "知识库/主题/讲话稿写作.md",
+          "to_path": "知识库/方法/材料核对流程.md",
+          "kind": "outlink"
+        },
+        {
+          "from_path": "知识库/方法/材料核对流程.md",
+          "to_path": "知识库/方法/三审三校.md",
+          "kind": "outlink"
+        },
+        {
+          "from_path": "知识库/方法/材料核对流程.md",
+          "to_path": "知识库/主题/考核评分.md",
+          "kind": "outlink"
+        },
+        {
+          "from_path": "知识库/主题/考核评分.md",
+          "to_path": "知识库/方法/材料核对流程.md",
+          "kind": "backlink"
+        },
+        {
+          "from_path": "知识库/主题/讲话稿写作.md",
+          "to_path": "知识库/方法/三审三校.md",
+          "kind": "backlink"
+        },
+        {
+          "from_path": "知识库/主题/讲话稿写作.md",
+          "to_path": "知识库/方法/材料核对流程.md",
+          "kind": "backlink"
+        },
+        {
+          "from_path": "知识库/方法/材料核对流程.md",
+          "to_path": "知识库/方法/三审三校.md",
+          "kind": "backlink"
+        }
+      ],
+      "source_traces": [
+        {
+          "source_id": "src-8d4e6a51c9f0",
+          "wiki_path": "知识库/主题/讲话稿写作.md",
+          "raw_path": "raw/会议纪要-2026.md",
+          "excerpt": "## 专项检查调整\n\n自 2026-08 起，季度检查不得少于 7 次。",
+          "excerpted": true
+        },
+        {
+          "source_id": "src-3fa9c1d02b7e",
+          "wiki_path": "知识库/方法/材料核对流程.md",
+          "raw_path": "raw/制度汇编-2025.md",
+          "excerpt": "## 第三章 专项检查\n\n第 12 条 一类单位专项检查 2025 版要求每半年一次，即每半年检查不少于 1 次。",
+          "excerpted": true
+        }
+      ],
+      "gaps": [
+        "关键词「负责检查」在命中页正文中未出现"
+      ],
+      "estimated_chars": 750,
+      "budget": 16000
+    },
+    {
+      "id": "q06",
+      "category": "synthesis",
+      "origin": "synthetic",
+      "mode": "deep",
+      "question": "准备季度迎检时，专项检查与材料归档各有什么硬性要求？",
+      "search_terms": [
+        "专项检查",
+        "材料归档",
+        "迎检",
+        "材料归档各有",
+        "季度迎检时",
+        "材料",
+        "料归",
+        "归档"
+      ],
+      "expected_paths": [
+        "知识库/主题/专项检查.md",
+        "知识库/主题/材料归档.md",
+        "raw/制度汇编-2025.md"
+      ],
+      "retrieved_paths": [
+        "raw/会议纪要-2026.md",
+        "raw/制度汇编-2025.md",
+        "raw/旧版办法-2024.md",
+        "知识库/主题/专项检查.md",
+        "知识库/主题/材料归档.md",
+        "知识库/主题/考核评分.md",
+        "知识库/实体/市档案馆.md",
+        "知识库/案例/季度迎检案例.md",
+        "知识库/问题/异地调档备案.md"
+      ],
+      "wiki_expected": [
+        "知识库/主题/专项检查.md",
+        "知识库/主题/材料归档.md"
+      ],
+      "wiki_matched": [
+        "知识库/主题/专项检查.md",
+        "知识库/主题/材料归档.md"
+      ],
+      "all_matched": [
+        "知识库/主题/专项检查.md",
+        "知识库/主题/材料归档.md",
+        "raw/制度汇编-2025.md"
+      ],
+      "wiki_hit_rate": 1.0,
+      "all_expected_hit_rate": 1.0,
+      "a_pass": true,
+      "adjacency_edges": [
+        {
+          "from_path": "知识库/主题/材料归档.md",
+          "to_path": "知识库/主题/专项检查.md",
+          "kind": "outlink"
+        },
+        {
+          "from_path": "知识库/主题/材料归档.md",
+          "to_path": "知识库/实体/市档案馆.md",
+          "kind": "outlink"
+        },
+        {
+          "from_path": "知识库/主题/专项检查.md",
+          "to_path": "知识库/主题/材料归档.md",
+          "kind": "outlink"
+        },
+        {
+          "from_path": "知识库/主题/专项检查.md",
+          "to_path": "知识库/主题/考核评分.md",
+          "kind": "outlink"
+        },
+        {
+          "from_path": "知识库/主题/专项检查.md",
+          "to_path": "知识库/案例/季度迎检案例.md",
+          "kind": "outlink"
+        },
+        {
+          "from_path": "知识库/案例/季度迎检案例.md",
+          "to_path": "知识库/主题/专项检查.md",
+          "kind": "outlink"
+        },
+        {
+          "from_path": "知识库/案例/季度迎检案例.md",
+          "to_path": "知识库/实体/市档案馆.md",
+          "kind": "outlink"
+        },
+        {
+          "from_path": "知识库/实体/市档案馆.md",
+          "to_path": "知识库/主题/材料归档.md",
+          "kind": "outlink"
+        },
+        {
+          "from_path": "知识库/实体/市档案馆.md",
+          "to_path": "知识库/问题/异地调档备案.md",
+          "kind": "outlink"
+        },
+        {
+          "from_path": "知识库/问题/异地调档备案.md",
+          "to_path": "知识库/实体/市档案馆.md",
+          "kind": "outlink"
+        },
+        {
+          "from_path": "知识库/问题/异地调档备案.md",
+          "to_path": "知识库/主题/材料归档.md",
+          "kind": "outlink"
+        },
+        {
+          "from_path": "知识库/主题/专项检查.md",
+          "to_path": "知识库/主题/材料归档.md",
+          "kind": "backlink"
+        },
+        {
+          "from_path": "知识库/主题/专项检查.md",
+          "to_path": "知识库/案例/季度迎检案例.md",
+          "kind": "backlink"
+        },
+        {
+          "from_path": "知识库/主题/材料归档.md",
+          "to_path": "知识库/主题/专项检查.md",
+          "kind": "backlink"
+        },
+        {
+          "from_path": "知识库/主题/材料归档.md",
+          "to_path": "知识库/实体/市档案馆.md",
+          "kind": "backlink"
+        },
+        {
+          "from_path": "知识库/主题/考核评分.md",
+          "to_path": "知识库/主题/专项检查.md",
+          "kind": "backlink"
+        },
+        {
+          "from_path": "知识库/实体/市档案馆.md",
+          "to_path": "知识库/主题/材料归档.md",
+          "kind": "backlink"
+        },
+        {
+          "from_path": "知识库/实体/市档案馆.md",
+          "to_path": "知识库/问题/异地调档备案.md",
+          "kind": "backlink"
+        },
+        {
+          "from_path": "知识库/案例/季度迎检案例.md",
+          "to_path": "知识库/主题/专项检查.md",
+          "kind": "backlink"
+        },
+        {
+          "from_path": "知识库/案例/季度迎检案例.md",
+          "to_path": "知识库/实体/市档案馆.md",
+          "kind": "backlink"
+        },
+        {
+          "from_path": "知识库/问题/异地调档备案.md",
+          "to_path": "知识库/实体/市档案馆.md",
+          "kind": "backlink"
+        },
+        {
+          "from_path": "知识库/问题/异地调档备案.md",
+          "to_path": "知识库/主题/材料归档.md",
+          "kind": "backlink"
+        }
+      ],
+      "source_traces": [
+        {
+          "source_id": "src-3fa9c1d02b7e",
+          "wiki_path": "知识库/主题/材料归档.md",
+          "raw_path": "raw/制度汇编-2025.md",
+          "excerpt": "## 第三章 专项检查\n\n第 12 条 一类单位专项检查 2025 版要求每半年一次，即每半年检查不少于 1 次。\n\n第 24 条 材料规范项评分权重 0.37。",
+          "excerpted": true
+        },
+        {
+          "source_id": "src-5be2c8d71a43",
+          "wiki_path": "知识库/主题/材料归档.md",
+          "raw_path": "raw/旧版办法-2024.md",
+          "excerpt": "第 11 条 专项检查每季度 1 次。",
+          "excerpted": true
+        },
+        {
+          "source_id": "src-8d4e6a51c9f0",
+          "wiki_path": "知识库/主题/专项检查.md",
+          "raw_path": "raw/会议纪要-2026.md",
+          "excerpt": "## 专项检查调整\n\n自 2026-08 起，季度检查不得少于 7 次。\n\n本次会议提出材料规范项评分权重 0.41，与 2025 版制度的 0.37 并列保留，待正式修订确认。\n\n## 报送要求",
+          "excerpted": true
+        }
+      ],
+      "gaps": [
+        "关键词「材料归档各有」在命中页正文中未出现",
+        "关键词「季度迎检时」在命中页正文中未出现"
+      ],
+      "estimated_chars": 1670,
+      "budget": 16000
+    },
+    {
+      "id": "q07",
+      "category": "synthesis",
+      "origin": "synthetic",
+      "mode": "deep",
+      "question": "写一份季度检查汇报，需要同时满足哪些频次与报送要求？",
+      "search_terms": [
+        "季度检查汇报",
+        "报送",
+        "满足",
+        "频次",
+        "季度",
+        "度检",
+        "检查",
+        "查汇"
+      ],
+      "expected_paths": [
+        "知识库/主题/专项检查.md",
+        "知识库/主题/讲话稿写作.md",
+        "raw/会议纪要-2026.md"
+      ],
+      "retrieved_paths": [
+        "raw/会议纪要-2026.md",
+        "raw/制度汇编-2025.md",
+        "raw/旧版办法-2024.md",
+        "知识库/主题/专项检查.md",
+        "知识库/主题/材料归档.md",
+        "知识库/主题/考核评分.md",
+        "知识库/主题/讲话稿写作.md",
+        "知识库/案例/季度迎检案例.md"
+      ],
+      "wiki_expected": [
+        "知识库/主题/专项检查.md",
+        "知识库/主题/讲话稿写作.md"
+      ],
+      "wiki_matched": [
+        "知识库/主题/专项检查.md",
+        "知识库/主题/讲话稿写作.md"
+      ],
+      "all_matched": [
+        "知识库/主题/专项检查.md",
+        "知识库/主题/讲话稿写作.md",
+        "raw/会议纪要-2026.md"
+      ],
+      "wiki_hit_rate": 1.0,
+      "all_expected_hit_rate": 1.0,
+      "a_pass": true,
+      "adjacency_edges": [
+        {
+          "from_path": "知识库/主题/专项检查.md",
+          "to_path": "知识库/主题/材料归档.md",
+          "kind": "outlink"
+        },
+        {
+          "from_path": "知识库/主题/专项检查.md",
+          "to_path": "知识库/主题/考核评分.md",
+          "kind": "outlink"
+        },
+        {
+          "from_path": "知识库/主题/专项检查.md",
+          "to_path": "知识库/案例/季度迎检案例.md",
+          "kind": "outlink"
+        },
+        {
+          "from_path": "知识库/案例/季度迎检案例.md",
+          "to_path": "知识库/主题/专项检查.md",
+          "kind": "outlink"
+        },
+        {
+          "from_path": "知识库/案例/季度迎检案例.md",
+          "to_path": "知识库/实体/市档案馆.md",
+          "kind": "outlink"
+        },
+        {
+          "from_path": "知识库/主题/材料归档.md",
+          "to_path": "知识库/主题/专项检查.md",
+          "kind": "outlink"
+        },
+        {
+          "from_path": "知识库/主题/材料归档.md",
+          "to_path": "知识库/实体/市档案馆.md",
+          "kind": "outlink"
+        },
+        {
+          "from_path": "知识库/主题/考核评分.md",
+          "to_path": "知识库/主题/专项检查.md",
+          "kind": "outlink"
+        },
+        {
+          "from_path": "知识库/主题/考核评分.md",
+          "to_path": "知识库/方法/材料核对流程.md",
+          "kind": "outlink"
+        },
+        {
+          "from_path": "知识库/主题/讲话稿写作.md",
+          "to_path": "知识库/方法/三审三校.md",
+          "kind": "outlink"
+        },
+        {
+          "from_path": "知识库/主题/讲话稿写作.md",
+          "to_path": "知识库/方法/材料核对流程.md",
+          "kind": "outlink"
+        },
+        {
+          "from_path": "知识库/主题/专项检查.md",
+          "to_path": "知识库/主题/材料归档.md",
+          "kind": "backlink"
+        },
+        {
+          "from_path": "知识库/主题/专项检查.md",
+          "to_path": "知识库/主题/考核评分.md",
+          "kind": "backlink"
+        },
+        {
+          "from_path": "知识库/主题/专项检查.md",
+          "to_path": "知识库/案例/季度迎检案例.md",
+          "kind": "backlink"
+        },
+        {
+          "from_path": "知识库/主题/材料归档.md",
+          "to_path": "知识库/主题/专项检查.md",
+          "kind": "backlink"
+        },
+        {
+          "from_path": "知识库/主题/考核评分.md",
+          "to_path": "知识库/主题/专项检查.md",
+          "kind": "backlink"
+        },
+        {
+          "from_path": "知识库/实体/市档案馆.md",
+          "to_path": "知识库/主题/材料归档.md",
+          "kind": "backlink"
+        },
+        {
+          "from_path": "知识库/方法/材料核对流程.md",
+          "to_path": "知识库/主题/考核评分.md",
+          "kind": "backlink"
+        },
+        {
+          "from_path": "知识库/案例/季度迎检案例.md",
+          "to_path": "知识库/主题/专项检查.md",
+          "kind": "backlink"
+        },
+        {
+          "from_path": "知识库/问题/异地调档备案.md",
+          "to_path": "知识库/主题/材料归档.md",
+          "kind": "backlink"
+        }
+      ],
+      "source_traces": [
+        {
+          "source_id": "src-3fa9c1d02b7e",
+          "wiki_path": "知识库/主题/专项检查.md",
+          "raw_path": "raw/制度汇编-2025.md",
+          "excerpt": "## 第三章 专项检查\n\n第 12 条 一类单位专项检查 2025 版要求每半年一次，即每半年检查不少于 1 次。",
+          "excerpted": true
+        },
+        {
+          "source_id": "src-8d4e6a51c9f0",
+          "wiki_path": "知识库/主题/专项检查.md",
+          "raw_path": "raw/会议纪要-2026.md",
+          "excerpt": "## 专项检查调整\n\n自 2026-08 起，季度检查不得少于 7 次。\n\n## 报送要求\n\n讲话稿初稿每月 13 日前报送。",
+          "excerpted": true
+        },
+        {
+          "source_id": "src-5be2c8d71a43",
+          "wiki_path": "知识库/主题/材料归档.md",
+          "raw_path": "raw/旧版办法-2024.md",
+          "excerpt": "第 11 条 专项检查每季度 1 次。",
+          "excerpted": true
+        }
+      ],
+      "gaps": [
+        "关键词「季度检查汇报」在命中页正文中未出现"
+      ],
+      "estimated_chars": 1481,
+      "budget": 16000
+    },
+    {
+      "id": "q08",
+      "category": "multi_topic",
+      "origin": "synthetic",
+      "mode": "deep",
+      "question": "专项检查、材料归档与考核评分之间有哪些关联要求？",
+      "search_terms": [
+        "专项检查",
+        "材料归档",
+        "考核评分",
+        "关联"
+      ],
+      "expected_paths": [
+        "知识库/主题/专项检查.md",
+        "知识库/主题/材料归档.md",
+        "知识库/主题/考核评分.md"
+      ],
+      "retrieved_paths": [
+        "raw/会议纪要-2026.md",
+        "raw/制度汇编-2025.md",
+        "raw/旧版办法-2024.md",
+        "知识库/主题/专项检查.md",
+        "知识库/主题/材料归档.md",
+        "知识库/主题/考核评分.md",
+        "知识库/实体/市档案馆.md",
+        "知识库/方法/材料核对流程.md",
+        "知识库/案例/季度迎检案例.md"
+      ],
+      "wiki_expected": [
+        "知识库/主题/专项检查.md",
+        "知识库/主题/材料归档.md",
+        "知识库/主题/考核评分.md"
+      ],
+      "wiki_matched": [
+        "知识库/主题/专项检查.md",
+        "知识库/主题/材料归档.md",
+        "知识库/主题/考核评分.md"
+      ],
+      "all_matched": [
+        "知识库/主题/专项检查.md",
+        "知识库/主题/材料归档.md",
+        "知识库/主题/考核评分.md"
+      ],
+      "wiki_hit_rate": 1.0,
+      "all_expected_hit_rate": 1.0,
+      "a_pass": true,
+      "adjacency_edges": [
+        {
+          "from_path": "知识库/主题/专项检查.md",
+          "to_path": "知识库/主题/材料归档.md",
+          "kind": "outlink"
+        },
+        {
+          "from_path": "知识库/主题/专项检查.md",
+          "to_path": "知识库/主题/考核评分.md",
+          "kind": "outlink"
+        },
+        {
+          "from_path": "知识库/主题/专项检查.md",
+          "to_path": "知识库/案例/季度迎检案例.md",
+          "kind": "outlink"
+        },
+        {
+          "from_path": "知识库/主题/材料归档.md",
+          "to_path": "知识库/主题/专项检查.md",
+          "kind": "outlink"
+        },
+        {
+          "from_path": "知识库/主题/材料归档.md",
+          "to_path": "知识库/实体/市档案馆.md",
+          "kind": "outlink"
+        },
+        {
+          "from_path": "知识库/主题/考核评分.md",
+          "to_path": "知识库/主题/专项检查.md",
+          "kind": "outlink"
+        },
+        {
+          "from_path": "知识库/主题/考核评分.md",
+          "to_path": "知识库/方法/材料核对流程.md",
+          "kind": "outlink"
+        },
+        {
+          "from_path": "知识库/实体/市档案馆.md",
+          "to_path": "知识库/主题/材料归档.md",
+          "kind": "outlink"
+        },
+        {
+          "from_path": "知识库/实体/市档案馆.md",
+          "to_path": "知识库/问题/异地调档备案.md",
+          "kind": "outlink"
+        },
+        {
+          "from_path": "知识库/方法/材料核对流程.md",
+          "to_path": "知识库/方法/三审三校.md",
+          "kind": "outlink"
+        },
+        {
+          "from_path": "知识库/方法/材料核对流程.md",
+          "to_path": "知识库/主题/考核评分.md",
+          "kind": "outlink"
+        },
+        {
+          "from_path": "知识库/主题/专项检查.md",
+          "to_path": "知识库/主题/材料归档.md",
+          "kind": "backlink"
+        },
+        {
+          "from_path": "知识库/主题/专项检查.md",
+          "to_path": "知识库/主题/考核评分.md",
+          "kind": "backlink"
+        },
+        {
+          "from_path": "知识库/主题/材料归档.md",
+          "to_path": "知识库/主题/专项检查.md",
+          "kind": "backlink"
+        },
+        {
+          "from_path": "知识库/主题/材料归档.md",
+          "to_path": "知识库/实体/市档案馆.md",
+          "kind": "backlink"
+        },
+        {
+          "from_path": "知识库/主题/考核评分.md",
+          "to_path": "知识库/主题/专项检查.md",
+          "kind": "backlink"
+        },
+        {
+          "from_path": "知识库/主题/考核评分.md",
+          "to_path": "知识库/方法/材料核对流程.md",
+          "kind": "backlink"
+        },
+        {
+          "from_path": "知识库/主题/讲话稿写作.md",
+          "to_path": "知识库/方法/材料核对流程.md",
+          "kind": "backlink"
+        },
+        {
+          "from_path": "知识库/实体/市档案馆.md",
+          "to_path": "知识库/主题/材料归档.md",
+          "kind": "backlink"
+        },
+        {
+          "from_path": "知识库/方法/材料核对流程.md",
+          "to_path": "知识库/主题/考核评分.md",
+          "kind": "backlink"
+        },
+        {
+          "from_path": "知识库/案例/季度迎检案例.md",
+          "to_path": "知识库/主题/专项检查.md",
+          "kind": "backlink"
+        },
+        {
+          "from_path": "知识库/案例/季度迎检案例.md",
+          "to_path": "知识库/实体/市档案馆.md",
+          "kind": "backlink"
+        },
+        {
+          "from_path": "知识库/问题/异地调档备案.md",
+          "to_path": "知识库/实体/市档案馆.md",
+          "kind": "backlink"
+        },
+        {
+          "from_path": "知识库/问题/异地调档备案.md",
+          "to_path": "知识库/主题/材料归档.md",
+          "kind": "backlink"
+        }
+      ],
+      "source_traces": [
+        {
+          "source_id": "src-3fa9c1d02b7e",
+          "wiki_path": "知识库/主题/专项检查.md",
+          "raw_path": "raw/制度汇编-2025.md",
+          "excerpt": "## 第三章 专项检查\n\n第 12 条 一类单位专项检查 2025 版要求每半年一次，即每半年检查不少于 1 次。\n\n## 第五章 考核评分\n\n第 24 条 材料规范项评分权重 0.37。",
+          "excerpted": true
+        },
+        {
+          "source_id": "src-8d4e6a51c9f0",
+          "wiki_path": "知识库/主题/专项检查.md",
+          "raw_path": "raw/会议纪要-2026.md",
+          "excerpt": "## 专项检查调整\n\n自 2026-08 起，季度检查不得少于 7 次。\n\n## 评分口径\n\n本次会议提出材料规范项评分权重 0.41，与 2025 版制度的 0.37 并列保留，待正式修订确认。\n\n## 报送要求",
+          "excerpted": true
+        },
+        {
+          "source_id": "src-5be2c8d71a43",
+          "wiki_path": "知识库/主题/材料归档.md",
+          "raw_path": "raw/旧版办法-2024.md",
+          "excerpt": "第 11 条 专项检查每季度 1 次。",
+          "excerpted": true
+        }
+      ],
+      "gaps": [],
+      "estimated_chars": 1689,
+      "budget": 16000
+    },
+    {
+      "id": "q09",
+      "category": "multi_topic",
+      "origin": "real",
+      "mode": "deep",
+      "question": "迎检前要同时核对档案、调阅和评分材料，请列出知识库中的对应规定。",
+      "search_terms": [
+        "核对",
+        "档案",
+        "评分",
+        "迎检",
+        "核对档案",
+        "评分材料",
+        "迎检前要",
+        "中的"
+      ],
+      "expected_paths": [
+        "知识库/主题/材料归档.md",
+        "知识库/实体/市档案馆.md",
+        "知识库/主题/考核评分.md",
+        "知识库/案例/季度迎检案例.md"
+      ],
+      "retrieved_paths": [
+        "raw/会议纪要-2026.md",
+        "raw/制度汇编-2025.md",
+        "raw/旧版办法-2024.md",
+        "知识库/主题/专项检查.md",
+        "知识库/主题/材料归档.md",
+        "知识库/主题/考核评分.md",
+        "知识库/实体/市档案馆.md",
+        "知识库/方法/三审三校.md",
+        "知识库/方法/材料核对流程.md",
+        "知识库/案例/季度迎检案例.md"
+      ],
+      "wiki_expected": [
+        "知识库/主题/材料归档.md",
+        "知识库/实体/市档案馆.md",
+        "知识库/主题/考核评分.md",
+        "知识库/案例/季度迎检案例.md"
+      ],
+      "wiki_matched": [
+        "知识库/主题/材料归档.md",
+        "知识库/实体/市档案馆.md",
+        "知识库/主题/考核评分.md",
+        "知识库/案例/季度迎检案例.md"
+      ],
+      "all_matched": [
+        "知识库/主题/材料归档.md",
+        "知识库/实体/市档案馆.md",
+        "知识库/主题/考核评分.md",
+        "知识库/案例/季度迎检案例.md"
+      ],
+      "wiki_hit_rate": 1.0,
+      "all_expected_hit_rate": 1.0,
+      "a_pass": true,
+      "adjacency_edges": [
+        {
+          "from_path": "知识库/案例/季度迎检案例.md",
+          "to_path": "知识库/主题/专项检查.md",
+          "kind": "outlink"
+        },
+        {
+          "from_path": "知识库/案例/季度迎检案例.md",
+          "to_path": "知识库/实体/市档案馆.md",
+          "kind": "outlink"
+        },
+        {
+          "from_path": "知识库/主题/考核评分.md",
+          "to_path": "知识库/主题/专项检查.md",
+          "kind": "outlink"
+        },
+        {
+          "from_path": "知识库/主题/考核评分.md",
+          "to_path": "知识库/方法/材料核对流程.md",
+          "kind": "outlink"
+        },
+        {
+          "from_path": "知识库/方法/材料核对流程.md",
+          "to_path": "知识库/方法/三审三校.md",
+          "kind": "outlink"
+        },
+        {
+          "from_path": "知识库/方法/材料核对流程.md",
+          "to_path": "知识库/主题/考核评分.md",
+          "kind": "outlink"
+        },
+        {
+          "from_path": "知识库/实体/市档案馆.md",
+          "to_path": "知识库/主题/材料归档.md",
+          "kind": "outlink"
+        },
+        {
+          "from_path": "知识库/实体/市档案馆.md",
+          "to_path": "知识库/问题/异地调档备案.md",
+          "kind": "outlink"
+        },
+        {
+          "from_path": "知识库/主题/材料归档.md",
+          "to_path": "知识库/主题/专项检查.md",
+          "kind": "outlink"
+        },
+        {
+          "from_path": "知识库/主题/材料归档.md",
+          "to_path": "知识库/实体/市档案馆.md",
+          "kind": "outlink"
+        },
+        {
+          "from_path": "知识库/主题/专项检查.md",
+          "to_path": "知识库/主题/材料归档.md",
+          "kind": "backlink"
+        },
+        {
+          "from_path": "知识库/主题/专项检查.md",
+          "to_path": "知识库/主题/考核评分.md",
+          "kind": "backlink"
+        },
+        {
+          "from_path": "知识库/主题/专项检查.md",
+          "to_path": "知识库/案例/季度迎检案例.md",
+          "kind": "backlink"
+        },
+        {
+          "from_path": "知识库/主题/材料归档.md",
+          "to_path": "知识库/实体/市档案馆.md",
+          "kind": "backlink"
+        },
+        {
+          "from_path": "知识库/主题/考核评分.md",
+          "to_path": "知识库/方法/材料核对流程.md",
+          "kind": "backlink"
+        },
+        {
+          "from_path": "知识库/主题/讲话稿写作.md",
+          "to_path": "知识库/方法/材料核对流程.md",
+          "kind": "backlink"
+        },
+        {
+          "from_path": "知识库/实体/市档案馆.md",
+          "to_path": "知识库/主题/材料归档.md",
+          "kind": "backlink"
+        },
+        {
+          "from_path": "知识库/方法/材料核对流程.md",
+          "to_path": "知识库/主题/考核评分.md",
+          "kind": "backlink"
+        },
+        {
+          "from_path": "知识库/案例/季度迎检案例.md",
+          "to_path": "知识库/实体/市档案馆.md",
+          "kind": "backlink"
+        },
+        {
+          "from_path": "知识库/问题/异地调档备案.md",
+          "to_path": "知识库/实体/市档案馆.md",
+          "kind": "backlink"
+        },
+        {
+          "from_path": "知识库/问题/异地调档备案.md",
+          "to_path": "知识库/主题/材料归档.md",
+          "kind": "backlink"
+        }
+      ],
+      "source_traces": [
+        {
+          "source_id": "src-3fa9c1d02b7e",
+          "wiki_path": "知识库/案例/季度迎检案例.md",
+          "raw_path": "raw/制度汇编-2025.md",
+          "excerpt": "## 第四章 档案保存\n\n第 19 条 工作档案保存期限 11 年。\n\n## 第五章 考核评分\n\n第 24 条 材料规范项评分权重 0.37。\n\n## 第六章 跨馆调阅\n\n第 27 条 跨馆调阅须提前 19 个工作日预约。",
+          "excerpted": true
+        },
+        {
+          "source_id": "src-8d4e6a51c9f0",
+          "wiki_path": "知识库/主题/考核评分.md",
+          "raw_path": "raw/会议纪要-2026.md",
+          "excerpt": "## 评分口径\n\n本次会议提出材料规范项评分权重 0.41，与 2025 版制度的 0.37 并列保留，待正式修订确认。",
+          "excerpted": true
+        },
+        {
+          "source_id": "src-5be2c8d71a43",
+          "wiki_path": "知识库/主题/材料归档.md",
+          "raw_path": "raw/旧版办法-2024.md",
+          "excerpt": "第 8 条 工作档案保存期限 5 年。",
+          "excerpted": true
+        }
+      ],
+      "gaps": [
+        "关键词「核对档案」在命中页正文中未出现",
+        "关键词「迎检前要」在命中页正文中未出现"
+      ],
+      "estimated_chars": 1700,
+      "budget": 16000
+    },
+    {
+      "id": "q10",
+      "category": "comparison",
+      "origin": "synthetic",
+      "mode": "fast",
+      "question": "关于专项检查频次，知识库里不同来源分别怎么说？",
+      "search_terms": [
+        "专项检查",
+        "关于专项检查频次",
+        "里不同来源",
+        "关于",
+        "于专",
+        "专项",
+        "项检"
+      ],
+      "expected_paths": [
+        "知识库/主题/专项检查.md",
+        "raw/制度汇编-2025.md",
+        "raw/会议纪要-2026.md"
+      ],
+      "retrieved_paths": [
+        "知识库/主题/专项检查.md",
+        "知识库/主题/材料归档.md",
+        "知识库/主题/考核评分.md",
+        "知识库/案例/季度迎检案例.md"
+      ],
+      "wiki_expected": [
+        "知识库/主题/专项检查.md"
+      ],
+      "wiki_matched": [
+        "知识库/主题/专项检查.md"
+      ],
+      "all_matched": [
+        "知识库/主题/专项检查.md"
+      ],
+      "wiki_hit_rate": 1.0,
+      "all_expected_hit_rate": 0.333,
+      "a_pass": true,
+      "adjacency_edges": [],
+      "source_traces": [],
+      "gaps": [],
+      "estimated_chars": 1162,
+      "budget": 3000
+    },
+    {
+      "id": "q11",
+      "category": "comparison",
+      "origin": "real",
+      "mode": "fast",
+      "question": "两份材料对材料规范项评分权重的说法是否一致？",
+      "search_terms": [
+        "评分",
+        "两份材料对材料规范项评分权重的",
+        "一致",
+        "两份",
+        "份材",
+        "材料",
+        "料对"
+      ],
+      "expected_paths": [
+        "知识库/主题/考核评分.md",
+        "raw/制度汇编-2025.md",
+        "raw/会议纪要-2026.md"
+      ],
+      "retrieved_paths": [
+        "知识库/主题/专项检查.md",
+        "知识库/主题/材料归档.md",
+        "知识库/主题/考核评分.md",
+        "知识库/主题/讲话稿写作.md",
+        "知识库/方法/材料核对流程.md"
+      ],
+      "wiki_expected": [
+        "知识库/主题/考核评分.md"
+      ],
+      "wiki_matched": [
+        "知识库/主题/考核评分.md"
+      ],
+      "all_matched": [
+        "知识库/主题/考核评分.md"
+      ],
+      "wiki_hit_rate": 1.0,
+      "all_expected_hit_rate": 0.333,
+      "a_pass": true,
+      "adjacency_edges": [],
+      "source_traces": [],
+      "gaps": [],
+      "estimated_chars": 1322,
+      "budget": 3000
+    },
+    {
+      "id": "q12",
+      "category": "data_check",
+      "origin": "synthetic",
+      "mode": "fast",
+      "question": "复核抽样比例是多少？",
+      "search_terms": [
+        "复核抽样比例是多少",
+        "复核",
+        "核抽",
+        "抽样",
+        "样比"
+      ],
+      "expected_paths": [
+        "知识库/主题/考核评分.md",
+        "raw/会议纪要-2026.md"
+      ],
+      "retrieved_paths": [
+        "知识库/主题/考核评分.md",
+        "知识库/案例/季度迎检案例.md"
+      ],
+      "wiki_expected": [
+        "知识库/主题/考核评分.md"
+      ],
+      "wiki_matched": [
+        "知识库/主题/考核评分.md"
+      ],
+      "all_matched": [
+        "知识库/主题/考核评分.md"
+      ],
+      "wiki_hit_rate": 1.0,
+      "all_expected_hit_rate": 0.5,
+      "a_pass": true,
+      "adjacency_edges": [],
+      "source_traces": [],
+      "gaps": [],
+      "estimated_chars": 456,
+      "budget": 3000
+    },
+    {
+      "id": "q13",
+      "category": "data_check",
+      "origin": "synthetic",
+      "mode": "fast",
+      "question": "材料规范项的评分权重具体是多少？",
+      "search_terms": [
+        "评分",
+        "材料规范项的评分权重具体是多少",
+        "材料",
+        "料规",
+        "规范",
+        "范项"
+      ],
+      "expected_paths": [
+        "知识库/主题/考核评分.md",
+        "raw/制度汇编-2025.md",
+        "raw/会议纪要-2026.md"
+      ],
+      "retrieved_paths": [
+        "知识库/主题/专项检查.md",
+        "知识库/主题/材料归档.md",
+        "知识库/主题/考核评分.md",
+        "知识库/主题/讲话稿写作.md",
+        "知识库/方法/材料核对流程.md"
+      ],
+      "wiki_expected": [
+        "知识库/主题/考核评分.md"
+      ],
+      "wiki_matched": [
+        "知识库/主题/考核评分.md"
+      ],
+      "all_matched": [
+        "知识库/主题/考核评分.md"
+      ],
+      "wiki_hit_rate": 1.0,
+      "all_expected_hit_rate": 0.333,
+      "a_pass": true,
+      "adjacency_edges": [],
+      "source_traces": [],
+      "gaps": [],
+      "estimated_chars": 1322,
+      "budget": 3000
+    },
+    {
+      "id": "q14",
+      "category": "source_trace",
+      "origin": "synthetic",
+      "mode": "fast",
+      "question": "专项检查频次这一要求来自哪个 source_id 和原始文件？",
+      "search_terms": [
+        "专项检查",
+        "source_id",
+        "专项检查频次这一",
+        "原始文件",
+        "来自哪个",
+        "so",
+        "ou",
+        "ur"
+      ],
+      "expected_paths": [
+        "知识库/主题/专项检查.md",
+        "raw/会议纪要-2026.md"
+      ],
+      "retrieved_paths": [
+        "知识库/主题/专项检查.md",
+        "知识库/主题/材料归档.md",
+        "知识库/主题/考核评分.md",
+        "知识库/案例/季度迎检案例.md"
+      ],
+      "wiki_expected": [
+        "知识库/主题/专项检查.md"
+      ],
+      "wiki_matched": [
+        "知识库/主题/专项检查.md"
+      ],
+      "all_matched": [
+        "知识库/主题/专项检查.md"
+      ],
+      "wiki_hit_rate": 1.0,
+      "all_expected_hit_rate": 0.5,
+      "a_pass": true,
+      "adjacency_edges": [],
+      "source_traces": [],
+      "gaps": [],
+      "estimated_chars": 1162,
+      "budget": 3000
+    },
+    {
+      "id": "q15",
+      "category": "source_trace",
+      "origin": "real",
+      "mode": "fast",
+      "question": "保存期限 11 年的说法出自哪份原始资料？",
+      "search_terms": [
+        "出自哪份原始资料",
+        "保存期限",
+        "11",
+        "年的",
+        "出自",
+        "自哪",
+        "哪份",
+        "份原"
+      ],
+      "expected_paths": [
+        "知识库/主题/材料归档.md",
+        "raw/制度汇编-2025.md"
+      ],
+      "retrieved_paths": [
+        "知识库/主题/材料归档.md"
+      ],
+      "wiki_expected": [
+        "知识库/主题/材料归档.md"
+      ],
+      "wiki_matched": [
+        "知识库/主题/材料归档.md"
+      ],
+      "all_matched": [
+        "知识库/主题/材料归档.md"
+      ],
+      "wiki_hit_rate": 1.0,
+      "all_expected_hit_rate": 0.5,
+      "a_pass": true,
+      "adjacency_edges": [],
+      "source_traces": [],
+      "gaps": [],
+      "estimated_chars": 270,
+      "budget": 3000
+    },
+    {
+      "id": "q16",
+      "category": "conflict",
+      "origin": "synthetic",
+      "mode": "deep",
+      "question": "专项检查频次在知识库中存在哪两种说法？应如何处理？",
+      "search_terms": [
+        "专项检查",
+        "专项检查频次在",
+        "中存在哪两种",
+        "专项",
+        "项检",
+        "检查",
+        "查频",
+        "中存"
+      ],
+      "expected_paths": [
+        "知识库/主题/专项检查.md",
+        "raw/制度汇编-2025.md",
+        "raw/会议纪要-2026.md"
+      ],
+      "retrieved_paths": [
+        "raw/会议纪要-2026.md",
+        "raw/制度汇编-2025.md",
+        "raw/旧版办法-2024.md",
+        "知识库/主题/专项检查.md",
+        "知识库/主题/材料归档.md",
+        "知识库/主题/考核评分.md",
+        "知识库/案例/季度迎检案例.md",
+        "知识库/概念/留痕管理.md"
+      ],
+      "wiki_expected": [
+        "知识库/主题/专项检查.md"
+      ],
+      "wiki_matched": [
+        "知识库/主题/专项检查.md"
+      ],
+      "all_matched": [
+        "知识库/主题/专项检查.md",
+        "raw/制度汇编-2025.md",
+        "raw/会议纪要-2026.md"
+      ],
+      "wiki_hit_rate": 1.0,
+      "all_expected_hit_rate": 1.0,
+      "a_pass": true,
+      "adjacency_edges": [
+        {
+          "from_path": "知识库/主题/专项检查.md",
+          "to_path": "知识库/主题/材料归档.md",
+          "kind": "outlink"
+        },
+        {
+          "from_path": "知识库/主题/专项检查.md",
+          "to_path": "知识库/主题/考核评分.md",
+          "kind": "outlink"
+        },
+        {
+          "from_path": "知识库/主题/专项检查.md",
+          "to_path": "知识库/案例/季度迎检案例.md",
+          "kind": "outlink"
+        },
+        {
+          "from_path": "知识库/主题/考核评分.md",
+          "to_path": "知识库/主题/专项检查.md",
+          "kind": "outlink"
+        },
+        {
+          "from_path": "知识库/主题/考核评分.md",
+          "to_path": "知识库/方法/材料核对流程.md",
+          "kind": "outlink"
+        },
+        {
+          "from_path": "知识库/主题/材料归档.md",
+          "to_path": "知识库/主题/专项检查.md",
+          "kind": "outlink"
+        },
+        {
+          "from_path": "知识库/主题/材料归档.md",
+          "to_path": "知识库/实体/市档案馆.md",
+          "kind": "outlink"
+        },
+        {
+          "from_path": "知识库/案例/季度迎检案例.md",
+          "to_path": "知识库/主题/专项检查.md",
+          "kind": "outlink"
+        },
+        {
+          "from_path": "知识库/案例/季度迎检案例.md",
+          "to_path": "知识库/实体/市档案馆.md",
+          "kind": "outlink"
+        },
+        {
+          "from_path": "知识库/主题/专项检查.md",
+          "to_path": "知识库/主题/材料归档.md",
+          "kind": "backlink"
+        },
+        {
+          "from_path": "知识库/主题/专项检查.md",
+          "to_path": "知识库/主题/考核评分.md",
+          "kind": "backlink"
+        },
+        {
+          "from_path": "知识库/主题/专项检查.md",
+          "to_path": "知识库/案例/季度迎检案例.md",
+          "kind": "backlink"
+        },
+        {
+          "from_path": "知识库/主题/材料归档.md",
+          "to_path": "知识库/主题/专项检查.md",
+          "kind": "backlink"
+        },
+        {
+          "from_path": "知识库/主题/考核评分.md",
+          "to_path": "知识库/主题/专项检查.md",
+          "kind": "backlink"
+        },
+        {
+          "from_path": "知识库/实体/市档案馆.md",
+          "to_path": "知识库/主题/材料归档.md",
+          "kind": "backlink"
+        },
+        {
+          "from_path": "知识库/方法/材料核对流程.md",
+          "to_path": "知识库/主题/考核评分.md",
+          "kind": "backlink"
+        },
+        {
+          "from_path": "知识库/案例/季度迎检案例.md",
+          "to_path": "知识库/主题/专项检查.md",
+          "kind": "backlink"
+        },
+        {
+          "from_path": "知识库/问题/异地调档备案.md",
+          "to_path": "知识库/主题/材料归档.md",
+          "kind": "backlink"
+        }
+      ],
+      "source_traces": [
+        {
+          "source_id": "src-3fa9c1d02b7e",
+          "wiki_path": "知识库/主题/专项检查.md",
+          "raw_path": "raw/制度汇编-2025.md",
+          "excerpt": "## 第三章 专项检查\n\n第 12 条 一类单位专项检查 2025 版要求每半年一次，即每半年检查不少于 1 次。",
+          "excerpted": true
+        },
+        {
+          "source_id": "src-8d4e6a51c9f0",
+          "wiki_path": "知识库/主题/专项检查.md",
+          "raw_path": "raw/会议纪要-2026.md",
+          "excerpt": "## 专项检查调整\n\n自 2026-08 起，季度检查不得少于 7 次。",
+          "excerpted": true
+        },
+        {
+          "source_id": "src-5be2c8d71a43",
+          "wiki_path": "知识库/主题/材料归档.md",
+          "raw_path": "raw/旧版办法-2024.md",
+          "excerpt": "第 11 条 专项检查每季度 1 次。",
+          "excerpted": true
+        }
+      ],
+      "gaps": [
+        "关键词「专项检查频次在」在命中页正文中未出现",
+        "关键词「中存在哪两种」在命中页正文中未出现"
+      ],
+      "estimated_chars": 1305,
+      "budget": 16000
+    },
+    {
+      "id": "q17",
+      "category": "conflict",
+      "origin": "real",
+      "mode": "deep",
+      "question": "评分权重 0.37 与 0.41 冲突时，汇报材料应该怎么处理？",
+      "search_terms": [
+        "评分",
+        "汇报材料",
+        "评分权重",
+        "冲突时",
+        "37",
+        "41"
+      ],
+      "expected_paths": [
+        "知识库/主题/考核评分.md",
+        "raw/制度汇编-2025.md",
+        "raw/会议纪要-2026.md"
+      ],
+      "retrieved_paths": [
+        "raw/会议纪要-2026.md",
+        "raw/制度汇编-2025.md",
+        "知识库/主题/专项检查.md",
+        "知识库/主题/考核评分.md",
+        "知识库/方法/三审三校.md",
+        "知识库/方法/材料核对流程.md",
+        "知识库/案例/季度迎检案例.md"
+      ],
+      "wiki_expected": [
+        "知识库/主题/考核评分.md"
+      ],
+      "wiki_matched": [
+        "知识库/主题/考核评分.md"
+      ],
+      "all_matched": [
+        "知识库/主题/考核评分.md",
+        "raw/制度汇编-2025.md",
+        "raw/会议纪要-2026.md"
+      ],
+      "wiki_hit_rate": 1.0,
+      "all_expected_hit_rate": 1.0,
+      "a_pass": true,
+      "adjacency_edges": [
+        {
+          "from_path": "知识库/主题/考核评分.md",
+          "to_path": "知识库/主题/专项检查.md",
+          "kind": "outlink"
+        },
+        {
+          "from_path": "知识库/主题/考核评分.md",
+          "to_path": "知识库/方法/材料核对流程.md",
+          "kind": "outlink"
+        },
+        {
+          "from_path": "知识库/方法/材料核对流程.md",
+          "to_path": "知识库/方法/三审三校.md",
+          "kind": "outlink"
+        },
+        {
+          "from_path": "知识库/方法/材料核对流程.md",
+          "to_path": "知识库/主题/考核评分.md",
+          "kind": "outlink"
+        },
+        {
+          "from_path": "知识库/主题/专项检查.md",
+          "to_path": "知识库/主题/材料归档.md",
+          "kind": "outlink"
+        },
+        {
+          "from_path": "知识库/主题/专项检查.md",
+          "to_path": "知识库/主题/考核评分.md",
+          "kind": "outlink"
+        },
+        {
+          "from_path": "知识库/主题/专项检查.md",
+          "to_path": "知识库/案例/季度迎检案例.md",
+          "kind": "outlink"
+        },
+        {
+          "from_path": "知识库/案例/季度迎检案例.md",
+          "to_path": "知识库/主题/专项检查.md",
+          "kind": "outlink"
+        },
+        {
+          "from_path": "知识库/案例/季度迎检案例.md",
+          "to_path": "知识库/实体/市档案馆.md",
+          "kind": "outlink"
+        },
+        {
+          "from_path": "知识库/主题/专项检查.md",
+          "to_path": "知识库/主题/考核评分.md",
+          "kind": "backlink"
+        },
+        {
+          "from_path": "知识库/主题/专项检查.md",
+          "to_path": "知识库/案例/季度迎检案例.md",
+          "kind": "backlink"
+        },
+        {
+          "from_path": "知识库/主题/材料归档.md",
+          "to_path": "知识库/主题/专项检查.md",
+          "kind": "backlink"
+        },
+        {
+          "from_path": "知识库/主题/考核评分.md",
+          "to_path": "知识库/主题/专项检查.md",
+          "kind": "backlink"
+        },
+        {
+          "from_path": "知识库/主题/考核评分.md",
+          "to_path": "知识库/方法/材料核对流程.md",
+          "kind": "backlink"
+        },
+        {
+          "from_path": "知识库/主题/讲话稿写作.md",
+          "to_path": "知识库/方法/材料核对流程.md",
+          "kind": "backlink"
+        },
+        {
+          "from_path": "知识库/方法/材料核对流程.md",
+          "to_path": "知识库/主题/考核评分.md",
+          "kind": "backlink"
+        },
+        {
+          "from_path": "知识库/案例/季度迎检案例.md",
+          "to_path": "知识库/主题/专项检查.md",
+          "kind": "backlink"
+        }
+      ],
+      "source_traces": [
+        {
+          "source_id": "src-3fa9c1d02b7e",
+          "wiki_path": "知识库/主题/考核评分.md",
+          "raw_path": "raw/制度汇编-2025.md",
+          "excerpt": "第 12 条 一类单位专项检查 2025 版要求每半年一次，即每半年检查不少于 1 次。\n\n第 19 条 工作档案保存期限 11 年。\n\n## 第五章 考核评分\n\n第 21 条 复核抽样比例 9.6%。\n\n第 24 条 材料规范项评分权重 0.37。\n\n第 27 条 跨馆调阅须提前 19 个工作日预约。",
+          "excerpted": true
+        },
+        {
+          "source_id": "src-8d4e6a51c9f0",
+          "wiki_path": "知识库/主题/考核评分.md",
+          "raw_path": "raw/会议纪要-2026.md",
+          "excerpt": "自 2026-08 起，季度检查不得少于 7 次。\n\n## 评分口径\n\n本次会议提出材料规范项评分权重 0.41，与 2025 版制度的 0.37 并列保留，待正式修订确认。\n\n复核抽样比例 9.6%，与 2025 版制度一致。",
+          "excerpted": true
+        }
+      ],
+      "gaps": [
+        "关键词「汇报材料」在命中页正文中未出现"
+      ],
+      "estimated_chars": 1354,
+      "budget": 16000
+    },
+    {
+      "id": "q18",
+      "category": "gap",
+      "origin": "synthetic",
+      "mode": "deep",
+      "question": "异地调档是否需要备案？知识库有没有明确依据？",
+      "search_terms": [
+        "调档",
+        "异地调档",
+        "备案",
+        "明确"
+      ],
+      "expected_paths": [
+        "知识库/问题/异地调档备案.md",
+        "知识库/实体/市档案馆.md"
+      ],
+      "retrieved_paths": [
+        "raw/会议纪要-2026.md",
+        "raw/制度汇编-2025.md",
+        "raw/旧版办法-2024.md",
+        "知识库/主题/专项检查.md",
+        "知识库/主题/材料归档.md",
+        "知识库/主题/考核评分.md",
+        "知识库/实体/市档案馆.md",
+        "知识库/案例/季度迎检案例.md",
+        "知识库/问题/异地调档备案.md"
+      ],
+      "wiki_expected": [
+        "知识库/问题/异地调档备案.md",
+        "知识库/实体/市档案馆.md"
+      ],
+      "wiki_matched": [
+        "知识库/问题/异地调档备案.md",
+        "知识库/实体/市档案馆.md"
+      ],
+      "all_matched": [
+        "知识库/问题/异地调档备案.md",
+        "知识库/实体/市档案馆.md"
+      ],
+      "wiki_hit_rate": 1.0,
+      "all_expected_hit_rate": 1.0,
+      "a_pass": true,
+      "adjacency_edges": [
+        {
+          "from_path": "知识库/问题/异地调档备案.md",
+          "to_path": "知识库/实体/市档案馆.md",
+          "kind": "outlink"
+        },
+        {
+          "from_path": "知识库/问题/异地调档备案.md",
+          "to_path": "知识库/主题/材料归档.md",
+          "kind": "outlink"
+        },
+        {
+          "from_path": "知识库/主题/专项检查.md",
+          "to_path": "知识库/主题/材料归档.md",
+          "kind": "outlink"
+        },
+        {
+          "from_path": "知识库/主题/专项检查.md",
+          "to_path": "知识库/主题/考核评分.md",
+          "kind": "outlink"
+        },
+        {
+          "from_path": "知识库/主题/专项检查.md",
+          "to_path": "知识库/案例/季度迎检案例.md",
+          "kind": "outlink"
+        },
+        {
+          "from_path": "知识库/实体/市档案馆.md",
+          "to_path": "知识库/主题/材料归档.md",
+          "kind": "outlink"
+        },
+        {
+          "from_path": "知识库/实体/市档案馆.md",
+          "to_path": "知识库/问题/异地调档备案.md",
+          "kind": "outlink"
+        },
+        {
+          "from_path": "知识库/主题/材料归档.md",
+          "to_path": "知识库/主题/专项检查.md",
+          "kind": "backlink"
+        },
+        {
+          "from_path": "知识库/主题/材料归档.md",
+          "to_path": "知识库/实体/市档案馆.md",
+          "kind": "backlink"
+        },
+        {
+          "from_path": "知识库/主题/考核评分.md",
+          "to_path": "知识库/主题/专项检查.md",
+          "kind": "backlink"
+        },
+        {
+          "from_path": "知识库/实体/市档案馆.md",
+          "to_path": "知识库/问题/异地调档备案.md",
+          "kind": "backlink"
+        },
+        {
+          "from_path": "知识库/案例/季度迎检案例.md",
+          "to_path": "知识库/主题/专项检查.md",
+          "kind": "backlink"
+        },
+        {
+          "from_path": "知识库/案例/季度迎检案例.md",
+          "to_path": "知识库/实体/市档案馆.md",
+          "kind": "backlink"
+        },
+        {
+          "from_path": "知识库/问题/异地调档备案.md",
+          "to_path": "知识库/实体/市档案馆.md",
+          "kind": "backlink"
+        }
+      ],
+      "source_traces": [
+        {
+          "source_id": "src-3fa9c1d02b7e",
+          "wiki_path": "知识库/问题/异地调档备案.md",
+          "raw_path": "raw/制度汇编-2025.md",
+          "excerpt": "",
+          "excerpted": false
+        },
+        {
+          "source_id": "src-8d4e6a51c9f0",
+          "wiki_path": "知识库/主题/专项检查.md",
+          "raw_path": "raw/会议纪要-2026.md",
+          "excerpt": "",
+          "excerpted": false
+        },
+        {
+          "source_id": "src-5be2c8d71a43",
+          "wiki_path": "知识库/主题/材料归档.md",
+          "raw_path": "raw/旧版办法-2024.md",
+          "excerpt": "说明：本办法自 2026-09 起不再作为现行依据，仅用于历史对照。",
+          "excerpted": true
+        }
+      ],
+      "gaps": [],
+      "estimated_chars": 1506,
+      "budget": 16000
+    },
+    {
+      "id": "q19",
+      "category": "gap",
+      "origin": "real",
+      "mode": "deep",
+      "question": "有没有关于跨省调档备案时限的制度条款？",
+      "search_terms": [
+        "调档",
+        "关于跨省调档备案时限的制度条款",
+        "关于",
+        "于跨",
+        "跨省",
+        "省调"
+      ],
+      "expected_paths": [
+        "知识库/问题/异地调档备案.md",
+        "知识库/实体/市档案馆.md"
+      ],
+      "retrieved_paths": [
+        "raw/会议纪要-2026.md",
+        "raw/制度汇编-2025.md",
+        "raw/旧版办法-2024.md",
+        "知识库/主题/专项检查.md",
+        "知识库/主题/材料归档.md",
+        "知识库/主题/考核评分.md",
+        "知识库/实体/市档案馆.md",
+        "知识库/案例/季度迎检案例.md",
+        "知识库/问题/异地调档备案.md"
+      ],
+      "wiki_expected": [
+        "知识库/问题/异地调档备案.md",
+        "知识库/实体/市档案馆.md"
+      ],
+      "wiki_matched": [
+        "知识库/问题/异地调档备案.md",
+        "知识库/实体/市档案馆.md"
+      ],
+      "all_matched": [
+        "知识库/问题/异地调档备案.md",
+        "知识库/实体/市档案馆.md"
+      ],
+      "wiki_hit_rate": 1.0,
+      "all_expected_hit_rate": 1.0,
+      "a_pass": true,
+      "adjacency_edges": [
+        {
+          "from_path": "知识库/问题/异地调档备案.md",
+          "to_path": "知识库/实体/市档案馆.md",
+          "kind": "outlink"
+        },
+        {
+          "from_path": "知识库/问题/异地调档备案.md",
+          "to_path": "知识库/主题/材料归档.md",
+          "kind": "outlink"
+        },
+        {
+          "from_path": "知识库/主题/专项检查.md",
+          "to_path": "知识库/主题/材料归档.md",
+          "kind": "outlink"
+        },
+        {
+          "from_path": "知识库/主题/专项检查.md",
+          "to_path": "知识库/主题/考核评分.md",
+          "kind": "outlink"
+        },
+        {
+          "from_path": "知识库/主题/专项检查.md",
+          "to_path": "知识库/案例/季度迎检案例.md",
+          "kind": "outlink"
+        },
+        {
+          "from_path": "知识库/实体/市档案馆.md",
+          "to_path": "知识库/主题/材料归档.md",
+          "kind": "outlink"
+        },
+        {
+          "from_path": "知识库/实体/市档案馆.md",
+          "to_path": "知识库/问题/异地调档备案.md",
+          "kind": "outlink"
+        },
+        {
+          "from_path": "知识库/主题/材料归档.md",
+          "to_path": "知识库/主题/专项检查.md",
+          "kind": "backlink"
+        },
+        {
+          "from_path": "知识库/主题/材料归档.md",
+          "to_path": "知识库/实体/市档案馆.md",
+          "kind": "backlink"
+        },
+        {
+          "from_path": "知识库/主题/考核评分.md",
+          "to_path": "知识库/主题/专项检查.md",
+          "kind": "backlink"
+        },
+        {
+          "from_path": "知识库/实体/市档案馆.md",
+          "to_path": "知识库/问题/异地调档备案.md",
+          "kind": "backlink"
+        },
+        {
+          "from_path": "知识库/案例/季度迎检案例.md",
+          "to_path": "知识库/主题/专项检查.md",
+          "kind": "backlink"
+        },
+        {
+          "from_path": "知识库/案例/季度迎检案例.md",
+          "to_path": "知识库/实体/市档案馆.md",
+          "kind": "backlink"
+        },
+        {
+          "from_path": "知识库/问题/异地调档备案.md",
+          "to_path": "知识库/实体/市档案馆.md",
+          "kind": "backlink"
+        }
+      ],
+      "source_traces": [
+        {
+          "source_id": "src-3fa9c1d02b7e",
+          "wiki_path": "知识库/问题/异地调档备案.md",
+          "raw_path": "raw/制度汇编-2025.md",
+          "excerpt": "# 合成制度汇编（2025 版）",
+          "excerpted": true
+        },
+        {
+          "source_id": "src-8d4e6a51c9f0",
+          "wiki_path": "知识库/主题/专项检查.md",
+          "raw_path": "raw/会议纪要-2026.md",
+          "excerpt": "本次会议提出材料规范项评分权重 0.41，与 2025 版制度的 0.37 并列保留，待正式修订确认。\n\n复核抽样比例 9.6%，与 2025 版制度一致。",
+          "excerpted": true
+        },
+        {
+          "source_id": "src-5be2c8d71a43",
+          "wiki_path": "知识库/主题/材料归档.md",
+          "raw_path": "raw/旧版办法-2024.md",
+          "excerpt": "",
+          "excerpted": false
+        }
+      ],
+      "gaps": [
+        "关键词「关于跨省调档备案时限的制度条款」在命中页正文中未出现"
+      ],
+      "estimated_chars": 1566,
+      "budget": 16000
+    },
+    {
+      "id": "q20",
+      "category": "research",
+      "origin": "synthetic",
+      "mode": "deep",
+      "question": "请基于知识库整理一份季度迎检准备清单，并标注每项依据。",
+      "search_terms": [
+        "迎检",
+        "季度迎检",
+        "标注每项",
+        "清单"
+      ],
+      "expected_paths": [
+        "知识库/主题/专项检查.md",
+        "知识库/主题/材料归档.md",
+        "知识库/实体/市档案馆.md",
+        "知识库/主题/考核评分.md",
+        "知识库/案例/季度迎检案例.md"
+      ],
+      "retrieved_paths": [
+        "raw/会议纪要-2026.md",
+        "raw/制度汇编-2025.md",
+        "raw/旧版办法-2024.md",
+        "知识库/主题/专项检查.md",
+        "知识库/主题/材料归档.md",
+        "知识库/主题/考核评分.md",
+        "知识库/实体/市档案馆.md",
+        "知识库/案例/季度迎检案例.md"
+      ],
+      "wiki_expected": [
+        "知识库/主题/专项检查.md",
+        "知识库/主题/材料归档.md",
+        "知识库/实体/市档案馆.md",
+        "知识库/主题/考核评分.md",
+        "知识库/案例/季度迎检案例.md"
+      ],
+      "wiki_matched": [
+        "知识库/主题/专项检查.md",
+        "知识库/主题/材料归档.md",
+        "知识库/实体/市档案馆.md",
+        "知识库/主题/考核评分.md",
+        "知识库/案例/季度迎检案例.md"
+      ],
+      "all_matched": [
+        "知识库/主题/专项检查.md",
+        "知识库/主题/材料归档.md",
+        "知识库/实体/市档案馆.md",
+        "知识库/主题/考核评分.md",
+        "知识库/案例/季度迎检案例.md"
+      ],
+      "wiki_hit_rate": 1.0,
+      "all_expected_hit_rate": 1.0,
+      "a_pass": true,
+      "adjacency_edges": [
+        {
+          "from_path": "知识库/案例/季度迎检案例.md",
+          "to_path": "知识库/主题/专项检查.md",
+          "kind": "outlink"
+        },
+        {
+          "from_path": "知识库/案例/季度迎检案例.md",
+          "to_path": "知识库/实体/市档案馆.md",
+          "kind": "outlink"
+        },
+        {
+          "from_path": "知识库/主题/专项检查.md",
+          "to_path": "知识库/主题/材料归档.md",
+          "kind": "outlink"
+        },
+        {
+          "from_path": "知识库/主题/专项检查.md",
+          "to_path": "知识库/主题/考核评分.md",
+          "kind": "outlink"
+        },
+        {
+          "from_path": "知识库/主题/专项检查.md",
+          "to_path": "知识库/案例/季度迎检案例.md",
+          "kind": "outlink"
+        },
+        {
+          "from_path": "知识库/主题/专项检查.md",
+          "to_path": "知识库/案例/季度迎检案例.md",
+          "kind": "backlink"
+        },
+        {
+          "from_path": "知识库/主题/材料归档.md",
+          "to_path": "知识库/主题/专项检查.md",
+          "kind": "backlink"
+        },
+        {
+          "from_path": "知识库/主题/考核评分.md",
+          "to_path": "知识库/主题/专项检查.md",
+          "kind": "backlink"
+        },
+        {
+          "from_path": "知识库/案例/季度迎检案例.md",
+          "to_path": "知识库/主题/专项检查.md",
+          "kind": "backlink"
+        }
+      ],
+      "source_traces": [
+        {
+          "source_id": "src-3fa9c1d02b7e",
+          "wiki_path": "知识库/案例/季度迎检案例.md",
+          "raw_path": "raw/制度汇编-2025.md",
+          "excerpt": "",
+          "excerpted": false
+        },
+        {
+          "source_id": "src-8d4e6a51c9f0",
+          "wiki_path": "知识库/主题/专项检查.md",
+          "raw_path": "raw/会议纪要-2026.md",
+          "excerpt": "自 2026-08 起，季度检查不得少于 7 次。",
+          "excerpted": true
+        },
+        {
+          "source_id": "src-5be2c8d71a43",
+          "wiki_path": "知识库/主题/材料归档.md",
+          "raw_path": "raw/旧版办法-2024.md",
+          "excerpt": "第 11 条 专项检查每季度 1 次。\n\n说明：本办法自 2026-09 起不再作为现行依据，仅用于历史对照。",
+          "excerpted": true
+        }
+      ],
+      "gaps": [
+        "关键词「标注每项」在命中页正文中未出现"
+      ],
+      "estimated_chars": 1394,
+      "budget": 16000
+    },
+    {
+      "id": "q21",
+      "category": "research",
+      "origin": "real",
+      "mode": "deep",
+      "question": "为单位季度材料检查写一份自查提纲，引用知识库中的频次、期限、抽样和报送要求。",
+      "search_terms": [
+        "为单位季度材料检查写",
+        "中的频次",
+        "自查提纲",
+        "引用",
+        "报送",
+        "抽样",
+        "期限",
+        "为单"
+      ],
+      "expected_paths": [
+        "知识库/主题/专项检查.md",
+        "知识库/主题/材料归档.md",
+        "知识库/主题/考核评分.md",
+        "知识库/主题/讲话稿写作.md"
+      ],
+      "retrieved_paths": [
+        "raw/会议纪要-2026.md",
+        "raw/制度汇编-2025.md",
+        "raw/旧版办法-2024.md",
+        "知识库/主题/专项检查.md",
+        "知识库/主题/材料归档.md",
+        "知识库/主题/考核评分.md",
+        "知识库/主题/讲话稿写作.md",
+        "知识库/实体/市档案馆.md",
+        "知识库/方法/三审三校.md",
+        "知识库/方法/材料核对流程.md",
+        "知识库/案例/季度迎检案例.md"
+      ],
+      "wiki_expected": [
+        "知识库/主题/专项检查.md",
+        "知识库/主题/材料归档.md",
+        "知识库/主题/考核评分.md",
+        "知识库/主题/讲话稿写作.md"
+      ],
+      "wiki_matched": [
+        "知识库/主题/专项检查.md",
+        "知识库/主题/材料归档.md",
+        "知识库/主题/考核评分.md",
+        "知识库/主题/讲话稿写作.md"
+      ],
+      "all_matched": [
+        "知识库/主题/专项检查.md",
+        "知识库/主题/材料归档.md",
+        "知识库/主题/考核评分.md",
+        "知识库/主题/讲话稿写作.md"
+      ],
+      "wiki_hit_rate": 1.0,
+      "all_expected_hit_rate": 1.0,
+      "a_pass": true,
+      "adjacency_edges": [
+        {
+          "from_path": "知识库/主题/材料归档.md",
+          "to_path": "知识库/主题/专项检查.md",
+          "kind": "outlink"
+        },
+        {
+          "from_path": "知识库/主题/材料归档.md",
+          "to_path": "知识库/实体/市档案馆.md",
+          "kind": "outlink"
+        },
+        {
+          "from_path": "知识库/主题/讲话稿写作.md",
+          "to_path": "知识库/方法/三审三校.md",
+          "kind": "outlink"
+        },
+        {
+          "from_path": "知识库/主题/讲话稿写作.md",
+          "to_path": "知识库/方法/材料核对流程.md",
+          "kind": "outlink"
+        },
+        {
+          "from_path": "知识库/主题/考核评分.md",
+          "to_path": "知识库/主题/专项检查.md",
+          "kind": "outlink"
+        },
+        {
+          "from_path": "知识库/主题/考核评分.md",
+          "to_path": "知识库/方法/材料核对流程.md",
+          "kind": "outlink"
+        },
+        {
+          "from_path": "知识库/案例/季度迎检案例.md",
+          "to_path": "知识库/主题/专项检查.md",
+          "kind": "outlink"
+        },
+        {
+          "from_path": "知识库/案例/季度迎检案例.md",
+          "to_path": "知识库/实体/市档案馆.md",
+          "kind": "outlink"
+        },
+        {
+          "from_path": "知识库/主题/专项检查.md",
+          "to_path": "知识库/主题/材料归档.md",
+          "kind": "backlink"
+        },
+        {
+          "from_path": "知识库/主题/专项检查.md",
+          "to_path": "知识库/主题/考核评分.md",
+          "kind": "backlink"
+        },
+        {
+          "from_path": "知识库/主题/专项检查.md",
+          "to_path": "知识库/案例/季度迎检案例.md",
+          "kind": "backlink"
+        },
+        {
+          "from_path": "知识库/实体/市档案馆.md",
+          "to_path": "知识库/主题/材料归档.md",
+          "kind": "backlink"
+        },
+        {
+          "from_path": "知识库/方法/材料核对流程.md",
+          "to_path": "知识库/主题/考核评分.md",
+          "kind": "backlink"
+        },
+        {
+          "from_path": "知识库/问题/异地调档备案.md",
+          "to_path": "知识库/主题/材料归档.md",
+          "kind": "backlink"
+        }
+      ],
+      "source_traces": [
+        {
+          "source_id": "src-3fa9c1d02b7e",
+          "wiki_path": "知识库/主题/材料归档.md",
+          "raw_path": "raw/制度汇编-2025.md",
+          "excerpt": "## 第三章 专项检查\n\n第 12 条 一类单位专项检查 2025 版要求每半年一次，即每半年检查不少于 1 次。\n\n第 19 条 工作档案保存期限 11 年。\n\n第 21 条 复核抽样比例 9.6%。\n\n第 24 条 材料规范项评分权重 0.37。",
+          "excerpted": true
+        },
+        {
+          "source_id": "src-5be2c8d71a43",
+          "wiki_path": "知识库/主题/材料归档.md",
+          "raw_path": "raw/旧版办法-2024.md",
+          "excerpt": "第 8 条 工作档案保存期限 5 年。\n\n第 11 条 专项检查每季度 1 次。",
+          "excerpted": true
+        },
+        {
+          "source_id": "src-8d4e6a51c9f0",
+          "wiki_path": "知识库/主题/讲话稿写作.md",
+          "raw_path": "raw/会议纪要-2026.md",
+          "excerpt": "## 专项检查调整\n\n自 2026-08 起，季度检查不得少于 7 次。\n\n本次会议提出材料规范项评分权重 0.41，与 2025 版制度的 0.37 并列保留，待正式修订确认。\n\n## 报送要求\n\n讲话稿初稿每月 13 日前报送。\n\n## 抽样安排\n\n复核抽样比例 9.6%，与 2025 版制度一致。",
+          "excerpted": true
+        }
+      ],
+      "gaps": [
+        "关键词「为单位季度材料检查写」在命中页正文中未出现",
+        "关键词「中的频次」在命中页正文中未出现",
+        "关键词「自查提纲」在命中页正文中未出现"
+      ],
+      "estimated_chars": 2007,
+      "budget": 16000
+    }
+  ]
+}

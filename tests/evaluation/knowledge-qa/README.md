@@ -75,3 +75,14 @@ python3 tests/evaluation/knowledge-qa/validate_fixtures.py
 自检只做静态核对：题目结构、十类覆盖、70/30 构成、expected_paths 存在、
 expected_facts 在对应文件里逐字出现、forbidden 在整份夹具中不存在。
 证据等级：脚本（未调用模型）。
+
+## Plan 6 静态执行器
+
+```bash
+python3 tests/evaluation/knowledge-qa/run_static_eval.py
+```
+
+在合成 Vault 上复刻 `vault_search` + LinkIndex 邻接 + 实体页补充 + `raw/` 选段，
+只判定命题 A（检索轨迹）并统计 expected_paths 命中率，输出
+`baseline-after-plan6.json`。命题 B（逐字引用）必须由真实模型输出对夹具原文
+比对，本执行器不做模型调用，报告中标为未判定。

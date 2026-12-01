@@ -557,6 +557,44 @@ export interface KnowledgeVaultSearchResponse {
   query: KnowledgeVaultSearchQuery;
 }
 
+/** Plan 6 深度档返回的一页 Wiki 正文。 */
+export interface KnowledgeDeepRetrievalPage {
+  relative_path: string;
+  file_name: string;
+  title: string;
+  wiki_type: string;
+  role: "hit" | "adjacent" | "entity" | string;
+  content: string;
+  chars: number;
+  truncated: boolean;
+}
+
+export interface KnowledgeDeepAdjacency {
+  from_path: string;
+  to_path: string;
+  kind: "outlink" | "backlink" | string;
+}
+
+export interface KnowledgeDeepSourceTrace {
+  source_id: string;
+  wiki_path: string;
+  raw_path: string;
+  status: "resolved" | "unresolved" | "non_text" | "read_failed" | "no_paragraph" | string;
+  excerpt: string;
+  excerpted: boolean;
+  matched_terms: string[];
+}
+
+/** knowledge_deep_query 返回值（Plan 6）。 */
+export interface KnowledgeDeepQueryResponse {
+  hits: KnowledgeDeepRetrievalPage[];
+  adjacency: KnowledgeDeepAdjacency[];
+  sources_trace: KnowledgeDeepSourceTrace[];
+  gaps: string[];
+  budget_used: number;
+  budget_cap: number;
+}
+
 /** OD-ARCH-141：整理收件箱的宿主动作。 */
 export interface KnowledgeIngestInit {
   root: string;
