@@ -60,7 +60,6 @@ export function KnowledgeGovernance({
   onBatchDecide,
   onResolveConflict,
   onRefresh,
-  onOpenLegacyReview,
   onOpenStaging,
   onNavigateKnowledge,
   onLocateKnowledge,
@@ -79,7 +78,6 @@ export function KnowledgeGovernance({
   onBatchDecide: (ids: string[], decision: "approve" | "reject") => Promise<void>;
   onResolveConflict: (subject: string, decision: ConflictDecision) => Promise<void>;
   onRefresh: () => void;
-  onOpenLegacyReview: () => void;
   onOpenStaging: () => void;
   onNavigateKnowledge?: () => void;
   onLocateKnowledge: (relativePath: string) => void;
@@ -246,14 +244,6 @@ export function KnowledgeGovernance({
               data-testid="governance-open-staging"
             >
               暂存卡 {stagingCount}
-            </button>
-            <button
-              type="button"
-              className="rounded-lg px-2.5 py-1 text-[10.5px] text-[color:var(--od-neu-ink-3)] hover:text-primary"
-              onClick={onOpenLegacyReview}
-              data-testid="governance-open-legacy-review"
-            >
-              打开旧审核页
             </button>
             <button
               type="button"

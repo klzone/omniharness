@@ -2,7 +2,7 @@
 
 > 基线：desktop 0.2.74，HEAD `a91547d34c`。设计依据见 [03-ui-architecture.md](03-ui-architecture.md)、[04-interaction-and-data.md](04-interaction-and-data.md)，技术评估见 [05-feasibility-and-risks.md](05-feasibility-and-risks.md)。每个 Plan 独立验收，完成后现有功能可用。
 >
-> 实施进度：KUI-01 至 KUI-05 已入库；KUI-06 已实施并完成脚本级验证与构建（desktop 208/208、build 通过，记录见 STATUS.md），真实窗口人工走查待用户实机确认；KUI-07 未启动。
+> 实施进度：KUI-01 至 KUI-07 均已实施；KUI-06、KUI-07 完成脚本级验证与构建（desktop 208/208、build 通过，记录见 STATUS.md），真实窗口人工走查待用户实机确认。
 
 ## 1 总览与依赖图
 

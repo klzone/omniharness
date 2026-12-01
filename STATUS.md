@@ -1,5 +1,13 @@
 # 执行状态
 
+## KUI-07 导航收尾与退役（2026-12-01，Knowledge Intelligence UI 专项）
+
+- **依据（file fact）：** docs/plans/knowledge-intelligence-ui/06-implementation-plans.md 第 8 节；基线 8598e9d248（KUI-01 至 KUI-06 已入库）。
+- **改动（file fact）：** KnowledgeVaultPage.tsx 左导航固定四项（全景/探索/AI 研究/治理）且默认全景，HubPage 收敛为四值；删除旧审核页与旧资产页分支、左导航「审核」次入口、资产页头部扫描/索引/编辑按钮及旧内联编辑器 UI；同步删除仅旧资产页使用的搜索、属性、附件列表、关系、任务引用与回滚状态/函数及其 import。治理页页头挂 KnowledgeIngestPanel（整理导入），KnowledgeStagingInbox 挂到治理页人工队列上方并保留暂存卡计数入口；KnowledgeGovernance.tsx 仅删除 onOpenLegacyReview prop 与「打开旧审核页」按钮。全景 onOpenReview 接治理；KUI-01 focus 与图谱 onOpenNote 接探索。附件打开结果改在页头状态行展示。删除 desktop/src/shell/KnowledgeDashboard.tsx（690 行，删除前 rg 确认 desktop/src 无引用）。
+- **验证（script，Eco 自跑）：** desktop 全量 `node --experimental-strip-types --test` → 208 pass / 0 fail；`npm run build` → tsc --noEmit 0 + vite build 通过；`rg 'KnowledgeDashboard' desktop/src` 无结果；`rg 'knowledge-nav-review|knowledge-assets|vault-edit-start|vault-refresh|vault-index-refresh|governance-open-legacy-review' desktop/src` 无结果；`npx tsc --noEmit` 单独复跑通过。
+- **口径与偏差：** KnowledgeReviewCenter.tsx 保留为未挂载组件（本次精确删除范围只含 KnowledgeDashboard.tsx）；tests/verification/desktop 下的历史静态验收脚本仍引用 KnowledgeDashboard 与旧资产页断言，未改动。旧资产页移除后，扫描/索引刷新入口由 Explorer 与全景页自有按钮承接；旧资产页的「引用当前条目的工作记录/任务/素材」列表随页面退役，当前抽屉与 Explorer 不再展示这一列表。
+- **未验证：** 真实 Tauri 窗口的四项导航、空态、dirty 拦截、<1024px 降级、整理导入/暂存挂载、审核与引用链路手测未执行，待实机验收。
+
 ## KUI-06 治理中心（2026-12-01，Knowledge Intelligence UI 专项）
 
 - **依据（file fact）：** docs/plans/knowledge-intelligence-ui/06-implementation-plans.md 第 7 节；基线 8738eb546b（KUI-01 至 KUI-05 已入库）。

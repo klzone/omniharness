@@ -4,26 +4,21 @@ import { Icon } from "../components/Icon";
 import type {
   KnowledgeAuditReport,
   KnowledgeGovernanceRecord,
-  KnowledgeLinkReferences,
   KnowledgeQualityReport,
   KnowledgeRawAdmitReport,
   KnowledgeReviewItem,
-  KnowledgeReference,
   KnowledgeVaultFile,
   KnowledgeVaultIndex,
   KnowledgeVaultIndexLink,
   KnowledgeVaultNote,
   KnowledgeVaultNoteLinks,
   KnowledgeVaultParsedNote,
-  KnowledgeVaultPropertyValue,
   KnowledgeVaultRootStatus,
   KnowledgeVaultSaveOutcome,
   KnowledgeVaultScan,
-  KnowledgeVaultSearchResponse,
   WikiConsolidationFailureSummary,
   WikiHistoryEntry,
 } from "../types";
-import { MarkdownText } from "./MarkdownText";
 import { buildHistoryTimeline, type HistoryTimelineRow } from "../knowledgeWikiView";
 import { ConfirmDialog } from "./ConfirmDialog";
 import { KnowledgeGraphView } from "./KnowledgeGraphView";
@@ -33,16 +28,15 @@ import { KnowledgeOverview } from "./KnowledgeOverview";
 import { KnowledgeExplorer } from "./KnowledgeExplorer";
 import { KnowledgeResearch } from "./KnowledgeResearch";
 import { NoteEditorDrawer } from "./NoteEditorDrawer";
-import { KnowledgeReviewCenter } from "./KnowledgeReviewCenter";
 import { KnowledgeGovernance } from "./KnowledgeGovernance";
-import { buildKnowledgeConflicts, rawFiles, wikiNotes } from "./knowledgeHub";
+import { buildKnowledgeConflicts } from "./knowledgeHub";
 import { classifyWork } from "../knowledgeGovernanceView";
 import { knowledgeContextStore } from "../knowledgeContextStore";
 import { takeKnowledgeFocus } from "../knowledgeNavigation";
 import type { Scene } from "./Dock";
 
 type EditorMode = "edit" | "preview" | "raw";
-type HubPage = "overview" | "explorer" | "research" | "governance" | "review" | "assets";
+type HubPage = "overview" | "explorer" | "research" | "governance";
 
 type VaultConfirm = {
   title: string;
@@ -54,19 +48,6 @@ type VaultConfirm = {
 
 type VaultFocus = { path: string; line: number };
 
-const LINK_STATUS_LABEL: Record<string, string> = {
-  resolved: "已解析",
-  unresolved: "未解析",
-  ambiguous: "歧义",
-  external: "外部链接",
-  attachment: "附件",
-};
-
-function linkLabel(link: KnowledgeVaultIndexLink): string {
-  const target = link.target_raw === "" ? "本篇" : link.target_raw;
-  return link.display ? `${link.display} · ${target}` : target;
-}
-
 function errText(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
@@ -75,39 +56,6 @@ function formatBytes(bytes: number): string {
   if (bytes < 1024) return `${bytes} B`;
   if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KiB`;
   return `${(bytes / (1024 * 1024)).toFixed(1)} MiB`;
-}
-
-function propertyValueText(value: KnowledgeVaultPropertyValue): string {
-  switch (value.kind) {
-    case "null":
-      return "空值";
-    case "bool":
-      return value.value ? "是" : "否";
-    case "list":
-      return value.value.length > 0 ? value.value.join("、") : "（空列表）";
-    default:
-      return value.value === "" ? "（空字符串）" : value.value;
-  }
-}
-
-function parseTags(raw: string): string[] {
-  return raw
-    .split(",")
-    .map((tag) => tag.trim())
-    .filter(Boolean);
-}
-
-const WIKI_TYPE_LABELS: Record<string, string> = {
-  topic: "主题",
-  entity: "实体",
-  method: "方法",
-  case: "案例",
-  question: "问题",
-  concept: "概念",
-};
-
-function wikiTypeLabel(kind: string): string {
-  return WIKI_TYPE_LABELS[kind] ?? "";
 }
 
 /** 未构建关系索引时按目录给出徽标；Frontmatter 声明的类型优先见索引节点。 */
@@ -123,16 +71,6 @@ function wikiTypeFromPath(relativePath: string): string {
     if (relativePath.startsWith(dir)) return kind;
   }
   return "";
-}
-
-function WikiTypeBadge({ kind }: { kind: string }) {
-  const label = wikiTypeLabel(kind);
-  if (!label) return null;
-  return (
-    <span className="ml-1.5 inline-flex rounded bg-surface-container-low px-1 py-px align-middle mono text-[9px] font-normal text-primary">
-      {label}
-    </span>
-  );
 }
 
 /**
@@ -180,15 +118,6 @@ export function KnowledgeVaultPage({
   // 草稿丢弃一律先走应用内确认：WebKitGTK 下 window.confirm 不阻塞，会静默丢草稿。
   const [confirm, setConfirm] = useState<VaultConfirm | null>(null);
 
-  const [keyword, setKeyword] = useState("");
-  const [tagFilter, setTagFilter] = useState("");
-  const [wikiTypeFilter, setWikiTypeFilter] = useState("");
-  const [propertyKey, setPropertyKey] = useState("");
-  const [propertyValue, setPropertyValue] = useState("");
-  const [searchBusy, setSearchBusy] = useState(false);
-  const [searchError, setSearchError] = useState<string | null>(null);
-  const [searchResult, setSearchResult] = useState<KnowledgeVaultSearchResponse | null>(null);
-
   const [newPath, setNewPath] = useState("");
   const [newContent, setNewContent] = useState("");
   const [newBusy, setNewBusy] = useState(false);
@@ -206,10 +135,6 @@ export function KnowledgeVaultPage({
   const [relations, setRelations] = useState<KnowledgeVaultNoteLinks | null>(null);
   const [relationsBusy, setRelationsBusy] = useState(false);
   const [relationsError, setRelationsError] = useState<string | null>(null);
-  // OD-KM-511：引用当前知识条目的工作记录/任务/素材，读取时由 507 派生。
-  const [workReferences, setWorkReferences] = useState<KnowledgeLinkReferences | null>(null);
-  const [workReferencesBusy, setWorkReferencesBusy] = useState(false);
-  const [workReferencesError, setWorkReferencesError] = useState<string | null>(null);
   // 已解析链接的跳转定位：行号在目标笔记加载后滚动并显示。
   const [focus, setFocus] = useState<VaultFocus | null>(null);
   const [focusNotice, setFocusNotice] = useState<string | null>(null);
@@ -217,8 +142,6 @@ export function KnowledgeVaultPage({
   const [hubPage, setHubPage] = useState<HubPage>("overview");
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [graphOpen, setGraphOpen] = useState(false);
-  const [reviewQueue, setReviewQueue] = useState<"new" | "conflict">("new");
-  const [inspectorOpen, setInspectorOpen] = useState(false);
   const [reviewItems, setReviewItems] = useState<KnowledgeReviewItem[]>([]);
   const [reviewBroken, setReviewBroken] = useState(0);
   const [reviewBusy, setReviewBusy] = useState(false);
@@ -251,6 +174,7 @@ export function KnowledgeVaultPage({
   const selectedPathRef = useRef<string | null>(null);
   selectedPathRef.current = selectedPath;
   const editorRef = useRef<HTMLTextAreaElement | null>(null);
+  const stagingRef = useRef<HTMLDivElement | null>(null);
   // 保存请求是异步的：用 ref 读取「此刻」的草稿，避免闭包里拿到提交瞬间的旧值。
   const draftRef = useRef("");
 
@@ -836,35 +760,6 @@ export function KnowledgeVaultPage({
     };
   }, [selectedPath, index]);
 
-  useEffect(() => {
-    if (!selectedPath || !status?.configured) {
-      setWorkReferences(null);
-      setWorkReferencesError(null);
-      return;
-    }
-    let cancelled = false;
-    setWorkReferencesBusy(true);
-    setWorkReferences(null);
-    setWorkReferencesError(null);
-    shell
-      .knowledgeLinkByKnowledge(selectedPath)
-      .then((references) => {
-        if (!cancelled) setWorkReferences(references);
-      })
-      .catch((error) => {
-        if (!cancelled) {
-          setWorkReferences(null);
-          setWorkReferencesError(errText(error));
-        }
-      })
-      .finally(() => {
-        if (!cancelled) setWorkReferencesBusy(false);
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [selectedPath, status?.configured]);
-
   /** 放弃草稿：说明写的是「恢复成磁盘版本」，所以必须回到宿主重新读取。 */
   const discardDraftToDisk = async () => {
     if (!note) return;
@@ -1006,36 +901,6 @@ export function KnowledgeVaultPage({
     }
   };
 
-  const runSearch = async () => {
-    setSearchBusy(true);
-    setSearchError(null);
-    try {
-      const result = await shell.knowledgeVaultSearch({
-        keyword: keyword.trim(),
-        tags: parseTags(tagFilter),
-        wiki_type: wikiTypeFilter,
-        properties: propertyKey.trim()
-          ? [{ key: propertyKey.trim(), value: propertyValue.trim() }]
-          : [],
-      });
-      setSearchResult(result);
-    } catch (error) {
-      setSearchError(errText(error));
-    } finally {
-      setSearchBusy(false);
-    }
-  };
-
-  const clearSearch = () => {
-    setKeyword("");
-    setTagFilter("");
-    setWikiTypeFilter("");
-    setPropertyKey("");
-    setPropertyValue("");
-    setSearchError(null);
-    setSearchResult(null);
-  };
-
   const createNote = async () => {
     if (newBusy) return;
     const relativePath = newPath.trim();
@@ -1096,47 +961,6 @@ export function KnowledgeVaultPage({
     await loadHistory(selectedPath);
   };
 
-  const requestRollback = (row: HistoryTimelineRow) => {
-    if (!selectedPath || !row.restorable || historyBusy) return;
-    setConfirm({
-      title: `回滚到 ${row.shortSha}？`,
-      description:
-        `将 ${selectedPath} 恢复为这次操作后的历史版本 ${row.shortSha}。` +
-        `${row.diffSummary ? `变更摘要：${row.diffSummary}。` : ""}` +
-        "当前内容会先存档为历史快照，回滚后刷新扫描与索引。" +
-        (dirty ? " 当前未保存草稿会丢弃，磁盘上的当前版本不会丢失。" : ""),
-      confirmLabel: "回滚到此版本",
-      action: () => void rollbackNow(row),
-    });
-  };
-
-  const rollbackNow = async (row: HistoryTimelineRow) => {
-    const path = selectedPath;
-    if (!path) return;
-    setHistoryBusy(true);
-    setHistoryError(null);
-    setHistoryMessage(null);
-    try {
-      const result = await shell.wikiRollback(path, row.targetSha);
-      await loadNote(path, { force: true });
-      await Promise.all([loadScan(), rebuildIndex()]);
-      await loadHistory(path);
-      const indexText = result.index_refreshed
-        ? result.index_issue
-          ? `索引刷新警告：${result.index_issue}`
-          : "索引已刷新"
-        : "索引刷新失败，请手动重建";
-      setHistoryMessage(
-        `已回滚 ${result.path} 到 ${row.shortSha}；${indexText}。`,
-      );
-    } catch (error) {
-      setHistoryError(`回滚失败：${errText(error)}`);
-      setHistoryOpen(true);
-    } finally {
-      setHistoryBusy(false);
-    }
-  };
-
   /**
    * Explorer 演进视图的回滚入口。确认框仍由本页统一渲染；成功后的扫描、
    * 索引刷新与当前笔记重读在这里完成，时间线刷新交给调用方。
@@ -1183,8 +1007,6 @@ export function KnowledgeVaultPage({
     [dirty, selectedPath, loadScan, rebuildIndex, loadNote],
   );
 
-  const wikiFiles = wikiNotes(scan);
-  const rawFileList = rawFiles(scan);
   const historyTimeline = useMemo(
     () => buildHistoryTimeline(history, note?.sha256 ?? ""),
     [history, note?.sha256],
@@ -1201,9 +1023,6 @@ export function KnowledgeVaultPage({
   );
   const historyAvailable = Boolean(
     selectedPath && (wikiTypeByPath.get(selectedPath) || wikiTypeFromPath(selectedPath)),
-  );
-  const otherAttachments = (scan?.files ?? []).filter(
-    (file) => file.kind === "attachment" && !file.relative_path.startsWith("raw/"),
   );
   const conflicts = useMemo(
     () => buildKnowledgeConflicts(scan, index, reviewDecisions),
@@ -1255,12 +1074,9 @@ export function KnowledgeVaultPage({
         ? "research"
         : hubPage === "governance"
           ? "governance"
-          : hubPage === "review"
-            ? "review"
-            : "overview";
+          : "overview";
   const selectSection = (section: (typeof navSections)[number]["id"]) => {
     setGraphOpen(false);
-    setInspectorOpen(false);
     if (section === "overview") setHubPage("overview");
     if (section === "explorer") setHubPage("explorer");
     if (section === "research") setHubPage("research");
@@ -1299,36 +1115,20 @@ export function KnowledgeVaultPage({
             </button>
           );
         })}
-        <button
-          type="button"
-          className={
-            "mt-1 flex w-11 flex-col items-center gap-0.5 rounded-lg border-t border-[color:var(--od-neu-line)] px-1 py-2 pt-3 text-[9.5px] transition-colors " +
-            (hubPage === "review"
-              ? "bg-[color:var(--od-neu-accent-soft)] text-[color:var(--od-neu-accent-ink)]"
-              : "text-[color:var(--od-neu-ink-3)] hover:text-primary")
-          }
-          onClick={() => setHubPage("review")}
-          aria-current={hubPage === "review" ? "page" : undefined}
-          title="审核队列（旧审核页）"
-          data-testid="knowledge-nav-review"
-        >
-          <Icon name="checklist" className="h-4 w-4" />
-          <span className="w-full truncate text-center">审核</span>
-        </button>
       </aside>
       <div className="flex-1 min-w-0 min-h-0 flex flex-col gap-2.5">
       <header className="flex-none rounded-[16px] bg-[color:var(--od-neu-surface)] px-5 py-3.5 shadow-[var(--od-neu-raise-1)]">
         <div className="flex flex-wrap items-center gap-2">
           <h1 className="font-headline-md text-[22px] font-bold text-[color:var(--od-neu-ink)]">知识库</h1>
           <div className="ml-auto flex flex-wrap items-center gap-2">
-            {hubPage === "review" ? (
+            {hubPage === "governance" ? (
               <KnowledgeIngestPanel onApplied={() => {
                   void loadScan();
                   void loadReview();
                   void loadGovernance();
                 }} />
             ) : null}
-            {hubPage === "explorer" || hubPage === "assets" ? (
+            {hubPage === "explorer" ? (
               <button
                 className="rounded-lg border border-outline-variant/60 px-3 py-1.5 text-[11.5px] text-on-surface-variant hover:border-primary hover:text-primary disabled:opacity-45"
                 onClick={startNew}
@@ -1355,38 +1155,6 @@ export function KnowledgeVaultPage({
             >
               {rawUploadBusy ? "上传中…" : "上传原始资料"}
             </button>
-            {hubPage === "assets" ? (
-              <>
-                <button
-                  className="rounded-lg border border-outline-variant/60 px-3 py-1.5 text-[11.5px] text-on-surface-variant hover:border-primary hover:text-primary disabled:opacity-45"
-                  onClick={() => void loadScan()}
-                  disabled={scanBusy || !status?.configured || !!status?.error}
-                  data-testid="vault-refresh"
-                >
-                  {scanBusy ? "扫描中…" : "刷新扫描"}
-                </button>
-                <button
-                  className="rounded-lg border border-outline-variant/60 px-3 py-1.5 text-[11.5px] text-on-surface-variant hover:border-primary hover:text-primary disabled:opacity-45"
-                  onClick={() => void rebuildIndex()}
-                  disabled={indexBusy || !status?.configured || !!status?.error}
-                  data-testid="vault-index-refresh"
-                >
-                  {indexBusy ? "构建中…" : index ? "重建关系索引" : "构建关系索引"}
-                </button>
-                <button
-                  className="rounded-lg border border-outline-variant/60 px-3 py-1.5 text-[11.5px] text-on-surface-variant hover:border-primary hover:text-primary disabled:opacity-45"
-                  onClick={() => {
-                    if (!note) return;
-                    setMode("edit");
-                    setSaveMessage(null);
-                  }}
-                  disabled={!note || noteBusy}
-                  data-testid="vault-edit-start"
-                >
-                  编辑此条
-                </button>
-              </>
-            ) : null}
             <button
               className="rounded-lg px-3 py-1.5 text-[11.5px] text-on-surface-variant hover:text-primary"
               onClick={onOpenSettings}
@@ -1479,7 +1247,7 @@ export function KnowledgeVaultPage({
               raw 准入：新增 {rawUploadReport.admitted.length} 份；拒绝 {rawUploadReport.rejected.length} 份；索引
               {rawUploadReport.index_updated ? "已更新" : "未更新"}。
             </p>
-            <p className="text-outline">已保存到 raw/，不是 inbox/；下一步到「知识审核」点「整理材料」即可把 raw/ 可读文本纳入批次。</p>
+            <p className="text-outline">已保存到 raw/，不是 inbox/；下一步到「治理」页点「整理导入」即可把 raw/ 可读文本纳入批次。</p>
             {rawUploadReport.admitted.slice(0, 5).map((file) => (
               <p key={file.relative_path} className="truncate text-primary">✓ {file.relative_path} · {file.bytes} 字节</p>
             ))}
@@ -1490,6 +1258,15 @@ export function KnowledgeVaultPage({
               <p key={error} className="text-error">× {error}</p>
             ))}
           </div>
+        ) : null}
+        {attachmentMessage || attachmentError ? (
+          <p
+            className={"mt-2 text-[11px] " + (attachmentError ? "text-error" : "text-on-surface-variant")}
+            role={attachmentError ? "alert" : "status"}
+            data-testid="attachment-open-message"
+          >
+            {attachmentError ?? attachmentMessage}
+          </p>
         ) : null}
       </header>
 
@@ -1529,7 +1306,7 @@ export function KnowledgeVaultPage({
         </section>
       ) : status?.configured ? (
         graphOpen ? (
-          <section className="flex-1 min-h-0 flex flex-col gap-2" data-testid="dashboard-graph-view">
+          <section className="flex-1 min-h-0 flex flex-col gap-2" data-testid="knowledge-graph-view">
             <div className="flex items-center gap-2 rounded-xl bg-white/75 px-3 py-2">
               <p className="text-[11.5px] text-on-surface-variant">知识关联索引图 · 只读</p>
               <button
@@ -1573,10 +1350,7 @@ export function KnowledgeVaultPage({
             loadingError={governanceError}
             indexBusy={indexBusy}
             scanBusy={scanBusy}
-            onOpenReview={(queue) => {
-              setReviewQueue(queue);
-              setHubPage("governance");
-            }}
+            onOpenReview={() => setHubPage("governance")}
             onOpenAsset={(path) => {
               setHubPage("explorer");
               const file = scan?.files.find((entry) => entry.relative_path === path);
@@ -1591,51 +1365,35 @@ export function KnowledgeVaultPage({
             onRefresh={() => void refreshHubData()}
           />
         ) : hubPage === "governance" ? (
-          <KnowledgeGovernance
-            work={governanceWork}
-            items={reviewItems}
-            conflicts={conflicts}
-            failures={consolidationFailures}
-            stagingCount={stagingCount}
-            busy={reviewBusy}
-            error={reviewError}
-            message={reviewMessage}
-            dataError={governanceDataError || null}
-            reviewBroken={reviewBroken}
-            onDecide={decideReview}
-            onBatchDecide={decideReviewBatch}
-            onResolveConflict={resolveConflict}
-            onRefresh={() => void refreshHubData()}
-            onOpenLegacyReview={() => setHubPage("review")}
-            onOpenStaging={() => setHubPage("review")}
-            onNavigateKnowledge={() => onNavigate?.("knowledge")}
-            onLocateKnowledge={locateFromGovernance}
-          />
-        ) : hubPage === "review" ? (
           <div className="flex-1 min-h-0 flex flex-col gap-2">
-            <KnowledgeStagingInbox
-              onChanged={() => {
-                void loadScan();
-                void loadReview();
-                void loadGovernance();
-                void loadStagingCount();
-              }}
-            />
-            <KnowledgeReviewCenter
+            <div ref={stagingRef} className="shrink-0">
+              <KnowledgeStagingInbox
+                onChanged={() => {
+                  void loadScan();
+                  void loadReview();
+                  void loadGovernance();
+                  void loadStagingCount();
+                }}
+              />
+            </div>
+            <KnowledgeGovernance
+              work={governanceWork}
               items={reviewItems}
               conflicts={conflicts}
+              failures={consolidationFailures}
+              stagingCount={stagingCount}
               busy={reviewBusy}
-              error={reviewError ?? (reviewBroken > 0 ? `另有 ${reviewBroken} 条审核记录损坏，已跳过。` : null)}
+              error={reviewError}
               message={reviewMessage}
-              queue={reviewQueue}
-              onQueueChange={setReviewQueue}
+              dataError={governanceDataError || null}
+              reviewBroken={reviewBroken}
               onDecide={decideReview}
               onBatchDecide={decideReviewBatch}
               onResolveConflict={resolveConflict}
-              onRefresh={() => {
-                void loadReview();
-                void loadGovernance();
-              }}
+              onRefresh={() => void refreshHubData()}
+              onOpenStaging={() => stagingRef.current?.scrollIntoView({ block: "nearest" })}
+              onNavigateKnowledge={() => onNavigate?.("knowledge")}
+              onLocateKnowledge={locateFromGovernance}
             />
           </div>
         ) : hubPage === "explorer" ? (
@@ -1681,1111 +1439,7 @@ export function KnowledgeVaultPage({
             onOpenCitation={openResearchCitation}
             onOpenGovernance={() => setHubPage("governance")}
           />
-        ) : (
-        <div className="flex-1 min-h-0 flex flex-col gap-2 overflow-y-auto xl:overflow-hidden" data-testid="knowledge-assets">
-          <div className="flex items-baseline gap-3 rounded-xl bg-white/65 px-3 py-2">
-            <h2 className="text-[18px] font-semibold tracking-tight text-on-surface">知识资产</h2>
-            <span className="mono text-[10px] text-outline">Read-only · Browse</span>
-            <span className="ml-auto rounded-full border border-outline-variant/60 bg-white/70 px-2.5 py-0.5 mono text-[10px] text-on-surface-variant">
-              Wiki {wikiFiles.length} · raw/ {rawFileList.length}
-            </span>
-          </div>
-          <div className="flex-1 min-h-0 grid grid-cols-1 gap-2.5 lg:grid-cols-[minmax(240px,300px)_minmax(0,1fr)]">
-            <aside className="min-h-0 flex flex-col gap-2.5">
-              <section className="rounded-2xl bg-white/80 border border-white/90 p-3 flex flex-col min-h-[220px] xl:flex-1 xl:min-h-0">
-                <div className="flex items-baseline gap-2 pb-2 border-b border-surface-variant/20">
-                  <h2 className="text-[12.5px] font-semibold text-on-surface">Wiki 知识条目</h2>
-                  <span className="mono text-[10px] text-outline">{wikiFiles.length}</span>
-                </div>
-                <div className="pt-2 flex-1 min-h-0 overflow-y-auto" data-testid="vault-note-list">
-                  {wikiFiles.length === 0 ? (
-                    <p className="text-[11px] text-on-surface-variant">扫描结果里没有 Wiki 知识条目。</p>
-                  ) : (
-                    wikiFiles.map((file) => (
-                      <button
-                        key={file.relative_path}
-                        onClick={() => void loadNote(file.relative_path)}
-                        aria-current={selectedPath === file.relative_path ? "true" : undefined}
-                        className={
-                          "w-full text-left rounded-lg px-2.5 py-2 mb-1 " +
-                          (selectedPath === file.relative_path
-                            ? "bg-primary/10 text-primary"
-                            : "text-on-surface-variant hover:bg-surface-container-low")
-                        }
-                        data-testid="vault-note-item"
-                        data-path={file.relative_path}
-                      >
-                        <span className="block text-[12px] font-medium break-words">
-                          {file.file_name}
-                          <WikiTypeBadge
-                            kind={
-                              wikiTypeByPath.get(file.relative_path) ??
-                              wikiTypeFromPath(file.relative_path)
-                            }
-                          />
-                        </span>
-                        <span className="block mono text-[9.5px] text-outline break-all">
-                          {file.relative_path}
-                        </span>
-                      </button>
-                    ))
-                  )}
-                </div>
-              </section>
-
-              <section className="rounded-2xl bg-white/80 border border-white/90 p-3 flex flex-col max-h-[26vh] xl:max-h-[28%]">
-                <div className="flex items-baseline gap-2 pb-2 border-b border-surface-variant/20">
-                  <h2 className="text-[12.5px] font-semibold text-on-surface">raw/ 原始资料</h2>
-                  <span className="mono text-[10px] text-outline">{rawFileList.length}</span>
-                </div>
-                <div className="pt-2 min-h-0 overflow-y-auto">
-                  {rawFileList.length === 0 ? (
-                    <p className="text-[11px] text-on-surface-variant">raw/ 里还没有原始资料。</p>
-                  ) : (
-                    rawFileList.map((file) => (
-                      <div key={file.relative_path} className="flex items-center gap-1.5 py-1">
-                        <span className="min-w-0 flex-1 mono text-[10px] text-on-surface-variant break-all">
-                          {file.relative_path}
-                          <span className="ml-1 text-outline">({formatBytes(file.bytes)})</span>
-                        </span>
-                        <button
-                          className="flex-none rounded border border-outline-variant/50 px-1.5 py-0.5 text-[10px] text-on-surface-variant hover:border-primary hover:text-primary disabled:opacity-45"
-                          onClick={() =>
-                            file.kind === "note" ? void loadNote(file.relative_path) : void openAttachment(file)
-                          }
-                          disabled={attachmentBusy !== null}
-                          data-testid="vault-open-attachment"
-                          data-path={file.relative_path}
-                        >
-                          {file.kind === "note" ? "查看" : attachmentBusy === file.relative_path ? "打开中…" : "打开"}
-                        </button>
-                      </div>
-                    ))
-                  )}
-                </div>
-              </section>
-
-              {otherAttachments.length > 0 ? (
-                <section className="rounded-2xl bg-white/80 border border-white/90 p-3 flex flex-col max-h-[22vh] xl:max-h-[22%]">
-                  <div className="flex items-baseline gap-2 pb-2 border-b border-surface-variant/20">
-                    <h2 className="text-[12.5px] font-semibold text-on-surface">其他附件</h2>
-                    <span className="mono text-[10px] text-outline">{otherAttachments.length}</span>
-                  </div>
-                  <div className="pt-2 min-h-0 overflow-y-auto">
-                    {otherAttachments.slice(0, 30).map((file) => (
-                      <div key={file.relative_path} className="flex items-center gap-1.5 py-1">
-                        <span className="min-w-0 flex-1 mono text-[10px] text-on-surface-variant break-all">
-                          {file.relative_path}
-                          <span className="ml-1 text-outline">({formatBytes(file.bytes)})</span>
-                        </span>
-                        <button
-                          className="flex-none rounded border border-outline-variant/50 px-1.5 py-0.5 text-[10px] text-on-surface-variant hover:border-primary hover:text-primary disabled:opacity-45"
-                          onClick={() => void openAttachment(file)}
-                          disabled={attachmentBusy !== null}
-                          data-testid="vault-open-attachment"
-                          data-path={file.relative_path}
-                        >
-                          {attachmentBusy === file.relative_path ? "打开中…" : "打开"}
-                        </button>
-                      </div>
-                    ))}
-                    {otherAttachments.length > 30 ? (
-                      <p className="text-[9.5px] text-outline">另有 {otherAttachments.length - 30} 个附件未展开。</p>
-                    ) : null}
-                  </div>
-                </section>
-              ) : null}
-
-              {attachmentMessage || attachmentError ? (
-                <p
-                  className={
-                    "text-[10.5px] leading-relaxed rounded-lg px-2 py-1.5 " +
-                    (attachmentError
-                      ? "bg-error-container/60 text-on-error-container"
-                      : "bg-surface-container-low text-on-surface-variant")
-                  }
-                  role="status"
-                  aria-live="polite"
-                >
-                  {attachmentError ?? attachmentMessage}
-                </p>
-              ) : null}
-            </aside>
-
-            <section className="mx-auto flex min-h-0 w-full max-w-[860px] flex-col overflow-hidden rounded-[20px] border border-white/90 bg-white/85 shadow-[0_16px_40px_-18px_rgba(15,23,42,0.06)]">
-              {noteBusy ? (
-                <p className="p-4 text-[11.5px] text-outline">正在读取笔记…</p>
-              ) : noteError ? (
-                <div className="p-4">
-                  <p className="text-[12px] text-error" role="alert">
-                    读取失败：{noteError}
-                  </p>
-                </div>
-              ) : !note ? (
-                <div className="p-5 text-[11.5px] leading-relaxed text-on-surface-variant">
-                  <p className="text-[13px] font-semibold text-on-surface">选择一篇笔记</p>
-                  <p className="mt-1">从左侧列表打开原文、预览和属性。编辑只保存在内存里，明确保存后才写盘。</p>
-                  <div className="mt-4 rounded-xl bg-surface-container-low p-3">
-                    <p className="text-[12px] font-semibold text-on-surface">新建笔记</p>
-                    <label className="mt-2 block text-[10.5px] text-outline" htmlFor="vault-new-path">
-                      相对路径（父目录必须已存在）
-                    </label>
-                    <input
-                      id="vault-new-path"
-                      className="mt-1 w-full rounded-lg border border-outline-variant/50 bg-white px-2 py-1.5 mono text-[11px]"
-                      value={newPath}
-                      onChange={(event) => setNewPath(event.target.value)}
-                      placeholder="笔记/新想法.md"
-                      data-testid="vault-new-path"
-                    />
-                    <label className="mt-2 block text-[10.5px] text-outline" htmlFor="vault-new-content">
-                      初始内容
-                    </label>
-                    <textarea
-                      id="vault-new-content"
-                      className="mt-1 w-full min-h-20 rounded-lg border border-outline-variant/50 bg-white px-2 py-1.5 mono text-[11px]"
-                      value={newContent}
-                      onChange={(event) => setNewContent(event.target.value)}
-                      placeholder="# 新笔记&#10;&#10;"
-                      data-testid="vault-new-content"
-                    />
-                    <button
-                      className="mt-2 rounded-lg bg-primary px-3 py-1.5 text-[11.5px] text-on-primary disabled:opacity-45"
-                      onClick={() => void createNote()}
-                      disabled={newBusy}
-                      data-testid="vault-new-create"
-                    >
-                      {newBusy ? "创建中…" : "创建笔记"}
-                    </button>
-                    {newError ? (
-                      <p className="mt-2 text-[11px] text-error" role="alert" aria-label={newError}>
-                        {newError}
-                      </p>
-                    ) : null}
-                    {newMessage ? (
-                      <p className="mt-2 text-[11px] text-on-surface-variant" role="status">
-                        {newMessage}
-                      </p>
-                    ) : null}
-                  </div>
-                </div>
-              ) : (
-                <>
-                  <div className="flex-none px-3.5 py-2.5 border-b border-surface-variant/20">
-                    <div className="flex flex-wrap items-baseline gap-x-2 gap-y-1">
-                      <h2 className="text-[13px] font-semibold text-on-surface break-all" data-testid="vault-note-path">
-                        {note.relative_path}
-                      </h2>
-                      <span className="mono text-[9.5px] text-outline">
-                        {formatBytes(note.bytes)} · sha256 {note.sha256.slice(0, 10)}…
-                      </span>
-                      {dirty ? (
-                        <span
-                          className="rounded-full bg-amber-100 px-2 py-0.5 text-[9.5px] text-amber-800"
-                          role="status"
-                          aria-label="未保存草稿"
-                          data-testid="vault-unsaved"
-                        >
-                          未保存草稿
-                        </span>
-                      ) : (
-                        <span className="text-[9.5px] text-outline">与磁盘一致</span>
-                      )}
-                    </div>
-                    <div className="mt-2 flex flex-wrap items-center gap-1">
-                      {(
-                        [
-                          ["edit", "编辑"],
-                          ["preview", "预览"],
-                          ["raw", "原文"],
-                        ] as const
-                      ).map(([key, label]) => (
-                        <button
-                          key={key}
-                          onClick={() => setMode(key)}
-                          className={
-                            "rounded px-2 py-1 text-[10.5px] " +
-                            (mode === key
-                              ? "bg-primary text-on-primary"
-                              : "bg-surface-container text-on-surface-variant")
-                          }
-                          data-testid={`vault-mode-${key}`}
-                        >
-                          {label}
-                        </button>
-                      ))}
-                      <div className="ml-auto flex items-center gap-2">
-                        {historyAvailable ? <button
-                          type="button"
-                          className="rounded-lg border border-outline-variant/60 bg-white/60 px-2.5 py-1 text-[10.5px] text-on-surface-variant hover:border-primary hover:text-primary disabled:opacity-45"
-                          onClick={() => void openHistory()}
-                          disabled={historyBusy}
-                          data-testid="vault-history-toggle"
-                        >
-                          {historyBusy && !historyOpen ? "读取中…" : "版本历史"}
-                        </button> : null}
-                        <button
-                          type="button"
-                          className="rounded-lg border border-outline-variant/60 bg-white/60 px-2.5 py-1 text-[10.5px] text-on-surface-variant hover:border-primary hover:text-primary"
-                          onClick={() => setInspectorOpen(true)}
-                          data-testid="vault-inspector-toggle"
-                        >
-                          关系与属性
-                        </button>
-                        <span className="text-[9.5px] text-outline">
-                          {mode === "edit" ? "仅内存草稿" : "已保存版本"}
-                        </span>
-                      </div>
-                    </div>
-                  </div>
-
-                  {historyOpen && historyAvailable ? (
-                    <div className="flex-none border-b border-surface-variant/20 bg-white/55 px-4 py-2.5" data-testid="vault-history-panel">
-                      <div className="flex items-center gap-2">
-                        <h3 className="text-[11.5px] font-semibold text-on-surface">版本历史</h3>
-                        <span className="mono text-[9.5px] text-outline">{historyTimeline.length} 条</span>
-                        <button
-                          type="button"
-                          className="ml-auto text-[10px] text-outline hover:text-primary"
-                          onClick={() => setHistoryOpen(false)}
-                          data-testid="vault-history-close"
-                        >
-                          收起
-                        </button>
-                      </div>
-                      {historyError ? (
-                        <p className="mt-1.5 text-[10.5px] text-error" role="alert">{historyError}</p>
-                      ) : null}
-                      {historyMessage ? (
-                        <p className="mt-1.5 text-[10.5px] text-on-surface-variant" role="status">{historyMessage}</p>
-                      ) : null}
-                      {historyTimeline.length === 0 ? (
-                        <p className="mt-1.5 text-[10.5px] text-outline">
-                          没有版本历史。只有经 Wiki 写入器写入或回滚过的页面才会记录快照。
-                        </p>
-                      ) : (
-                        <div className="mt-1.5 max-h-[26vh] space-y-1 overflow-y-auto" data-testid="vault-history-list">
-                          {historyTimeline.map((row) => (
-                            <div
-                              key={row.key}
-                              className="flex flex-wrap items-center gap-2 rounded-lg bg-surface-container-low px-2.5 py-1.5"
-                              data-testid="vault-history-item"
-                            >
-                              <span className="rounded bg-primary/10 px-1.5 py-0.5 mono text-[9px] text-primary">
-                                {row.actionLabel}
-                              </span>
-                              <span className="mono text-[9.5px] text-on-surface-variant">{row.shortSha}</span>
-                              <span className="mono text-[9px] text-outline">{row.timeText}</span>
-                              <span className="min-w-0 flex-1 truncate text-[10px] text-outline">
-                                {row.diffSummary || "无差异摘要"}
-                              </span>
-                              <button
-                                type="button"
-                                className="flex-none rounded border border-outline-variant/50 px-2 py-0.5 text-[9.5px] text-on-surface-variant hover:border-primary hover:text-primary disabled:opacity-45"
-                                disabled={!row.restorable || historyBusy}
-                                onClick={() => requestRollback(row)}
-                                data-testid="vault-history-rollback"
-                                data-sha={row.targetSha.slice(0, 8)}
-                                title={
-                                  row.restorable
-                                    ? `回滚到 ${row.shortSha}`
-                                    : row.shortSha === note.sha256.slice(0, 8)
-                                      ? "当前版本"
-                                      : "没有该版本快照"
-                                }
-                              >
-                                回滚到此版本
-                              </button>
-                            </div>
-                          ))}
-                        </div>
-                      )}
-                    </div>
-                  ) : null}
-
-                  <div className="flex-1 min-h-0 overflow-y-auto px-4 py-3">
-                    {mode === "edit" ? (
-                      <textarea
-                        ref={editorRef}
-                        className="w-full h-full min-h-[300px] resize-none rounded-xl border border-outline-variant/40 bg-surface-container-lowest px-3 py-2.5 mono text-[11.5px] leading-relaxed outline-none focus:border-primary"
-                        value={draft}
-                        onChange={(event) => updateDraft(event.target.value)}
-                        spellCheck={false}
-                        aria-label="笔记草稿（包含 Frontmatter 原始文本）"
-                        data-testid="vault-editor"
-                      />
-                    ) : mode === "preview" ? (
-                      <div
-                        aria-label={`预览正文：${parsed?.body ?? ""}`}
-                        data-testid="vault-preview"
-                      >
-                        {dirty ? (
-                          <p className="mb-2 rounded-lg bg-amber-50 px-2 py-1.5 text-[10.5px] text-amber-800">
-                            当前有未保存草稿；预览显示的是磁盘上已保存的版本。保存后预览会自动更新。
-                          </p>
-                        ) : null}
-                        {parsed ? (
-                          <MarkdownText text={parsed.body} />
-                        ) : (
-                          <p className="text-[11px] text-outline">没有解析结果。</p>
-                        )}
-                      </div>
-                    ) : (
-                      <pre
-                        className="whitespace-pre-wrap break-words mono text-[11px] leading-relaxed text-on-surface"
-                        aria-label={`原文：${parsed?.raw ?? note.content}`}
-                        data-testid="vault-raw"
-                      >
-                        {parsed?.raw ?? note.content}
-                      </pre>
-                    )}
-                  </div>
-
-                  <div className="flex-none border-t border-surface-variant/20 px-3.5 py-2">
-                    <div className="flex flex-wrap items-center gap-2">
-                      <button
-                        className="rounded-lg bg-primary px-3 py-1.5 text-[11.5px] text-on-primary disabled:opacity-45"
-                        onClick={() => void saveNote()}
-                        disabled={!dirty || saveBusy}
-                        data-testid="vault-save"
-                      >
-                        {saveBusy ? "保存中…" : "保存"}
-                      </button>
-                      <button
-                        className="rounded-lg border border-outline-variant/60 px-3 py-1.5 text-[11.5px] text-on-surface-variant disabled:opacity-45"
-                        onClick={discardDraft}
-                        disabled={!dirty}
-                        data-testid="vault-discard"
-                      >
-                        放弃修改
-                      </button>
-                      {conflict ? (
-                        <button
-                          className="rounded-lg border border-error/50 px-3 py-1.5 text-[11.5px] text-error"
-                          onClick={() => void rereadExternal()}
-                          disabled={rereadBusy}
-                          data-testid="vault-reread-external"
-                        >
-                          {rereadBusy ? "重新读取中…" : "重新读取外部版本"}
-                        </button>
-                      ) : null}
-                      <span className="ml-auto text-[9.5px] text-outline">
-                        保存前会重新比对打开时的 sha256
-                      </span>
-                    </div>
-                    {saveError ? (
-                      <p
-                        className="mt-2 text-[11px] leading-relaxed text-error"
-                        role="alert"
-                        aria-label={saveError}
-                        data-testid="vault-save-error"
-                      >
-                        {saveError}
-                      </p>
-                    ) : null}
-                    {conflict ? (
-                      <p
-                        className="mt-1 mono text-[9.5px] leading-relaxed text-error/80 break-all"
-                        role="alert"
-                        aria-label={conflict}
-                        data-testid="vault-conflict"
-                      >
-                        {conflict}
-                      </p>
-                    ) : null}
-                    {saveMessage ? (
-                      <p className="mt-2 text-[10.5px] leading-relaxed text-on-surface-variant" role="status" aria-live="polite">
-                        {saveMessage}
-                      </p>
-                    ) : null}
-                  </div>
-                </>
-              )}
-
-              {!note ? (
-                <div className="flex-none border-t border-surface-variant/20 px-3.5 py-2">
-                  <p className="text-[10.5px] text-on-surface-variant">
-                    新建只接受根内相对 Markdown 路径；父目录必须已存在，宿主不会隐式创建目录。
-                  </p>
-                </div>
-              ) : null}
-            </section>
-
-            {inspectorOpen ? (
-              <div
-                className="fixed inset-0 z-40 bg-black/10"
-                onClick={() => setInspectorOpen(false)}
-                aria-hidden="true"
-              />
-            ) : null}
-            <aside
-              data-testid="vault-inspector"
-              className={
-                "flex min-h-0 flex-col gap-2.5 " +
-                (inspectorOpen
-                  ? "fixed bottom-0 right-0 top-0 z-50 w-[360px] max-w-[92vw] overflow-y-auto border-l border-outline-variant/50 bg-surface p-3 shadow-[-16px_0_40px_-20px_rgba(70,55,40,0.28)] "
-                  : "hidden")
-              }
-            >
-              <div className="flex items-center gap-2">
-                <span className="text-[11px] font-medium text-on-surface">关系与属性</span>
-                <button
-                  type="button"
-                  className="ml-auto rounded-lg border border-outline-variant/60 px-2.5 py-1 text-[10.5px] text-on-surface-variant"
-                  onClick={() => setInspectorOpen(false)}
-                >
-                  收起
-                </button>
-              </div>
-              <section
-                className="rounded-2xl bg-white/80 border border-white/90 p-3"
-                data-testid="vault-relations"
-              >
-                <div className="flex items-baseline gap-2 pb-2 border-b border-surface-variant/20">
-                  <h2 className="text-[12.5px] font-semibold text-on-surface">链接关系</h2>
-                  <span
-                    className="mono text-[10px] text-outline"
-                    role="status"
-                    aria-label={
-                      index
-                        ? `关系索引第 ${index.generation} 代`
-                        : relations
-                          ? `关系索引第 ${relations.generation} 代`
-                          : "关系索引未构建"
-                    }
-                    data-testid="vault-index-generation"
-                  >
-                    {index ? `第 ${index.generation} 代` : "未构建"}
-                  </span>
-                </div>
-                {indexError ? (
-                  <p className="pt-2 text-[10.5px] leading-relaxed text-error" role="alert">
-                    索引构建失败：{indexError}
-                  </p>
-                ) : null}
-                {!index ? (
-                  <p
-                    className="pt-2 text-[11px] leading-relaxed text-on-surface-variant"
-                    role="status"
-                    aria-label="还没有关系索引。点上方「构建关系索引」从当前笔记原文生成；索引只存在内存里，刷新前不会反映外部改动。"
-                    data-testid="vault-index-empty"
-                  >
-                    还没有关系索引。点上方「构建关系索引」从当前笔记原文生成；索引只存在内存里，刷新前不会反映外部改动。
-                  </p>
-                ) : (
-                  <div className="pt-2">
-                    <p
-                      className="text-[10.5px] leading-relaxed text-on-surface-variant"
-                      role="status"
-                      aria-label={`关系索引：${index.stats.notes} 篇笔记；${index.stats.resolved} 条已解析；${index.stats.unresolved} 条未解析；${index.stats.ambiguous} 条歧义；${index.stats.orphans} 篇孤立；${index.complete ? "完整" : "不完整"}`}
-                      data-testid="vault-index-stats"
-                    >
-                      {index.stats.notes} 篇 · 已解析 {index.stats.resolved} · 未解析{" "}
-                      {index.stats.unresolved} · 歧义 {index.stats.ambiguous} · 孤立 {index.stats.orphans}
-                    </p>
-                    {index.incomplete_reason ? (
-                      <p
-                        className="mt-1.5 rounded bg-amber-50 px-2 py-1 text-[10px] leading-relaxed text-amber-900"
-                        role="alert"
-                        data-testid="vault-index-incomplete"
-                      >
-                        索引不完整：{index.incomplete_reason}。未收录的笔记没有关系数据。
-                      </p>
-                    ) : null}
-                    {(() => {
-                      // 解析问题按当前笔记优先展示；没有选中时就展示全体。
-                      const scoped = selectedPath
-                        ? index.issues.filter((issue) => issue.relative_path === selectedPath)
-                        : index.issues;
-                      if (scoped.length === 0) return null;
-                      const shown = scoped.slice(0, 4);
-                      return (
-                        <div
-                          className="mt-1.5 rounded bg-amber-50/70 px-2 py-1.5"
-                          data-testid="vault-index-issues"
-                          role="status"
-                          aria-label={`索引问题：共 ${scoped.length} 条，${shown
-                            .map((issue) => `${issue.relative_path || "库"}：${issue.message}`)
-                            .join("；")}`}
-                        >
-                          <p className="text-[10px] font-semibold text-amber-900">
-                            索引问题 <span className="mono">{scoped.length}</span>
-                          </p>
-                          <ul className="mt-0.5 space-y-0.5">
-                            {shown.map((issue, position) => (
-                              <li
-                                key={`${issue.relative_path}-${issue.code}-${position}`}
-                                className="text-[9.5px] leading-relaxed text-amber-900 break-words"
-                                data-code={issue.code}
-                              >
-                                {issue.relative_path ? `${issue.relative_path}：` : ""}
-                                {issue.message}
-                              </li>
-                            ))}
-                          </ul>
-                          {scoped.length > shown.length ? (
-                            <p className="mt-0.5 text-[9px] text-amber-900/80">
-                              另有 {scoped.length - shown.length} 条未展开。
-                            </p>
-                          ) : null}
-                        </div>
-                      );
-                    })()}
-                    {!selectedPath ? (
-                      <p className="mt-1.5 text-[10.5px] text-outline">选中一篇笔记后显示它与各处的链接。</p>
-                    ) : relationsBusy && !relations ? (
-                      <p className="mt-1.5 text-[10.5px] text-outline">读取关系…</p>
-                    ) : relationsError ? (
-                      <p className="mt-1.5 text-[10.5px] leading-relaxed text-error" role="alert">
-                        {relationsError}
-                      </p>
-                    ) : relations ? (
-                      <div className="mt-2 space-y-2">
-                        {relations.note.orphan ? (
-                          <p
-                            className="rounded bg-surface-container-low px-2 py-1 text-[10px] text-on-surface-variant"
-                            data-testid="vault-orphan-note"
-                          >
-                            这篇笔记没有其他笔记指向它（孤立笔记）。
-                          </p>
-                        ) : null}
-                        {focusNotice ? (
-                          <p
-                            className="rounded bg-surface-container-low px-2 py-1 text-[10px] leading-relaxed text-on-surface-variant"
-                            role="status"
-                            aria-label={focusNotice}
-                            data-testid="vault-focus-notice"
-                          >
-                            {focusNotice}
-                          </p>
-                        ) : null}
-                        {(() => {
-                          const fallbacks = relations.outgoing.filter(
-                            (link) => link.anchor && link.anchor_status !== "exact",
-                          );
-                          if (fallbacks.length === 0) return null;
-                          const summary = fallbacks
-                            .map(
-                              (link) =>
-                                `第 ${link.line} 行的${link.block_anchor ? "块" : "标题"}锚点不存在，已回退到目标笔记顶部`,
-                            )
-                            .join("；");
-                          return (
-                            <p
-                              className="rounded bg-amber-50 px-2 py-1 text-[10px] leading-relaxed text-amber-900"
-                              role="status"
-                              aria-label={`锚点回退：${summary}`}
-                              data-testid="vault-anchor-fallbacks"
-                            >
-                              锚点回退：{summary}
-                            </p>
-                          );
-                        })()}
-                        <div>
-                          <h3 className="text-[10.5px] font-semibold text-on-surface">
-                            指向别处 <span className="mono text-[9.5px] text-outline">{relations.outgoing.length}</span>
-                          </h3>
-                          {relations.outgoing.length === 0 ? (
-                            <p className="mt-1 text-[10px] text-outline">这篇笔记没有链接。</p>
-                          ) : (
-                            <ul className="mt-1 space-y-1" data-testid="vault-outgoing-links">
-                              {relations.outgoing.map((link) => {
-                                const canOpen = link.status === "resolved" && Boolean(link.target_path);
-                                return (
-                                  <li key={link.id}>
-                                    <button
-                                      className={
-                                        "w-full rounded-lg px-2 py-1.5 text-left " +
-                                        (canOpen
-                                          ? "bg-surface-container-low hover:ring-1 hover:ring-primary/40"
-                                          : "bg-surface-container-low/60")
-                                      }
-                                      onClick={() => openIndexLink(link)}
-                                      disabled={!canOpen}
-                                      aria-label={`${LINK_STATUS_LABEL[link.status] ?? link.status}：${linkLabel(link)}；第 ${link.line} 行`}
-                                      data-testid="vault-outgoing-link"
-                                      data-status={link.status}
-                                      data-target={link.target_path ?? ""}
-                                    >
-                                      <span className="flex items-baseline gap-1">
-                                        <span className="mono text-[9px] text-outline">{link.line}</span>
-                                        <span className="min-w-0 flex-1 text-[10.5px] text-on-surface break-all">
-                                          {linkLabel(link)}
-                                        </span>
-                                        <span
-                                          className={
-                                            "flex-none text-[9px] " +
-                                            (link.status === "resolved"
-                                              ? "text-primary"
-                                              : link.status === "ambiguous" || link.status === "unresolved"
-                                                ? "text-amber-800"
-                                                : "text-outline")
-                                          }
-                                        >
-                                          {LINK_STATUS_LABEL[link.status] ?? link.status}
-                                        </span>
-                                      </span>
-                                      {link.status === "ambiguous" && link.candidates.length > 0 ? (
-                                        <span className="mt-0.5 block text-[9px] leading-relaxed text-outline break-all">
-                                          候选：{link.candidates.join("、")}
-                                        </span>
-                                      ) : null}
-                                      {link.anchor && link.anchor_status !== "exact" ? (
-                                        <span className="mt-0.5 block text-[9px] text-amber-800">
-                                          {link.block_anchor ? "块" : "标题"}锚点不存在，只回退到笔记顶部
-                                        </span>
-                                      ) : null}
-                                      {link.status === "attachment" ? (
-                                        <span className="mt-0.5 block mono text-[9px] text-outline break-all">
-                                          附件：{link.attachment_path ?? link.target_raw}
-                                        </span>
-                                      ) : null}
-                                    </button>
-                                  </li>
-                                );
-                              })}
-                            </ul>
-                          )}
-                        </div>
-                        <div>
-                          <h3 className="text-[10.5px] font-semibold text-on-surface">
-                            反向链接 <span className="mono text-[9.5px] text-outline">{relations.backlinks.length}</span>
-                          </h3>
-                          {relations.backlinks.length === 0 ? (
-                            <p className="mt-1 text-[10px] text-outline">没有笔记链接到这篇。</p>
-                          ) : (
-                            <ul className="mt-1 space-y-1" data-testid="vault-backlinks">
-                              {relations.backlinks.map((link) => (
-                                <li key={`back-${link.id}`}>
-                                  <button
-                                    className="w-full rounded-lg bg-surface-container-low px-2 py-1.5 text-left hover:ring-1 hover:ring-primary/40"
-                                    onClick={() => openIndexLink(link, true)}
-                                    aria-label={`来自 ${link.source_path} 第 ${link.line} 行：${link.context}`}
-                                    data-testid="vault-backlink"
-                                    data-source={link.source_path}
-                                  >
-                                    <span className="block mono text-[9.5px] text-primary break-all">
-                                      {link.source_path} · 第 {link.line} 行
-                                    </span>
-                                    {link.context ? (
-                                      <span className="mt-0.5 block text-[10px] text-on-surface-variant break-words">
-                                        {link.context}
-                                      </span>
-                                    ) : null}
-                                  </button>
-                                </li>
-                              ))}
-                            </ul>
-                          )}
-                        </div>
-                        <div>
-                          <h3 className="text-[10.5px] font-semibold text-on-surface">
-                            孤立笔记 <span className="mono text-[9.5px] text-outline">{index.stats.orphans}</span>
-                          </h3>
-                          {index.stats.orphans === 0 ? (
-                            <p className="mt-1 text-[10px] text-outline">每篇笔记都至少有一条入链。</p>
-                          ) : (
-                            <ul className="mt-1 space-y-1" data-testid="vault-orphans">
-                              {index.notes
-                                .filter((item) => item.orphan)
-                                .slice(0, 8)
-                                .map((item) => (
-                                  <li key={`orphan-${item.relative_path}`}>
-                                    <button
-                                      className="w-full rounded-lg bg-surface-container-low px-2 py-1 text-left hover:ring-1 hover:ring-primary/40"
-                                      onClick={() => {
-                                        if (item.relative_path === selectedPath) return;
-                                        void loadNote(item.relative_path);
-                                      }}
-                                      aria-label={`孤立笔记：${item.relative_path}`}
-                                      data-testid="vault-orphan-item"
-                                    >
-                                      <span className="block mono text-[9.5px] text-primary break-all">
-                                        {item.relative_path}
-                                      </span>
-                                    </button>
-                                  </li>
-                                ))}
-                            </ul>
-                          )}
-                        </div>
-                      </div>
-                    ) : null}
-                  </div>
-                )}
-              </section>
-
-              <section
-                className="rounded-2xl bg-white/80 border border-white/90 p-3"
-                data-testid="vault-work-references"
-              >
-                <div className="flex items-baseline gap-2 pb-2 border-b border-surface-variant/20">
-                  <h2 className="text-[12.5px] font-semibold text-on-surface">引用它的工作事实</h2>
-                  <span className="mono text-[10px] text-outline">
-                    {(workReferences?.records.length ?? 0) +
-                      (workReferences?.tasks.length ?? 0) +
-                      (workReferences?.materials.length ?? 0)}
-                  </span>
-                </div>
-                {!selectedPath ? (
-                  <p className="pt-2 text-[11px] text-outline">选中一篇笔记后显示引用它的记录、任务与素材。</p>
-                ) : workReferencesBusy && !workReferences ? (
-                  <p className="pt-2 text-[10.5px] text-outline">读取引用…</p>
-                ) : workReferencesError ? (
-                  <p className="pt-2 text-[10.5px] leading-relaxed text-error" role="alert">
-                    读取引用失败：{workReferencesError}
-                  </p>
-                ) : workReferences ? (
-                  (() => {
-                    const total =
-                      workReferences.records.length +
-                      workReferences.tasks.length +
-                      workReferences.materials.length;
-                    const broken =
-                      workReferences.broken_records +
-                      workReferences.broken_tasks +
-                      workReferences.broken_materials;
-                    if (total === 0) {
-                      return (
-                        <p
-                          className="pt-2 text-[11px] leading-relaxed text-on-surface-variant"
-                          data-testid="vault-work-references-empty"
-                        >
-                          还没有记录、任务或素材引用这篇知识条目。
-                        </p>
-                      );
-                    }
-                    const groups: Array<{
-                      kind: "record" | "task" | "material";
-                      label: string;
-                      items: KnowledgeReference[];
-                    }> = [
-                      { kind: "record", label: "工作记录", items: workReferences.records },
-                      { kind: "task", label: "任务", items: workReferences.tasks },
-                      { kind: "material", label: "素材", items: workReferences.materials },
-                    ];
-                    return (
-                      <div className="pt-2 space-y-2">
-                        {groups.map((group) => (
-                          <div key={group.kind} data-work-reference-group={group.kind}>
-                            <h3 className="text-[10.5px] font-semibold text-on-surface">
-                              {group.label}{" "}
-                              <span className="mono text-[9.5px] text-outline">{group.items.length}</span>
-                            </h3>
-                            {group.items.length === 0 ? (
-                              <p className="mt-0.5 text-[10px] text-outline">无</p>
-                            ) : (
-                              <ul className="mt-1 space-y-1">
-                                {group.items.map((reference) => (
-                                  <li
-                                    key={`${reference.source_kind}-${reference.source_id}`}
-                                    className="rounded-lg bg-surface-container-low px-2 py-1.5"
-                                    data-work-reference={group.kind}
-                                    data-source-id={reference.source_id}
-                                  >
-                                    <span className="block text-[10.5px] text-on-surface break-words">
-                                      {reference.source_title}
-                                    </span>
-                                    <span className="block mono text-[9px] text-outline break-all">
-                                      {reference.source_id}
-                                    </span>
-                                    {reference.reason ? (
-                                      <span className="mt-0.5 block text-[9.5px] leading-relaxed text-on-surface-variant break-words">
-                                        {reference.reason}
-                                      </span>
-                                    ) : null}
-                                    {reference.linked_at ? (
-                                      <span className="mt-0.5 block mono text-[9px] text-outline">
-                                        {reference.linked_at.replace("T", " ").slice(0, 16)}
-                                      </span>
-                                    ) : null}
-                                  </li>
-                                ))}
-                              </ul>
-                            )}
-                          </div>
-                        ))}
-                        {broken > 0 ? (
-                          <p className="text-[9.5px] leading-relaxed text-outline">
-                            另有 {broken} 条引用无法读取，未计入列表。
-                          </p>
-                        ) : null}
-                      </div>
-                    );
-                  })()
-                ) : null}
-              </section>
-
-              <section className="rounded-2xl bg-white/80 border border-white/90 p-3">
-                <div className="flex items-baseline gap-2 pb-2 border-b border-surface-variant/20">
-                  <h2 className="text-[12.5px] font-semibold text-on-surface">属性</h2>
-                  <span className="mono text-[10px] text-outline">{parsed?.properties.length ?? 0}</span>
-                </div>
-                {!parsed ? (
-                  <p className="pt-2 text-[11px] text-outline">选中笔记后显示。</p>
-                ) : (
-                  <>
-                    {parsed.properties.length === 0 ? (
-                      <p className="pt-2 text-[11px] text-on-surface-variant">没有识别到可展示属性。</p>
-                    ) : (
-                      <dl
-                        className="pt-2 space-y-1.5"
-                        aria-label={`属性列表：${parsed.properties
-                          .map((property) => `${property.key}=${propertyValueText(property.value)}`)
-                          .join("；")}`}
-                        data-testid="vault-properties"
-                      >
-                        {parsed.properties.map((property) => (
-                          <div key={property.key} className="rounded-lg bg-surface-container-low px-2 py-1.5">
-                            <dt className="mono text-[9.5px] text-outline break-all">{property.key}</dt>
-                            <dd className="text-[11px] text-on-surface break-words">
-                              {propertyValueText(property.value)}
-                            </dd>
-                          </div>
-                        ))}
-                      </dl>
-                    )}
-                    {/* 属性值必须能定位到它来自哪篇笔记；路径由宿主读取结果给出。 */}
-                    <p
-                      className="mt-2 mono text-[9.5px] leading-relaxed text-outline break-all"
-                      aria-label={`属性来源：${note?.relative_path ?? ""}`}
-                      data-testid="vault-property-source"
-                    >
-                      来源：{note?.relative_path ?? ""}
-                    </p>
-                  </>
-                )}
-              </section>
-
-              <section className="rounded-2xl bg-white/80 border border-white/90 p-3">
-                <h2 className="text-[12.5px] font-semibold text-on-surface">标签与别名</h2>
-                <div
-                  className="pt-2 flex flex-wrap gap-1"
-                  aria-label={`标签：${parsed && parsed.tags.length > 0 ? parsed.tags.join("、") : "无"}；别名：${
-                    parsed && parsed.aliases.length > 0 ? parsed.aliases.join("、") : "无"
-                  }`}
-                  data-testid="vault-tags"
-                >
-                  {parsed && parsed.tags.length > 0 ? (
-                    parsed.tags.map((tag) => (
-                      <span key={tag} className="rounded-full bg-primary/10 px-2 py-0.5 text-[10px] text-primary">
-                        #{tag}
-                      </span>
-                    ))
-                  ) : (
-                    <span className="text-[11px] text-outline">没有标签</span>
-                  )}
-                </div>
-                {parsed && parsed.aliases.length > 0 ? (
-                  <p className="mt-2 text-[10.5px] text-on-surface-variant break-words">
-                    别名：{parsed.aliases.join("、")}
-                  </p>
-                ) : null}
-                {parsed?.frontmatter ? (
-                  <p className="mt-2 mono text-[9.5px] text-outline">
-                    Frontmatter 第 {parsed.frontmatter.start_line}–{parsed.frontmatter.end_line} 行 ·{" "}
-                    {parsed.frontmatter.status}
-                  </p>
-                ) : null}
-              </section>
-
-              <section className="rounded-2xl bg-white/80 border border-white/90 p-3">
-                <div className="flex items-baseline gap-2 pb-2 border-b border-surface-variant/20">
-                  <h2 className="text-[12.5px] font-semibold text-on-surface">解析警告</h2>
-                  <span className="mono text-[10px] text-outline">{parsed?.warnings.length ?? 0}</span>
-                </div>
-                {!parsed || parsed.warnings.length === 0 ? (
-                  <p className="pt-2 text-[11px] text-on-surface-variant">没有解析警告。</p>
-                ) : (
-                  <ul className="pt-2 space-y-1.5" data-testid="vault-warnings">
-                    {parsed.warnings.map((warning, index) => (
-                      <li key={`${warning.code}-${index}`} className="rounded-lg bg-amber-50 px-2 py-1.5 text-[10.5px] leading-relaxed text-amber-900">
-                        <span className="mono text-[9px]">{warning.code}</span>
-                        {warning.key ? <span className="mono text-[9px]"> · {warning.key}</span> : null}
-                        <span className="block">{warning.message}</span>
-                      </li>
-                    ))}
-                  </ul>
-                )}
-              </section>
-
-              <section className="rounded-2xl bg-white/80 border border-white/90 p-3">
-                <h2 className="text-[12.5px] font-semibold text-on-surface">搜索与筛选</h2>
-                <label className="mt-2 block text-[10px] text-outline" htmlFor="vault-search-keyword">
-                  关键词（字面子串，不区分大小写）
-                </label>
-                <input
-                  id="vault-search-keyword"
-                  className="mt-1 w-full rounded-lg border border-outline-variant/50 bg-white px-2 py-1.5 text-[11px]"
-                  value={keyword}
-                  onChange={(event) => setKeyword(event.target.value)}
-                  onKeyDown={(event) => {
-                    if (event.key === "Enter") void runSearch();
-                  }}
-                  placeholder="正文、路径、属性或标签"
-                  data-testid="vault-search-keyword"
-                />
-                <label className="mt-2 block text-[10px] text-outline" htmlFor="vault-search-tags">
-                  标签（逗号分隔，父标签含下级）
-                </label>
-                <input
-                  id="vault-search-tags"
-                  className="mt-1 w-full rounded-lg border border-outline-variant/50 bg-white px-2 py-1.5 text-[11px]"
-                  value={tagFilter}
-                  onChange={(event) => setTagFilter(event.target.value)}
-                  placeholder="项目, 待办"
-                  data-testid="vault-search-tags"
-                />
-                <label className="mt-2 block text-[10px] text-outline" htmlFor="vault-search-wiki-type">
-                  Wiki 类型
-                </label>
-                <select
-                  id="vault-search-wiki-type"
-                  className="mt-1 w-full rounded-lg border border-outline-variant/50 bg-white px-2 py-1.5 text-[11px]"
-                  value={wikiTypeFilter}
-                  onChange={(event) => setWikiTypeFilter(event.target.value)}
-                  data-testid="vault-search-wiki-type"
-                >
-                  <option value="">全部类型</option>
-                  <option value="topic">主题</option>
-                  <option value="entity">实体</option>
-                  <option value="method">方法</option>
-                  <option value="case">案例</option>
-                  <option value="question">问题</option>
-                  <option value="concept">概念</option>
-                </select>
-                <div className="mt-2 grid grid-cols-2 gap-1.5">
-                  <div>
-                    <label className="block text-[10px] text-outline" htmlFor="vault-search-property-key">
-                      属性键
-                    </label>
-                    <input
-                      id="vault-search-property-key"
-                      className="mt-1 w-full rounded-lg border border-outline-variant/50 bg-white px-2 py-1.5 mono text-[10.5px]"
-                      value={propertyKey}
-                      onChange={(event) => setPropertyKey(event.target.value)}
-                      placeholder="status"
-                      data-testid="vault-search-property-key"
-                    />
-                  </div>
-                  <div>
-                    <label className="block text-[10px] text-outline" htmlFor="vault-search-property-value">
-                      属性值（可空）
-                    </label>
-                    <input
-                      id="vault-search-property-value"
-                      className="mt-1 w-full rounded-lg border border-outline-variant/50 bg-white px-2 py-1.5 text-[10.5px]"
-                      value={propertyValue}
-                      onChange={(event) => setPropertyValue(event.target.value)}
-                      placeholder="进行中"
-                      data-testid="vault-search-property-value"
-                    />
-                  </div>
-                </div>
-                <div className="mt-2 flex items-center gap-2">
-                  <button
-                    className="rounded-lg bg-primary px-3 py-1.5 text-[11px] text-on-primary disabled:opacity-45"
-                    onClick={() => void runSearch()}
-                    disabled={searchBusy}
-                    data-testid="vault-search-run"
-                  >
-                    {searchBusy ? "搜索中…" : "搜索"}
-                  </button>
-                  <button className="text-[10.5px] text-on-surface-variant hover:text-primary" onClick={clearSearch}>
-                    清空
-                  </button>
-                </div>
-                {searchError ? (
-                  <p className="mt-2 text-[10.5px] text-error" role="alert">
-                    {searchError}
-                  </p>
-                ) : null}
-                {searchResult ? (
-                  <div className="mt-2" data-testid="vault-search-results">
-                    <p
-                      className="text-[10.5px] text-on-surface-variant"
-                      role="status"
-                      aria-label={`搜索统计：${searchResult.hits.length} 条命中；检查 ${searchResult.notes_examined}/${searchResult.notes_available} 篇`}
-                      data-testid="vault-search-stats"
-                    >
-                      {searchResult.hits.length} 条命中 · 检查 {searchResult.notes_examined}/
-                      {searchResult.notes_available} 篇 · 读取 {formatBytes(searchResult.bytes_read)} /
-                      {formatBytes(searchResult.budget_bytes)}
-                    </p>
-                    {searchResult.budget_exhausted ? (
-                      <p className="mt-1 rounded bg-amber-50 px-2 py-1 text-[10px] text-amber-900" data-testid="vault-search-budget">
-                        读取预算已耗尽：还有笔记没有检查，结果不完整。
-                      </p>
-                    ) : null}
-                    {searchResult.hits_truncated ? (
-                      <p className="mt-1 rounded bg-amber-50 px-2 py-1 text-[10px] text-amber-900">
-                        命中数已达到上限，只显示前 {searchResult.hits.length} 条。
-                      </p>
-                    ) : null}
-                    <div className="mt-1.5 space-y-1.5 max-h-[30vh] overflow-y-auto">
-                      {searchResult.hits.map((hit) => (
-                        <button
-                          key={hit.relative_path}
-                          className="w-full rounded-lg bg-surface-container-low px-2 py-1.5 text-left hover:ring-1 hover:ring-primary/40"
-                          onClick={() => void loadNote(hit.relative_path)}
-                          aria-label={`搜索命中：${hit.relative_path}；区域：${
-                            hit.match_areas.length > 0 ? hit.match_areas.join(" / ") : "筛选条件"
-                          }`}
-                          data-testid="vault-search-hit"
-                          data-path={hit.relative_path}
-                        >
-                          <span className="block mono text-[10px] text-primary break-all">{hit.relative_path}</span>
-                          <span className="block text-[9.5px] text-outline">
-                            命中：{hit.match_areas.length > 0 ? hit.match_areas.join(" / ") : "筛选条件"}
-                          </span>
-                          {hit.snippet ? (
-                            <span className="block mt-0.5 text-[10px] text-on-surface-variant break-words">
-                              {hit.snippet_line ? `第 ${hit.snippet_line} 行：` : ""}
-                              {hit.snippet}
-                            </span>
-                          ) : null}
-                        </button>
-                      ))}
-                    </div>
-                    {searchResult.skipped.length > 0 ? (
-                      <p className="mt-1 text-[9.5px] text-outline">
-                        跳过 {searchResult.skipped.length} 个文件（预算或读取失败）。
-                      </p>
-                    ) : null}
-                  </div>
-                ) : null}
-              </section>
-
-              {scan && (scan.errors.length > 0 || scan.skipped.length > 0) ? (
-                <section className="rounded-2xl bg-white/80 border border-white/90 p-3">
-                  <h2 className="text-[12.5px] font-semibold text-on-surface">扫描明细</h2>
-                  {scan.errors.length > 0 ? (
-                    <ul className="mt-1.5 space-y-1">
-                      {scan.errors.slice(0, 10).map((item) => (
-                        <li key={item.relative_path} className="text-[10px] text-error break-all">
-                          {item.relative_path}：{item.message}
-                        </li>
-                      ))}
-                    </ul>
-                  ) : null}
-                  {scan.skipped.length > 0 ? (
-                    <ul className="mt-1.5 space-y-1">
-                      {scan.skipped.slice(0, 10).map((item) => (
-                        <li key={`${item.relative_path}-${item.reason}`} className="text-[10px] text-outline break-all">
-                          {item.relative_path}：{item.reason}
-                        </li>
-                      ))}
-                    </ul>
-                  ) : null}
-                  {scan.stats.details_truncated ? (
-                    <p className="mt-1 text-[9.5px] text-outline">明细已达到上限，仅显示部分条目。</p>
-                  ) : null}
-                </section>
-              ) : null}
-            </aside>
-          </div>
-        </div>
-        )
+        ) : null
       ) : (
         <section className="flex-1 min-h-0 flex items-center justify-center">
           <p className="text-[11.5px] text-outline">正在读取知识库设置…</p>
