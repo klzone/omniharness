@@ -199,6 +199,23 @@ pub struct ConsolidationFailure {
     pub reason: String,
 }
 
+/// Plan 8：整合报告只读汇总。只统计 .history 里的 consolidation-*.json。
+#[derive(Debug, Clone, Default, Serialize)]
+pub struct ConsolidationFailureSummary {
+    pub reports: usize,
+    pub failed_batches: usize,
+    pub failed_operations: usize,
+    pub latest: Vec<ConsolidationFailureBatch>,
+}
+
+#[derive(Debug, Clone, Default, Serialize)]
+pub struct ConsolidationFailureBatch {
+    pub batch_id: String,
+    pub created_at: String,
+    pub failed: usize,
+    pub failures: Vec<ConsolidationFailure>,
+}
+
 #[derive(Debug, Clone, Serialize)]
 pub struct ConsolidationApplyReport {
     pub ok: bool,
@@ -1002,6 +1019,94 @@ fn write_consolidation_report(
     }
     vault_write::write_atomically(&target, serialized.as_bytes())?;
     Ok(())
+}
+
+/// 读取 .history/consolidation-*.json 的失败计数摘要。
+///
+/// 只读，不创建目录、不写报告；损坏或非报告文件跳过。`limit` 控制
+/// 返回的最近失败批次数，计数仍统计全部报告。
+pub fn consolidation_failure_summary(
+    root: &Path,
+    limit: usize,
+) -> Result<ConsolidationFailureSummary, String> {
+    let root_real = knowledge_vault::assert_vault_root_allowed(root, None)?;
+    let dir = root_real.join(wiki_writer::HISTORY_DIR);
+    let meta = match fs::symlink_metadata(&dir) {
+        Ok(meta) => meta,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+            return Ok(ConsolidationFailureSummary::default());
+        }
+        Err(e) => return Err(format!("无法确认版本历史目录：{e}")),
+    };
+    if meta.file_type().is_symlink() || !meta.is_dir() {
+        return Err("版本历史目录不是普通目录，无法读取整合报告。".to_string());
+    }
+
+    let mut summary = ConsolidationFailureSummary::default();
+    for entry in fs::read_dir(&dir).map_err(|e| format!("读取版本历史目录失败：{e}"))? {
+        let Ok(entry) = entry else { continue };
+        let name = entry.file_name().to_string_lossy().to_string();
+        if !name.starts_with("consolidation-") || !name.ends_with(".json") {
+            continue;
+        }
+        let meta = match fs::symlink_metadata(entry.path()) {
+            Ok(meta) => meta,
+            Err(_) => continue,
+        };
+        if meta.file_type().is_symlink() || !meta.is_file() {
+            continue;
+        }
+        let Ok(text) = fs::read_to_string(entry.path()) else {
+            continue;
+        };
+        let Ok(value) = serde_json::from_str::<Value>(&text) else {
+            continue;
+        };
+        let batch_id = value
+            .get("batch_id")
+            .and_then(Value::as_str)
+            .unwrap_or_else(|| name.trim_start_matches("consolidation-").trim_end_matches(".json"))
+            .to_string();
+        let created_at = value
+            .get("created_at")
+            .and_then(Value::as_str)
+            .unwrap_or("")
+            .to_string();
+        let failures: Vec<ConsolidationFailure> = value
+            .get("failures")
+            .and_then(Value::as_array)
+            .map(|items| {
+                items
+                    .iter()
+                    .filter_map(|item| {
+                        Some(ConsolidationFailure {
+                            op_id: item.get("op_id")?.as_str()?.to_string(),
+                            target: item.get("target")?.as_str()?.to_string(),
+                            reason: item.get("reason")?.as_str()?.to_string(),
+                        })
+                    })
+                    .collect()
+            })
+            .unwrap_or_default();
+        summary.reports += 1;
+        if failures.is_empty() {
+            continue;
+        }
+        summary.failed_batches += 1;
+        summary.failed_operations += failures.len();
+        summary.latest.push(ConsolidationFailureBatch {
+            batch_id,
+            created_at,
+            failed: failures.len(),
+            failures,
+        });
+    }
+
+    summary
+        .latest
+        .sort_by(|a, b| b.created_at.cmp(&a.created_at).then_with(|| b.batch_id.cmp(&a.batch_id)));
+    summary.latest.truncate(limit.max(1));
+    Ok(summary)
 }
 
 fn record_consolidation_governance(
@@ -1848,6 +1953,114 @@ mod tests {
             fs::write(path, serde_json::to_string_pretty(&summary).unwrap()).unwrap();
         } else {
             let _ = fs::remove_dir_all(&fx.root);
+        }
+    }
+
+    #[test]
+    fn consolidation_failure_summary_reads_history_reports() {
+        let fx = Fixture::new("failure-summary");
+        let history = fx.root.join(wiki_writer::HISTORY_DIR);
+        fs::create_dir_all(&history).unwrap();
+        fs::write(
+            history.join("consolidation-b-old.json"),
+            serde_json::json!({
+                "batch_id": "b-old",
+                "created_at": "2026-12-01T09:00:00+08:00",
+                "failures": [],
+            })
+            .to_string(),
+        )
+        .unwrap();
+        fs::write(
+            history.join("consolidation-b-new.json"),
+            serde_json::json!({
+                "batch_id": "b-new",
+                "created_at": "2026-12-01T10:00:00+08:00",
+                "failures": [
+                    {"op_id": "op-1", "target": DIR_PAGE, "reason": "目标校验失败"},
+                    {"op_id": "op-2", "target": DIR_PAGE, "reason": "写入冲突"},
+                ],
+            })
+            .to_string(),
+        )
+        .unwrap();
+        fs::write(history.join("consolidation-broken.json"), "not json").unwrap();
+
+        let summary = consolidation_failure_summary(&fx.root, 3).unwrap();
+        assert_eq!(summary.reports, 2, "损坏报告跳过");
+        assert_eq!(summary.failed_batches, 1);
+        assert_eq!(summary.failed_operations, 2);
+        assert_eq!(summary.latest.len(), 1);
+        assert_eq!(summary.latest[0].batch_id, "b-new");
+        assert_eq!(summary.latest[0].failures[0].op_id, "op-1");
+        assert_eq!(summary.latest[0].failures[1].reason, "写入冲突");
+    }
+
+    #[test]
+    fn ui_801_e2e_summary() {
+        let mut fx = Fixture::new("ui-801");
+        let page = DIR_PAGE;
+        let v1 = page_content("专项检查", "一类单位每季度不少于一次。\n\n## 要点\n- 每季度不少于 1 次。");
+        let v2 = page_content("专项检查", "一类单位每季度不少于一次。\n\n## 要点\n- 每季度不少于 2 次。");
+        let created = wiki_writer::apply_wiki_update(
+            &fx.root,
+            &wiki_writer::WikiUpdateOperation {
+                path: page.to_string(),
+                content: v1,
+                expected_sha256: None,
+                task_id: Some("ui-801".to_string()),
+                op_id: Some("ui-801-create".to_string()),
+            },
+        )
+        .unwrap();
+        let updated = wiki_writer::apply_wiki_update(
+            &fx.root,
+            &wiki_writer::WikiUpdateOperation {
+                path: page.to_string(),
+                content: v2,
+                expected_sha256: Some(created.new_sha256.clone()),
+                task_id: Some("ui-801".to_string()),
+                op_id: Some("ui-801-update".to_string()),
+            },
+        )
+        .unwrap();
+        let rolled = wiki_writer::rollback_wiki_page(&fx.root, page, &created.new_sha256).unwrap();
+        assert_eq!(rolled.old_sha256, updated.new_sha256);
+
+        let history = fx.root.join(wiki_writer::HISTORY_DIR);
+        fs::create_dir_all(&history).unwrap();
+        fs::write(
+            history.join("consolidation-ui-801.json"),
+            serde_json::json!({
+                "batch_id": "ui-801",
+                "created_at": "2026-12-01T10:00:00+08:00",
+                "failures": [
+                    {"op_id": "op-1", "target": page, "reason": "合成失败：目标被锁定"},
+                ],
+            })
+            .to_string(),
+        )
+        .unwrap();
+
+        let recent = wiki_writer::recent_history(&fx.root, 10).unwrap();
+        let failures = consolidation_failure_summary(&fx.root, 5).unwrap();
+        let summary = serde_json::json!({
+            "root": fx.root.display().to_string(),
+            "history": recent.iter().map(|entry| serde_json::json!({
+                "at": entry.at,
+                "action": entry.action,
+                "path": entry.path,
+                "old_sha256": entry.old_sha256,
+                "new_sha256": entry.new_sha256,
+                "old_snapshot": entry.old_snapshot,
+                "diff_summary": entry.diff_summary,
+            })).collect::<Vec<_>>(),
+            "current_sha256": rolled.new_sha256,
+            "failures": serde_json::to_value(&failures).unwrap(),
+        });
+        if let Ok(path) = std::env::var("OMNIDESK_UI_801_E2E_OUT") {
+            fx.keep_root = true;
+            fs::write(path, serde_json::to_string_pretty(&summary).unwrap()).unwrap();
         }
     }
 }

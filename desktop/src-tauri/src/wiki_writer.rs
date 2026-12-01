@@ -940,6 +940,16 @@ pub fn wiki_history(root: &Path, path: &str) -> Result<Vec<WikiHistoryEntry>, St
         .collect())
 }
 
+/// 读取最近的知识库写入台账（新到旧）。只读 history.jsonl，损坏行跳过。
+pub fn recent_history(root: &Path, limit: usize) -> Result<Vec<WikiHistoryEntry>, String> {
+    let root_real = assert_vault_root_allowed(root, None)?;
+    let limit = limit.max(1).min(200);
+    let mut entries = read_history_entries(&root_real)?;
+    entries.reverse();
+    entries.truncate(limit);
+    Ok(entries)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1191,6 +1201,25 @@ mod tests {
         let index = fs::read_to_string(fx.base.join(crate::knowledge_ingest::INDEX_REL)).unwrap();
         assert!(index.contains("## Wiki 页"));
         assert!(!index.contains(".history"));
+    }
+
+    #[test]
+    fn recent_history_returns_newest_first_and_respects_limit() {
+        let fx = Fixture::new("recent");
+        let created = create(&fx, v1(), "op-create");
+        let updated = update(&fx, v2(), &created.new_sha256, "op-update");
+        let rolled = rollback_wiki_page(&fx.base, PAGE, &created.new_sha256).unwrap();
+        assert_eq!(rolled.old_sha256, updated.new_sha256);
+
+        let recent = recent_history(&fx.base, 2).unwrap();
+        assert_eq!(recent.len(), 2);
+        assert_eq!(recent[0].action, ACTION_ROLLBACK);
+        assert_eq!(recent[1].action, ACTION_UPDATE);
+        assert_eq!(recent[0].path, PAGE);
+
+        let all = recent_history(&fx.base, 10).unwrap();
+        assert_eq!(all.len(), 3);
+        assert!(all.iter().all(|entry| entry.path == PAGE));
     }
 
     #[test]

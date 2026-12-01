@@ -679,6 +679,16 @@ export interface KnowledgeReviewItem {
   status: "pending" | "approved" | "request_changes" | "rejected" | string;
   created_at: number;
   decided_at: number | null;
+  /** cards（普通整理卡）或 consolidation（Plan 5 的 critical 整合操作）。 */
+  kind: "cards" | "consolidation" | string;
+  /** 整合审核项所属批次；卡片审核为空串。 */
+  batch_id: string;
+  /** 整合审核项的幂等键（kplan op_id）；卡片审核为空串。 */
+  source_op_id: string;
+  /** 整合审核项包含的操作数；卡片审核为 0。 */
+  operation_count: number;
+  /** 整合审核项自包含的 kplan 摘要；卡片审核为 null。 */
+  kplan: KnowledgeReviewKplan | null;
   card_count: number;
   cards: KnowledgeReviewCard[];
   source_paths: string[];
@@ -686,6 +696,27 @@ export interface KnowledgeReviewItem {
   /** 阶段校验中未进入审核的卡片（如超长/重复），不落盘。 */
   rejected_cards: Array<{ relative_path: string; reason: string }>;
   warnings: string[];
+}
+
+/** Plan 5 kplan 里的一个操作；审核详情与批量确认直接消费。 */
+export interface KnowledgeReviewKplanOperation {
+  op_id: string;
+  op: string;
+  target: string;
+  risk: "low" | "normal" | "critical" | string;
+  atom_ids: string[];
+  content: string;
+  reason: string;
+  replaces: string | null;
+}
+
+export interface KnowledgeReviewKplan {
+  schema: string;
+  batch_id: string;
+  created_at: string;
+  plan_id: string;
+  operations: KnowledgeReviewKplanOperation[];
+  source_atoms_file: string;
 }
 
 export interface KnowledgeReviewListing {
@@ -696,7 +727,82 @@ export interface KnowledgeReviewListing {
 export interface KnowledgeReviewDecision {
   review: KnowledgeReviewItem;
   apply: KnowledgeIngestApplyReport | null;
+  /** 整合审核项通过后单个 op 的执行结果；卡片审核为空。 */
+  consolidation?: {
+    ok: boolean;
+    op_id: string;
+    target: string;
+    action: string;
+    already_applied: boolean;
+    new_sha256: string;
+    diff_summary: string;
+  } | null;
   governance_errors: string[];
+}
+
+/** Plan 7：统一审计报告的一条问题。 */
+export interface KnowledgeAuditIssue {
+  kind: string;
+  severity: "info" | "warn" | string;
+  subject: string;
+  detail: string;
+  /** 文件路径，必要时带行号，供界面直接定位。 */
+  location: string;
+}
+
+export interface KnowledgeAuditReport {
+  checked_at: number;
+  trigger: string;
+  issues: KnowledgeAuditIssue[];
+  counts: Record<string, number>;
+}
+
+/** Plan 4：history.jsonl 的一行。 */
+export interface WikiHistoryEntry {
+  at: string;
+  action: string;
+  path: string;
+  old_sha256: string;
+  new_sha256: string;
+  old_snapshot: string | null;
+  diff_summary: string;
+  task_id: string;
+  op_id: string;
+}
+
+/** Plan 4：写入或回滚结果。 */
+export interface WikiWriteResult {
+  action: string;
+  path: string;
+  old_sha256: string;
+  new_sha256: string;
+  old_snapshot: string | null;
+  diff_summary: string;
+  op_id: string;
+  already_applied: boolean;
+  index_refreshed: boolean;
+  index_issue: string | null;
+}
+
+/** Plan 8：.history/consolidation-*.json 的只读失败摘要。 */
+export interface WikiConsolidationFailureItem {
+  op_id: string;
+  target: string;
+  reason: string;
+}
+
+export interface WikiConsolidationFailureBatch {
+  batch_id: string;
+  created_at: string;
+  failed: number;
+  failures: WikiConsolidationFailureItem[];
+}
+
+export interface WikiConsolidationFailureSummary {
+  reports: number;
+  failed_batches: number;
+  failed_operations: number;
+  latest: WikiConsolidationFailureBatch[];
 }
 
 /** OD-KB-201 S4：确定性过期检查结果。 */

@@ -5592,6 +5592,33 @@ fn wiki_rollback(
     wiki_writer::rollback_wiki_page(&root, &path, &target_sha256)
 }
 
+/// Plan 8：最近知识更新。只读 .history/history.jsonl，最多返回 200 条。
+#[tauri::command(async)]
+fn wiki_recent_updates(
+    state: State<'_, SharedHost>,
+    limit: Option<usize>,
+) -> Result<Vec<wiki_writer::WikiHistoryEntry>, String> {
+    let paths = {
+        let host = state.lock().unwrap();
+        host.paths.clone()
+    };
+    let root = configured_vault_root(&paths)?;
+    wiki_writer::recent_history(&root, limit.unwrap_or(10))
+}
+
+/// Plan 8：整合失败摘要。只读 .history/consolidation-*.json。
+#[tauri::command(async)]
+fn wiki_consolidation_failures(
+    state: State<'_, SharedHost>,
+) -> Result<consolidation_knowledge::ConsolidationFailureSummary, String> {
+    let paths = {
+        let host = state.lock().unwrap();
+        host.paths.clone()
+    };
+    let root = configured_vault_root(&paths)?;
+    consolidation_knowledge::consolidation_failure_summary(&root, 5)
+}
+
 #[tauri::command(async)]
 fn knowledge_vault_status(state: State<'_, SharedHost>) -> knowledge_vault::VaultRootStatus {
     let paths = {
@@ -11547,6 +11574,8 @@ pub fn run() {
             knowledge_vault_note_links,
             wiki_history_list,
             wiki_rollback,
+            wiki_recent_updates,
+            wiki_consolidation_failures,
             reading_library,
             reading_import_book,
             reading_book,

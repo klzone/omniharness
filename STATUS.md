@@ -1948,3 +1948,11 @@ M desktop/src-tauri/src/model_settings.rs（阶段 A 并行改动，非本次）
 - **OD-WT-823：选中工具条四问题修复（file fact，2026-11-29）：** ①cleanSuggestion 循环剥离多层前缀（改写说明/润色说明/引导句等）+后端输出契约禁止说明文字；②③选区改写范围锁定——后端选中块标注「用户选中『原文』（N 字）只改这部分，其余仅理解」，前端指令拼入选中字数与原文、只输出替换文本，applySelectionEdit 按选区精确替换不变；④查证走独立路径 SelectionVerifyCard（结论徽标+解释+来源线索+复制/换一种解释/关闭），不产生替换文本、不改 citations。取舍（已声明）：查证经模型判断不直调联网工具；查证结果只读不自动插引用。验证：cargo 1487/094 153/ui_610 43/review_612 41/hardening 77 全过；真实模型效果待用户实机。
 - **OD-WT-824：unslop Polish 精修（file fact，2026-11-29，用户要求）：** 按审计九条——①顶栏阶段按钮改 8px 朱砂状态点+mono 文字（消除与写作/审校分段的歧义）；②章节目录单行收敛（删「已确认」文字留圆点、0 字不显示、激活行浅白底+2px 朱砂左线）；③助手输入占位「向 AI 助手提问」；④审校问题三级分组标题条（mono+色点+计数，组间 12 组内 6）；⑤生硬文案软化（版本/审校提示）；⑥已确认章节底纹减淡为 surface+细边线；⑦底部状态条去阶段段；⑧更多菜单三组细分隔线；⑨间距网格 128 处归位（清 13/7/11px 怪值）。tsc/npm test/build/094 153/ui_610 44/review_612 41/editor_611 28/hardening 77 全过；真实窗口视觉待用户验收。
 - **0.2.70 发布准备（file fact，2026-11-29）：** VERSION/package.json/tauri.conf.json → 0.2.70；CHANGELOG 0.2.70 条目（选中工具条四问题、专注模式布局、参数命名、浮动卡跟随、圆角四档、unslop 精修）。推送 main 触发 GitHub Release 工作流构建 macOS universal dmg 与 Windows x64 NSIS 安装器并发布 v0.2.70。
+
+## OD-PLAN8-801：知识库页面最小面收口（2026-12-01，实施子 Agent）
+
+- **设计参考（screenshots-design-inspiration，元数据检索）：** 参考 Crunchbase 的数据密集仪表盘分组徽标、Deputy Business/Gong 的时间线与列表混合信息密度；沿用现有 Evernote 式三栏与 Neo-Skeuomorphism 变量。
+- **改动（file fact）：** 审核页按 kind 区分卡片/整合，整合项展示 kplan operations 与风险徽标，支持多选批量批准/驳回且二次确认逐项列出 target/op/reason；驾驶舱新增质量问题（kind 计数+前 5 warn 明细可展开）、待审核更新（kind 徽标）、整合失败（consolidation-*.json 失败计数）与最近知识更新（新命令 `wiki_recent_updates`）；资产页 Wiki 页详情新增版本历史只读时间线与二次确认回滚，回滚后刷新扫描与索引。
+- **取舍：** 最近更新新增 `wiki_recent_updates`，因为 `wiki_history_list` 只接受单页路径、无法列出全库台账；整合失败未降级为审核拒绝数，直接只读 `.history/consolidation-*.json`。
+- **验证（script）：** tsc 0；npm run build 0；knowledgeHub/Retrieval/Graph/WikiView 50 tests passed；cargo test --lib 1558 passed / 2 ignored；verify_ui_801 62/62；audit 80/80、consolidation 124/124、retrieval 50/50、wiki_writer 76/76、wiki_types 97/97、source_registry 51/51、atom_extract 52/52、knowledge_sync 48/48、staging 14/14、hardening 77/77 全过。
+- **未验证：** 真实 Tauri 窗口中的点击流、批量确认弹窗实际可读性与窄窗布局；未 commit、未 push。

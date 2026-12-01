@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { host, shell } from "../api";
 import type {
+  KnowledgeAuditReport,
   KnowledgeGovernanceRecord,
   KnowledgeLinkReferences,
   KnowledgeQualityReport,
@@ -19,8 +20,11 @@ import type {
   KnowledgeVaultScan,
   KnowledgeVaultSearchResponse,
   TaskRecordSummary,
+  WikiConsolidationFailureSummary,
+  WikiHistoryEntry,
 } from "../types";
 import { MarkdownText } from "./MarkdownText";
+import { buildHistoryTimeline, type HistoryTimelineRow } from "../knowledgeWikiView";
 import { ConfirmDialog } from "./ConfirmDialog";
 import { KnowledgeGraphView } from "./KnowledgeGraphView";
 import { KnowledgeIngestPanel } from "./KnowledgeIngestPanel";
@@ -211,11 +215,23 @@ export function KnowledgeVaultPage({
   const [governanceError, setGovernanceError] = useState<string | null>(null);
   const [quality, setQuality] = useState<KnowledgeQualityReport | null>(null);
   const [qualityError, setQualityError] = useState<string | null>(null);
+  const [audit, setAudit] = useState<KnowledgeAuditReport | null>(null);
+  const [auditError, setAuditError] = useState<string | null>(null);
+  const [recentUpdates, setRecentUpdates] = useState<WikiHistoryEntry[]>([]);
+  const [recentUpdatesError, setRecentUpdatesError] = useState<string | null>(null);
+  const [consolidationFailures, setConsolidationFailures] =
+    useState<WikiConsolidationFailureSummary | null>(null);
+  const [consolidationFailuresError, setConsolidationFailuresError] = useState<string | null>(null);
   const [taskRecords, setTaskRecords] = useState<TaskRecordSummary[]>([]);
   const [taskError, setTaskError] = useState<string | null>(null);
   const [rawUploadBusy, setRawUploadBusy] = useState(false);
   const [rawUploadReport, setRawUploadReport] = useState<KnowledgeRawAdmitReport | null>(null);
   const [rawUploadError, setRawUploadError] = useState<string | null>(null);
+  const [historyOpen, setHistoryOpen] = useState(false);
+  const [history, setHistory] = useState<WikiHistoryEntry[]>([]);
+  const [historyBusy, setHistoryBusy] = useState(false);
+  const [historyError, setHistoryError] = useState<string | null>(null);
+  const [historyMessage, setHistoryMessage] = useState<string | null>(null);
 
   const dirty = note !== null && draft !== note.content;
   const loadSeq = useRef(0);
@@ -267,6 +283,10 @@ export function KnowledgeVaultPage({
       setSaveMessage(null);
       setSaveError(null);
       setConflict(null);
+      setHistoryOpen(false);
+      setHistory([]);
+      setHistoryError(null);
+      setHistoryMessage(null);
       setFocusNotice(null);
       setNote(null);
       setParsed(null);
@@ -379,9 +399,72 @@ export function KnowledgeVaultPage({
     }
   }, []);
 
+  const loadAudit = useCallback(async () => {
+    setAuditError(null);
+    try {
+      const report = await shell.knowledgeAuditRun();
+      setAudit(report);
+    } catch (error) {
+      setAuditError(errText(error));
+    }
+  }, []);
+
+  const loadRecentUpdates = useCallback(async () => {
+    setRecentUpdatesError(null);
+    try {
+      const entries = await shell.wikiRecentUpdates(10);
+      setRecentUpdates(entries);
+    } catch (error) {
+      setRecentUpdatesError(errText(error));
+    }
+  }, []);
+
+  const loadConsolidationFailures = useCallback(async () => {
+    setConsolidationFailuresError(null);
+    try {
+      const summary = await shell.wikiConsolidationFailures();
+      setConsolidationFailures(summary);
+    } catch (error) {
+      setConsolidationFailuresError(errText(error));
+    }
+  }, []);
+
+  const loadHistory = useCallback(async (relativePath: string) => {
+    setHistoryBusy(true);
+    setHistoryError(null);
+    try {
+      const entries = await shell.wikiHistoryList(relativePath);
+      setHistory(entries);
+      setHistoryOpen(true);
+    } catch (error) {
+      setHistoryError(errText(error));
+      setHistoryOpen(true);
+    } finally {
+      setHistoryBusy(false);
+    }
+  }, []);
+
   const refreshHubData = useCallback(async () => {
-    await Promise.all([loadScan(), loadReview(), loadGovernance(), loadTaskRecords(), loadQuality()]);
-  }, [loadScan, loadReview, loadGovernance, loadTaskRecords, loadQuality]);
+    await Promise.all([
+      loadScan(),
+      loadReview(),
+      loadGovernance(),
+      loadTaskRecords(),
+      loadQuality(),
+      loadAudit(),
+      loadRecentUpdates(),
+      loadConsolidationFailures(),
+    ]);
+  }, [
+    loadScan,
+    loadReview,
+    loadGovernance,
+    loadTaskRecords,
+    loadQuality,
+    loadAudit,
+    loadRecentUpdates,
+    loadConsolidationFailures,
+  ]);
 
   const decideReview = useCallback(
     async (id: string, decision: "approve" | "request_changes" | "reject") => {
@@ -398,7 +481,15 @@ export function KnowledgeVaultPage({
               ? `；治理记录部分失败：${result.governance_errors.join("；")}`
               : ""),
         );
-        await Promise.all([loadReview(), loadScan(), loadGovernance(), loadQuality()]);
+        await Promise.all([
+          loadReview(),
+          loadScan(),
+          loadGovernance(),
+          loadQuality(),
+          loadAudit(),
+          loadRecentUpdates(),
+          loadConsolidationFailures(),
+        ]);
         if (result.apply && result.apply.created.length > 0) {
           await rebuildIndex();
         }
@@ -408,7 +499,60 @@ export function KnowledgeVaultPage({
         setReviewBusy(false);
       }
     },
-    [loadReview, loadScan, loadGovernance, loadQuality, rebuildIndex],
+    [
+      loadReview,
+      loadScan,
+      loadGovernance,
+      loadQuality,
+      loadAudit,
+      loadRecentUpdates,
+      loadConsolidationFailures,
+      rebuildIndex,
+    ],
+  );
+
+  const decideReviewBatch = useCallback(
+    async (ids: string[], decision: "approve" | "reject") => {
+      if (ids.length === 0) return;
+      setReviewBusy(true);
+      setReviewError(null);
+      setReviewMessage(null);
+      const failures: string[] = [];
+      let decided = 0;
+      for (const id of ids) {
+        try {
+          await shell.knowledgeReviewDecide(id, decision);
+          decided += 1;
+        } catch (error) {
+          failures.push(`${id}：${errText(error)}`);
+        }
+      }
+      const label = decision === "approve" ? "通过" : "驳回";
+      setReviewMessage(
+        `批量${label} ${decided} 项` +
+          (failures.length > 0 ? `；${failures.length} 项失败：${failures.join("；")}` : ""),
+      );
+      if (failures.length > 0) setReviewError(failures.join("；"));
+      await Promise.all([
+        loadReview(),
+        loadScan(),
+        loadGovernance(),
+        loadQuality(),
+        loadAudit(),
+        loadRecentUpdates(),
+        loadConsolidationFailures(),
+      ]);
+      setReviewBusy(false);
+    },
+    [
+      loadReview,
+      loadScan,
+      loadGovernance,
+      loadQuality,
+      loadAudit,
+      loadRecentUpdates,
+      loadConsolidationFailures,
+    ],
   );
 
   const resolveConflict = useCallback(
@@ -510,8 +654,26 @@ export function KnowledgeVaultPage({
 
   useEffect(() => {
     if (!status?.configured || status.error) return;
-    void Promise.all([loadReview(), loadGovernance(), loadTaskRecords(), loadQuality()]);
-  }, [status?.configured, status?.error, loadReview, loadGovernance, loadTaskRecords, loadQuality]);
+    void Promise.all([
+      loadReview(),
+      loadGovernance(),
+      loadTaskRecords(),
+      loadQuality(),
+      loadAudit(),
+      loadRecentUpdates(),
+      loadConsolidationFailures(),
+    ]);
+  }, [
+    status?.configured,
+    status?.error,
+    loadReview,
+    loadGovernance,
+    loadTaskRecords,
+    loadQuality,
+    loadAudit,
+    loadRecentUpdates,
+    loadConsolidationFailures,
+  ]);
 
   // 打开页面时读取已发布快照；没有就等用户显式刷新，不在后台自动扫描。
   useEffect(() => {
@@ -811,8 +973,58 @@ export function KnowledgeVaultPage({
     }
   };
 
+  const openHistory = async () => {
+    if (!selectedPath || historyBusy) return;
+    await loadHistory(selectedPath);
+  };
+
+  const requestRollback = (row: HistoryTimelineRow) => {
+    if (!selectedPath || !row.restorable || historyBusy) return;
+    setConfirm({
+      title: `回滚到 ${row.shortSha}？`,
+      description:
+        `将 ${selectedPath} 恢复为这次操作后的历史版本 ${row.shortSha}。` +
+        `${row.diffSummary ? `变更摘要：${row.diffSummary}。` : ""}` +
+        "当前内容会先存档为历史快照，回滚后刷新扫描与索引。" +
+        (dirty ? " 当前未保存草稿会丢弃，磁盘上的当前版本不会丢失。" : ""),
+      confirmLabel: "回滚到此版本",
+      action: () => void rollbackNow(row),
+    });
+  };
+
+  const rollbackNow = async (row: HistoryTimelineRow) => {
+    const path = selectedPath;
+    if (!path) return;
+    setHistoryBusy(true);
+    setHistoryError(null);
+    setHistoryMessage(null);
+    try {
+      const result = await shell.wikiRollback(path, row.targetSha);
+      await loadNote(path, { force: true });
+      await Promise.all([loadScan(), rebuildIndex()]);
+      await loadHistory(path);
+      const indexText = result.index_refreshed
+        ? result.index_issue
+          ? `索引刷新警告：${result.index_issue}`
+          : "索引已刷新"
+        : "索引刷新失败，请手动重建";
+      setHistoryMessage(
+        `已回滚 ${result.path} 到 ${row.shortSha}；${indexText}。`,
+      );
+    } catch (error) {
+      setHistoryError(`回滚失败：${errText(error)}`);
+      setHistoryOpen(true);
+    } finally {
+      setHistoryBusy(false);
+    }
+  };
+
   const wikiFiles = wikiNotes(scan);
   const rawFileList = rawFiles(scan);
+  const historyTimeline = useMemo(
+    () => buildHistoryTimeline(history, note?.sha256 ?? ""),
+    [history, note?.sha256],
+  );
   const wikiTypeByPath = useMemo(
     () =>
       new Map(
@@ -822,6 +1034,9 @@ export function KnowledgeVaultPage({
         ]),
       ),
     [index],
+  );
+  const historyAvailable = Boolean(
+    selectedPath && (wikiTypeByPath.get(selectedPath) || wikiTypeFromPath(selectedPath)),
   );
   const otherAttachments = (scan?.files ?? []).filter(
     (file) => file.kind === "attachment" && !file.relative_path.startsWith("raw/"),
@@ -1102,6 +1317,12 @@ export function KnowledgeVaultPage({
             rawAdmissions={rawAdmissions}
             quality={quality}
             qualityError={qualityError}
+            audit={audit}
+            auditError={auditError}
+            recentUpdates={recentUpdates}
+            recentUpdatesError={recentUpdatesError}
+            consolidationFailures={consolidationFailures}
+            consolidationFailuresError={consolidationFailuresError}
             loadingError={governanceError ?? taskError ?? qualityError}
             onOpenReview={(queue) => {
               setReviewQueue(queue);
@@ -1121,6 +1342,7 @@ export function KnowledgeVaultPage({
             onRebuildIndex={() => void rebuildIndex()}
             onRefresh={() => void refreshHubData()}
             onRefreshQuality={() => void loadQuality()}
+            onRefreshAudit={() => void loadAudit()}
           />
         ) : hubPage === "review" ? (
           <div className="flex-1 min-h-0 flex flex-col gap-2">
@@ -1140,6 +1362,7 @@ export function KnowledgeVaultPage({
               queue={reviewQueue}
               onQueueChange={setReviewQueue}
               onDecide={decideReview}
+              onBatchDecide={decideReviewBatch}
               onResolveConflict={resolveConflict}
               onRefresh={() => {
                 void loadReview();
@@ -1381,6 +1604,15 @@ export function KnowledgeVaultPage({
                         </button>
                       ))}
                       <div className="ml-auto flex items-center gap-2">
+                        {historyAvailable ? <button
+                          type="button"
+                          className="rounded-lg border border-outline-variant/60 bg-white/60 px-2.5 py-1 text-[10.5px] text-on-surface-variant hover:border-primary hover:text-primary disabled:opacity-45"
+                          onClick={() => void openHistory()}
+                          disabled={historyBusy}
+                          data-testid="vault-history-toggle"
+                        >
+                          {historyBusy && !historyOpen ? "读取中…" : "版本历史"}
+                        </button> : null}
                         <button
                           type="button"
                           className="rounded-lg border border-outline-variant/60 bg-white/60 px-2.5 py-1 text-[10.5px] text-on-surface-variant hover:border-primary hover:text-primary"
@@ -1395,6 +1627,70 @@ export function KnowledgeVaultPage({
                       </div>
                     </div>
                   </div>
+
+                  {historyOpen && historyAvailable ? (
+                    <div className="flex-none border-b border-surface-variant/20 bg-white/55 px-4 py-2.5" data-testid="vault-history-panel">
+                      <div className="flex items-center gap-2">
+                        <h3 className="text-[11.5px] font-semibold text-on-surface">版本历史</h3>
+                        <span className="mono text-[9.5px] text-outline">{historyTimeline.length} 条</span>
+                        <button
+                          type="button"
+                          className="ml-auto text-[10px] text-outline hover:text-primary"
+                          onClick={() => setHistoryOpen(false)}
+                          data-testid="vault-history-close"
+                        >
+                          收起
+                        </button>
+                      </div>
+                      {historyError ? (
+                        <p className="mt-1.5 text-[10.5px] text-error" role="alert">{historyError}</p>
+                      ) : null}
+                      {historyMessage ? (
+                        <p className="mt-1.5 text-[10.5px] text-on-surface-variant" role="status">{historyMessage}</p>
+                      ) : null}
+                      {historyTimeline.length === 0 ? (
+                        <p className="mt-1.5 text-[10.5px] text-outline">
+                          没有版本历史。只有经 Wiki 写入器写入或回滚过的页面才会记录快照。
+                        </p>
+                      ) : (
+                        <div className="mt-1.5 max-h-[26vh] space-y-1 overflow-y-auto" data-testid="vault-history-list">
+                          {historyTimeline.map((row) => (
+                            <div
+                              key={row.key}
+                              className="flex flex-wrap items-center gap-2 rounded-lg bg-surface-container-low px-2.5 py-1.5"
+                              data-testid="vault-history-item"
+                            >
+                              <span className="rounded bg-primary/10 px-1.5 py-0.5 mono text-[9px] text-primary">
+                                {row.actionLabel}
+                              </span>
+                              <span className="mono text-[9.5px] text-on-surface-variant">{row.shortSha}</span>
+                              <span className="mono text-[9px] text-outline">{row.timeText}</span>
+                              <span className="min-w-0 flex-1 truncate text-[10px] text-outline">
+                                {row.diffSummary || "无差异摘要"}
+                              </span>
+                              <button
+                                type="button"
+                                className="flex-none rounded border border-outline-variant/50 px-2 py-0.5 text-[9.5px] text-on-surface-variant hover:border-primary hover:text-primary disabled:opacity-45"
+                                disabled={!row.restorable || historyBusy}
+                                onClick={() => requestRollback(row)}
+                                data-testid="vault-history-rollback"
+                                data-sha={row.targetSha.slice(0, 8)}
+                                title={
+                                  row.restorable
+                                    ? `回滚到 ${row.shortSha}`
+                                    : row.shortSha === note.sha256.slice(0, 8)
+                                      ? "当前版本"
+                                      : "没有该版本快照"
+                                }
+                              >
+                                回滚到此版本
+                              </button>
+                            </div>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                  ) : null}
 
                   <div className="flex-1 min-h-0 overflow-y-auto px-4 py-3">
                     {mode === "edit" ? (

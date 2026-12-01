@@ -2,7 +2,15 @@ import { useState } from "react";
 
 import { shell } from "../api";
 import { Icon } from "../components/Icon";
+import {
+  auditKindGroups,
+  formatHistoryTime,
+  historyActionLabel,
+  reviewKindCounts,
+  warnAuditIssues,
+} from "../knowledgeWikiView";
 import type {
+  KnowledgeAuditReport,
   KnowledgeGovernanceRecord,
   KnowledgeQualityReport,
   KnowledgeReviewItem,
@@ -10,6 +18,8 @@ import type {
   KnowledgeVaultScan,
   KnowledgeVaultSearchResponse,
   TaskRecordSummary,
+  WikiConsolidationFailureSummary,
+  WikiHistoryEntry,
 } from "../types";
 import { countPendingReviews, rawFiles, wikiNotes, type KnowledgeConflict } from "./knowledgeHub";
 
@@ -49,6 +59,12 @@ export function KnowledgeDashboard({
   rawAdmissions,
   quality,
   qualityError,
+  audit,
+  auditError,
+  recentUpdates,
+  recentUpdatesError,
+  consolidationFailures,
+  consolidationFailuresError,
   loadingError,
   onOpenReview,
   onOpenAssets,
@@ -57,6 +73,7 @@ export function KnowledgeDashboard({
   onRebuildIndex,
   onRefresh,
   onRefreshQuality,
+  onRefreshAudit,
 }: {
   scan: KnowledgeVaultScan | null;
   index: KnowledgeVaultIndex | null;
@@ -66,6 +83,12 @@ export function KnowledgeDashboard({
   rawAdmissions: KnowledgeGovernanceRecord[];
   quality: KnowledgeQualityReport | null;
   qualityError: string | null;
+  audit: KnowledgeAuditReport | null;
+  auditError: string | null;
+  recentUpdates: WikiHistoryEntry[];
+  recentUpdatesError: string | null;
+  consolidationFailures: WikiConsolidationFailureSummary | null;
+  consolidationFailuresError: string | null;
   loadingError: string | null;
   onOpenReview: (queue: "new" | "conflict") => void;
   onOpenAssets: () => void;
@@ -74,9 +97,11 @@ export function KnowledgeDashboard({
   onRebuildIndex: () => void;
   onRefresh: () => void;
   onRefreshQuality: () => void;
+  onRefreshAudit: () => void;
 }) {
   const [showTasks, setShowTasks] = useState(false);
   const [showExpired, setShowExpired] = useState(false);
+  const [showAuditAll, setShowAuditAll] = useState(false);
   const [query, setQuery] = useState("");
   const [searchBusy, setSearchBusy] = useState(false);
   const [searchError, setSearchError] = useState<string | null>(null);
@@ -84,6 +109,10 @@ export function KnowledgeDashboard({
   const raw = rawFiles(scan);
   const wiki = wikiNotes(scan);
   const pending = countPendingReviews(reviewItems);
+  const reviewCounts = reviewKindCounts(reviewItems);
+  const auditGroups = auditKindGroups(audit);
+  const auditWarns = warnAuditIssues(audit);
+  const visibleAuditWarns = showAuditAll ? auditWarns : auditWarns.slice(0, 5);
   const failures = taskRecords.filter(
     (record) => record.state === "failed" || record.state === "unknown",
   );
@@ -326,6 +355,203 @@ export function KnowledgeDashboard({
           ))}
         </div>
       </section>
+
+      <div className="mt-3.5 grid grid-cols-1 gap-3.5 lg:grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)]" data-testid="dashboard-operations">
+        <section className="rounded-[20px] pj-panel" data-testid="dashboard-audit-card">
+          <div className="flex items-center gap-2 px-4 py-3">
+            <h3 className="text-[12.5px] font-semibold text-on-surface">质量问题</h3>
+            <span className="mono text-[9.5px] text-outline">
+              {audit ? `${timeText(audit.checked_at)} · ${audit.trigger}` : "未运行"}
+            </span>
+            <button
+              type="button"
+              className="ml-auto text-[10.5px] text-outline hover:text-primary"
+              onClick={onRefreshAudit}
+            >
+              重新审计
+            </button>
+          </div>
+          {auditError ? (
+            <p className="px-4 pb-3 text-[11px] text-error" role="alert">审计失败：{auditError}</p>
+          ) : null}
+          {audit ? (
+            auditGroups.length === 0 ? (
+              <p className="px-4 pb-4 text-[11.5px] text-outline">本次审计未发现问题。</p>
+            ) : (
+              <>
+                <div className="flex flex-wrap gap-1.5 px-4 pb-3" data-testid="dashboard-audit-groups">
+                  {auditGroups.map((group) => (
+                    <span
+                      key={group.kind}
+                      className={
+                        "rounded-md px-2 py-0.5 text-[10px] " +
+                        (group.severity === "warn"
+                          ? "bg-amber-100 text-amber-900"
+                          : "bg-outline-variant/30 text-outline")
+                      }
+                      data-testid="dashboard-audit-kind"
+                      data-kind={group.kind}
+                    >
+                      {group.label}
+                      <span className="ml-1 mono text-[9.5px]">{group.count}</span>
+                    </span>
+                  ))}
+                </div>
+                {auditWarns.length === 0 ? (
+                  <p className="px-4 pb-4 text-[11.5px] text-outline">没有 warn 级问题；以上为提示项。</p>
+                ) : (
+                  <div className="px-4 pb-4">
+                    <div className="space-y-1" data-testid="dashboard-audit-list">
+                      {visibleAuditWarns.map((issue, index) => (
+                        <div
+                          key={`${issue.kind}-${issue.subject}-${issue.location}-${index}`}
+                          className="rounded-lg bg-surface-container-low px-2.5 py-1.5"
+                          data-testid="dashboard-audit-item"
+                        >
+                          <div className="flex items-baseline gap-2">
+                            <span className="flex-none rounded bg-amber-100 px-1.5 py-0.5 mono text-[9px] text-amber-900">
+                              {issue.kind}
+                            </span>
+                            <span className="min-w-0 flex-1 truncate text-[10.5px] text-on-surface-variant">
+                              {issue.subject}
+                              <span className="ml-1 text-outline">{issue.detail}</span>
+                            </span>
+                          </div>
+                          <p className="mt-0.5 mono text-[9.5px] text-outline break-all">{issue.location}</p>
+                        </div>
+                      ))}
+                    </div>
+                    {auditWarns.length > 5 ? (
+                      <button
+                        type="button"
+                        className="mt-2 mono text-[10px] text-primary hover:underline"
+                        onClick={() => setShowAuditAll((value) => !value)}
+                        data-testid="dashboard-audit-expand"
+                      >
+                        {showAuditAll ? "收起" : `查看全部 ${auditWarns.length} 条`}
+                      </button>
+                    ) : null}
+                  </div>
+                )}
+              </>
+            )
+          ) : (
+            <p className="px-4 pb-4 text-[11.5px] text-outline">尚未运行全库审计。</p>
+          )}
+        </section>
+
+        <div className="flex min-w-0 flex-col gap-3.5">
+          <section className="rounded-[20px] pj-panel" data-testid="dashboard-pending-updates">
+            <div className="flex items-center gap-2 px-4 py-3">
+              <h3 className="text-[12.5px] font-semibold text-on-surface">待审核更新</h3>
+              <button
+                type="button"
+                className="ml-auto text-outline hover:text-primary"
+                aria-label="打开待审核更新"
+                onClick={() => onOpenReview("new")}
+              >
+                <Icon name="arrow-right" className="h-3.5 w-3.5" />
+              </button>
+            </div>
+            {reviewCounts.pending === 0 ? (
+              <p className="px-4 pb-4 text-[11.5px] text-outline">暂无待审核更新。</p>
+            ) : (
+              <div className="flex flex-wrap items-center gap-1.5 px-4 pb-4">
+                <span className="rounded-md bg-outline-variant/30 px-2 py-1 text-[10.5px] text-on-surface-variant">
+                  卡片审核 <span className="mono text-on-surface">{reviewCounts.pendingCards}</span>
+                </span>
+                <span className="rounded-md bg-primary/10 px-2 py-1 text-[10.5px] text-primary">
+                  整合审核 <span className="mono">{reviewCounts.pendingConsolidation}</span>
+                </span>
+                <button type="button" className="ml-auto mono text-[10px] text-primary hover:underline" onClick={() => onOpenReview("new")}>
+                  去审核 →
+                </button>
+              </div>
+            )}
+          </section>
+
+          <section className="rounded-[20px] pj-panel" data-testid="dashboard-consolidation-failures">
+            <div className="flex items-center gap-2 px-4 py-3">
+              <h3 className="text-[12.5px] font-semibold text-on-surface">整合失败</h3>
+              <span className="mono text-[9.5px] text-outline">.history/consolidation-*.json</span>
+            </div>
+            {consolidationFailuresError ? (
+              <p className="px-4 pb-3 text-[11px] text-error" role="alert">读取失败：{consolidationFailuresError}</p>
+            ) : null}
+            {consolidationFailures ? (
+              consolidationFailures.reports === 0 ? (
+                <p className="px-4 pb-4 text-[11.5px] text-outline">还没有整合批次报告。</p>
+              ) : (
+                <div className="px-4 pb-4" data-testid="dashboard-consolidation-body">
+                  <p className="text-[11px] text-on-surface-variant">
+                    报告 <span className="mono">{consolidationFailures.reports}</span> 批 · 失败批次
+                    <span className="mono text-error"> {consolidationFailures.failed_batches}</span> · 失败操作
+                    <span className="mono text-error"> {consolidationFailures.failed_operations}</span>
+                  </p>
+                  {consolidationFailures.latest.length === 0 ? (
+                    <p className="mt-1.5 text-[10.5px] text-outline">最近批次没有记录失败操作。</p>
+                  ) : (
+                    <div className="mt-1.5 space-y-1">
+                      {consolidationFailures.latest.slice(0, 3).map((batch) => (
+                        <div key={batch.batch_id} className="rounded-lg bg-surface-container-low px-2.5 py-1.5">
+                          <div className="flex items-baseline gap-2">
+                            <span className="min-w-0 flex-1 truncate mono text-[9.5px] text-on-surface-variant">{batch.batch_id}</span>
+                            <span className="mono text-[9px] text-error">{batch.failed} 项</span>
+                          </div>
+                          {batch.failures.slice(0, 2).map((failure) => (
+                            <p key={`${failure.op_id}-${failure.target}`} className="mt-0.5 truncate text-[9.5px] text-outline">
+                              {failure.op_id} · {failure.target} · {failure.reason}
+                            </p>
+                          ))}
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              )
+            ) : (
+              <p className="px-4 pb-4 text-[11.5px] text-outline">尚未读取整合报告。</p>
+            )}
+          </section>
+
+          <section className="rounded-[20px] pj-panel" data-testid="dashboard-recent-updates">
+            <div className="flex items-center gap-2 px-4 py-3">
+              <h3 className="text-[12.5px] font-semibold text-on-surface">最近知识更新</h3>
+              <span className="mono ml-auto text-[9.5px] text-outline">history.jsonl · 10</span>
+            </div>
+            {recentUpdatesError ? (
+              <p className="px-4 pb-3 text-[11px] text-error" role="alert">读取失败：{recentUpdatesError}</p>
+            ) : null}
+            {recentUpdates.length === 0 ? (
+              <p className="px-4 pb-4 text-[11.5px] text-outline">还没有知识写入历史。</p>
+            ) : (
+              <div className="max-h-[38vh] space-y-1 overflow-y-auto px-4 pb-4">
+                {recentUpdates.slice(0, 10).map((entry, index) => (
+                  <div
+                    key={`${entry.at}-${entry.new_sha256}-${index}`}
+                    className="rounded-lg bg-surface-container-low px-2.5 py-1.5"
+                    data-testid="dashboard-recent-update"
+                  >
+                    <div className="flex items-baseline gap-2">
+                      <span className="rounded bg-primary/10 px-1.5 py-0.5 mono text-[9px] text-primary">
+                        {historyActionLabel(entry.action)}
+                      </span>
+                      <span className="min-w-0 flex-1 truncate mono text-[9.5px] text-on-surface-variant">
+                        {entry.new_sha256.slice(0, 8) || "-"}
+                      </span>
+                      <span className="mono text-[9px] text-outline">{formatHistoryTime(entry.at)}</span>
+                    </div>
+                    <p className="mt-0.5 truncate text-[10px] text-on-surface-variant">{entry.path}</p>
+                    {entry.diff_summary ? (
+                      <p className="truncate text-[9.5px] text-outline">{entry.diff_summary}</p>
+                    ) : null}
+                  </div>
+                ))}
+              </div>
+            )}
+          </section>
+        </div>
+      </div>
 
       {showExpired ? (
         <section className="mt-3.5 rounded-[20px] pj-panel" data-testid="dashboard-expired-list">

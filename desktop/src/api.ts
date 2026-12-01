@@ -55,6 +55,10 @@ import type {
   KnowledgeReviewItem,
   KnowledgeReviewListing,
   KnowledgeQualityReport,
+  KnowledgeAuditReport,
+  WikiConsolidationFailureSummary,
+  WikiHistoryEntry,
+  WikiWriteResult,
   LocalRootInfo,
   MaterialRead,
   OfflineFlowResponse,
@@ -1972,6 +1976,34 @@ export const shell = {
     });
   },
 
+  /** Plan 4：读取一页 Wiki 的版本链（只读 .history 台账）。 */
+  wikiHistoryList(path: string): Promise<WikiHistoryEntry[]> {
+    return invoke<WikiHistoryEntry[]>("wiki_history_list", { path }).catch((e) => {
+      throw new Error(normalizeError(e));
+    });
+  },
+
+  /** 回滚到历史快照；写入形成新版本，不抹历史。 */
+  wikiRollback(path: string, targetSha256: string): Promise<WikiWriteResult> {
+    return invoke<WikiWriteResult>("wiki_rollback", { path, targetSha256 }).catch((e) => {
+      throw new Error(normalizeError(e));
+    });
+  },
+
+  /** Plan 8：读取最近的知识库写入台账（新到旧，默认 10 条）。 */
+  wikiRecentUpdates(limit = 10): Promise<WikiHistoryEntry[]> {
+    return invoke<WikiHistoryEntry[]>("wiki_recent_updates", { limit }).catch((e) => {
+      throw new Error(normalizeError(e));
+    });
+  },
+
+  /** Plan 8：汇总 .history/consolidation-*.json 的失败计数（只读，不写文件）。 */
+  wikiConsolidationFailures(): Promise<WikiConsolidationFailureSummary> {
+    return invoke<WikiConsolidationFailureSummary>("wiki_consolidation_failures").catch((e) => {
+      throw new Error(normalizeError(e));
+    });
+  },
+
   /** 读书书架（OD-READ-001）：只列书目摘要与阅读目录，不读正文。 */
   readingLibrary(): Promise<ReadingLibrary> {
     return invoke<ReadingLibrary>("reading_library").catch((e) => {
@@ -2305,6 +2337,13 @@ export const shell = {
   /** 确定性过期检查；不调用模型。 */
   knowledgeQualityReport(): Promise<KnowledgeQualityReport> {
     return invoke<KnowledgeQualityReport>("knowledge_quality_report").catch((e) => {
+      throw new Error(normalizeError(e));
+    });
+  },
+
+  /** Plan 7：手动全库审计；只派生既有索引与 Frontmatter 数据。 */
+  knowledgeAuditRun(): Promise<KnowledgeAuditReport> {
+    return invoke<KnowledgeAuditReport>("knowledge_audit_run").catch((e) => {
       throw new Error(normalizeError(e));
     });
   },
