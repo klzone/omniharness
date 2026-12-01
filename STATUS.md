@@ -1,5 +1,13 @@
 # 执行状态
 
+## KUI-06 治理中心（2026-12-01，Knowledge Intelligence UI 专项）
+
+- **依据（file fact）：** docs/plans/knowledge-intelligence-ui/06-implementation-plans.md 第 7 节；基线 8738eb546b（KUI-01 至 KUI-05 已入库）。
+- **UI 参考（MCP 只读检索）：** 检索 moderation review queue、inbox list detail、governance audit dashboard，参考 Crowdin 的左侧管理队列加右侧详情、AlphaSights 的紧凑状态行。借鉴两点：人工队列用单列行承载类型与风险，详情固定在右栏；info 与自动记录压下为折叠区，不占主视线。
+- **改动（file fact）：** 新增 desktop/src/knowledgeGovernanceView.ts（classifyWork 三层分类：manual=待审/冲突/失败批次并按 critical>conflict>failure>normal 排序，viewable=info 审计分组与过期清单，auto=wiki_recent_updates 与 governance 只读记录）、desktop/src/knowledgeGovernanceView.test.mjs（5 用例）、desktop/src/shell/KnowledgeGovernance.tsx（三层计数、人工列表与详情、critical ConfirmDialog、非严重整合批量、info/过期折叠区、只读自动时间线）；修改 KnowledgeVaultPage.tsx 左导航「治理」改接 governance，旧审核页保留为导航下方次入口并在治理页提供「打开旧审核页」，页头暂存卡计数由 knowledgeStagingList 读取；Overview 人工介入与 Research 治理入口改接新页。KnowledgeReviewCenter.tsx、KnowledgeDashboard.tsx、KnowledgeStagingInbox.tsx 未改。
+- **验证（script，Eco 自跑）：** `node --experimental-strip-types --test src/knowledgeGovernanceView.test.mjs src/consolidationFlow.test.mjs src/knowledgeWikiView.test.mjs` → 14 pass / 0 fail；desktop 全量 `node --experimental-strip-types --test` → 208 pass / 0 fail；`npm run build` → tsc 0 + vite build 通过。
+- **口径与偏差：** 按本次精确范围，暂存卡只在治理页头显示数量并进入旧审核页，不并入 manual 计数；classifyWork 保留 staging 入参但不分类。冲突与失败批次按批次各计一条 manual。真实 Tauri 窗口审核、冲突三值、critical 取消不写库与 auto 只读走查未执行，待实机验收。
+
 ## KUI-03 Explorer 体系与覆盖（2026-12-01，Knowledge Intelligence UI 专项）
 
 - **依据（file fact）：** docs/plans/knowledge-intelligence-ui/06-implementation-plans.md 第 4 节；基线 cb5f3c3a0d（KUI-01/KUI-02 已入库）。

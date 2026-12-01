@@ -34,13 +34,15 @@ import { KnowledgeExplorer } from "./KnowledgeExplorer";
 import { KnowledgeResearch } from "./KnowledgeResearch";
 import { NoteEditorDrawer } from "./NoteEditorDrawer";
 import { KnowledgeReviewCenter } from "./KnowledgeReviewCenter";
-import { buildKnowledgeConflicts, countPendingReviews, rawFiles, wikiNotes } from "./knowledgeHub";
+import { KnowledgeGovernance } from "./KnowledgeGovernance";
+import { buildKnowledgeConflicts, rawFiles, wikiNotes } from "./knowledgeHub";
+import { classifyWork } from "../knowledgeGovernanceView";
 import { knowledgeContextStore } from "../knowledgeContextStore";
 import { takeKnowledgeFocus } from "../knowledgeNavigation";
 import type { Scene } from "./Dock";
 
 type EditorMode = "edit" | "preview" | "raw";
-type HubPage = "overview" | "explorer" | "research" | "review" | "assets";
+type HubPage = "overview" | "explorer" | "research" | "governance" | "review" | "assets";
 
 type VaultConfirm = {
   title: string;
@@ -233,6 +235,8 @@ export function KnowledgeVaultPage({
   const [consolidationFailures, setConsolidationFailures] =
     useState<WikiConsolidationFailureSummary | null>(null);
   const [consolidationFailuresError, setConsolidationFailuresError] = useState<string | null>(null);
+  const [stagingCount, setStagingCount] = useState(0);
+  const [stagingCountError, setStagingCountError] = useState<string | null>(null);
   const [rawUploadBusy, setRawUploadBusy] = useState(false);
   const [rawUploadReport, setRawUploadReport] = useState<KnowledgeRawAdmitReport | null>(null);
   const [rawUploadError, setRawUploadError] = useState<string | null>(null);
@@ -385,6 +389,20 @@ export function KnowledgeVaultPage({
     [loadNote],
   );
 
+  /** 治理页定位：取走本页刚写入的待处理 focus，直接打开 Explorer 与笔记详情。 */
+  const locateFromGovernance = useCallback(
+    (relativePath: string) => {
+      const pending = takeKnowledgeFocus();
+      setGraphOpen(false);
+      setHubPage("explorer");
+      void loadNote(pending?.relativePath ?? relativePath, {
+        focusLine: pending?.line ?? null,
+        openDrawer: true,
+      });
+    },
+    [loadNote],
+  );
+
   /** Explorer 打开详情：已选笔记直接复用内存状态；换笔记时仍走 loadNote 的 dirty 拦截。 */
   const openExplorerDetail = useCallback(
     (
@@ -518,6 +536,16 @@ export function KnowledgeVaultPage({
     }
   }, []);
 
+  const loadStagingCount = useCallback(async () => {
+    setStagingCountError(null);
+    try {
+      const listing = await shell.knowledgeStagingList();
+      setStagingCount(listing.cards.length);
+    } catch (error) {
+      setStagingCountError(errText(error));
+    }
+  }, []);
+
   const loadHistory = useCallback(async (relativePath: string) => {
     setHistoryBusy(true);
     setHistoryError(null);
@@ -542,6 +570,7 @@ export function KnowledgeVaultPage({
       loadAudit(),
       loadRecentUpdates(),
       loadConsolidationFailures(),
+      loadStagingCount(),
     ]);
   }, [
     loadScan,
@@ -551,6 +580,7 @@ export function KnowledgeVaultPage({
     loadAudit,
     loadRecentUpdates,
     loadConsolidationFailures,
+    loadStagingCount,
   ]);
 
   const decideReview = useCallback(
@@ -748,6 +778,7 @@ export function KnowledgeVaultPage({
       loadAudit(),
       loadRecentUpdates(),
       loadConsolidationFailures(),
+      loadStagingCount(),
     ]);
   }, [
     status?.configured,
@@ -758,6 +789,7 @@ export function KnowledgeVaultPage({
     loadAudit,
     loadRecentUpdates,
     loadConsolidationFailures,
+    loadStagingCount,
   ]);
 
   // 打开页面时读取已发布快照；没有就等用户显式刷新，不在后台自动扫描。
@@ -1177,7 +1209,30 @@ export function KnowledgeVaultPage({
     () => buildKnowledgeConflicts(scan, index, reviewDecisions),
     [scan, index, reviewDecisions],
   );
-  const pendingReviewCount = countPendingReviews(reviewItems);
+  const governanceWork = useMemo(
+    () =>
+      classifyWork({
+        items: reviewItems,
+        conflicts,
+        failures: consolidationFailures,
+        staging: [],
+        audit,
+        expired: quality?.expired ?? [],
+        recentUpdates,
+        governance: reviewDecisions,
+      }),
+    [reviewItems, conflicts, consolidationFailures, audit, quality, recentUpdates, reviewDecisions],
+  );
+  const governanceDataError = [
+    qualityError,
+    auditError,
+    recentUpdatesError,
+    consolidationFailuresError,
+    governanceError,
+    stagingCountError,
+  ]
+    .filter((value): value is string => Boolean(value))
+    .join("；");
   const skippedCount = scan
     ? scan.stats.skipped_hidden +
       scan.stats.skipped_excluded +
@@ -1190,7 +1245,7 @@ export function KnowledgeVaultPage({
     { id: "overview", label: "全景", icon: "grid" },
     { id: "explorer", label: "探索", icon: "search" },
     { id: "research", label: "AI 研究", icon: "chat" },
-    { id: "review", label: "治理", icon: "shield-check" },
+    { id: "governance", label: "治理", icon: "shield-check" },
   ] as const;
   const activeSection = graphOpen
     ? "overview"
@@ -1198,16 +1253,18 @@ export function KnowledgeVaultPage({
       ? "explorer"
       : hubPage === "research"
         ? "research"
-        : hubPage === "review"
-          ? "review"
-          : "overview";
+        : hubPage === "governance"
+          ? "governance"
+          : hubPage === "review"
+            ? "review"
+            : "overview";
   const selectSection = (section: (typeof navSections)[number]["id"]) => {
     setGraphOpen(false);
     setInspectorOpen(false);
     if (section === "overview") setHubPage("overview");
     if (section === "explorer") setHubPage("explorer");
     if (section === "research") setHubPage("research");
-    if (section === "review") setHubPage("review");
+    if (section === "governance") setHubPage("governance");
   };
 
   return (
@@ -1242,6 +1299,22 @@ export function KnowledgeVaultPage({
             </button>
           );
         })}
+        <button
+          type="button"
+          className={
+            "mt-1 flex w-11 flex-col items-center gap-0.5 rounded-lg border-t border-[color:var(--od-neu-line)] px-1 py-2 pt-3 text-[9.5px] transition-colors " +
+            (hubPage === "review"
+              ? "bg-[color:var(--od-neu-accent-soft)] text-[color:var(--od-neu-accent-ink)]"
+              : "text-[color:var(--od-neu-ink-3)] hover:text-primary")
+          }
+          onClick={() => setHubPage("review")}
+          aria-current={hubPage === "review" ? "page" : undefined}
+          title="审核队列（旧审核页）"
+          data-testid="knowledge-nav-review"
+        >
+          <Icon name="checklist" className="h-4 w-4" />
+          <span className="w-full truncate text-center">审核</span>
+        </button>
       </aside>
       <div className="flex-1 min-w-0 min-h-0 flex flex-col gap-2.5">
       <header className="flex-none rounded-[16px] bg-[color:var(--od-neu-surface)] px-5 py-3.5 shadow-[var(--od-neu-raise-1)]">
@@ -1343,9 +1416,9 @@ export function KnowledgeVaultPage({
               >
                 <Icon name={item.icon} className="h-3.5 w-3.5" />
                 {item.label}
-                {item.id === "review" && pendingReviewCount > 0 ? (
+                {item.id === "governance" && governanceWork.manual.length > 0 ? (
                   <span className="rounded-full bg-amber-100 px-1.5 mono text-[9px] text-amber-800">
-                    {pendingReviewCount}
+                    {governanceWork.manual.length}
                   </span>
                 ) : null}
               </button>
@@ -1502,7 +1575,7 @@ export function KnowledgeVaultPage({
             scanBusy={scanBusy}
             onOpenReview={(queue) => {
               setReviewQueue(queue);
-              setHubPage("review");
+              setHubPage("governance");
             }}
             onOpenAsset={(path) => {
               setHubPage("explorer");
@@ -1517,6 +1590,27 @@ export function KnowledgeVaultPage({
             onRebuildIndex={() => void rebuildIndex()}
             onRefresh={() => void refreshHubData()}
           />
+        ) : hubPage === "governance" ? (
+          <KnowledgeGovernance
+            work={governanceWork}
+            items={reviewItems}
+            conflicts={conflicts}
+            failures={consolidationFailures}
+            stagingCount={stagingCount}
+            busy={reviewBusy}
+            error={reviewError}
+            message={reviewMessage}
+            dataError={governanceDataError || null}
+            reviewBroken={reviewBroken}
+            onDecide={decideReview}
+            onBatchDecide={decideReviewBatch}
+            onResolveConflict={resolveConflict}
+            onRefresh={() => void refreshHubData()}
+            onOpenLegacyReview={() => setHubPage("review")}
+            onOpenStaging={() => setHubPage("review")}
+            onNavigateKnowledge={() => onNavigate?.("knowledge")}
+            onLocateKnowledge={locateFromGovernance}
+          />
         ) : hubPage === "review" ? (
           <div className="flex-1 min-h-0 flex flex-col gap-2">
             <KnowledgeStagingInbox
@@ -1524,6 +1618,7 @@ export function KnowledgeVaultPage({
                 void loadScan();
                 void loadReview();
                 void loadGovernance();
+                void loadStagingCount();
               }}
             />
             <KnowledgeReviewCenter
@@ -1584,7 +1679,7 @@ export function KnowledgeVaultPage({
             scan={scan}
             onNavigate={onNavigate}
             onOpenCitation={openResearchCitation}
-            onOpenGovernance={() => setHubPage("review")}
+            onOpenGovernance={() => setHubPage("governance")}
           />
         ) : (
         <div className="flex-1 min-h-0 flex flex-col gap-2 overflow-y-auto xl:overflow-hidden" data-testid="knowledge-assets">
