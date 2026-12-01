@@ -11,7 +11,7 @@ use std::process::{Command, Stdio};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-use crate::knowledge_governance::{self, GovernanceEntry};
+use crate::knowledge_governance::{self, GovernanceEntry, SourceRegistryRecord};
 use crate::knowledge_vault::{self, VaultFile, VaultScan};
 use crate::profile_rules::RulePolicy;
 use crate::vault_note;
@@ -28,6 +28,12 @@ pub const RAW_DIR: &str = "raw";
 pub const RAW_SECTION: &str = "原始资料";
 /// 单个 raw 上传文件的读取上限；超限拒绝，不静默截断。
 pub const RAW_MAX_INPUT_BYTES: u64 = 64 * 1024 * 1024;
+/// 文本类资料的解析状态；空文档仍准入，只做标记，不当作失败。
+pub const PARSE_STATUS_EXTRACTED: &str = "extracted";
+pub const PARSE_STATUS_EMPTY: &str = "empty";
+/// PDF/DOCX 保留既有提取链路，准入时只做容器结构检查。
+pub const PARSE_STATUS_DEFERRED: &str = "deferred";
+pub const PARSE_STATUS_FAILED: &str = "failed";
 pub const INDEX_REL: &str = "知识库/索引.md";
 /// 卡片正文上限。建卡规范提示模型写 320 字内，宿主保留约 100 字容差。
 pub const CARD_MAX_CHARS: usize = 420;
@@ -52,6 +58,19 @@ pub struct AdmittedRawFile {
     pub bytes: u64,
     /// 同名不同内容时是否以「原名-哈希前12位」换名保存。
     pub renamed: bool,
+    /// Plan 1：稳定 Source 标识（sha256 前 12 位，冲突时用前 16 位）。
+    #[serde(default)]
+    pub source_id: String,
+    /// 版本对里的旧 Source；首版为空。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub replaces: Option<String>,
+    /// 文本类资料提取出的字符数；PDF/DOCX 由既有提取链路负责，此处为 0。
+    #[serde(default)]
+    pub extracted_chars: u64,
+    #[serde(default)]
+    pub empty_document: bool,
+    #[serde(default)]
+    pub parse_status: String,
 }
 
 #[derive(Debug, Clone, Default, Serialize)]
@@ -59,6 +78,12 @@ pub struct RawAdmitReport {
     pub ok: bool,
     pub admitted: Vec<AdmittedRawFile>,
     pub rejected: Vec<IngestRejection>,
+    /// 重复 sha256 被拒时回填已有 Source 的标识，便于前端提示（幂等）。
+    #[serde(default)]
+    pub source_id: String,
+    /// 已准入但解析会失败的资料；不中断批次，也不改准入结果。
+    #[serde(default)]
+    pub parse_failed: Vec<IngestRejection>,
     pub index_updated: bool,
     pub index_path: String,
     pub errors: Vec<String>,
@@ -372,6 +397,225 @@ fn line_sha256(line: &str) -> Option<String> {
     (token.len() == 64).then(|| token.to_ascii_lowercase())
 }
 
+/// 索引「原始资料」小节里的一行解析结果（Plan 1 补建注册表用）。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct RawIndexEntry {
+    pub name: String,
+    pub path: String,
+    pub sha256: String,
+    pub bytes: u64,
+    pub source_id: String,
+}
+
+pub(crate) fn raw_index_entries(index: &str) -> Vec<RawIndexEntry> {
+    let Some((start, end)) = raw_section_range(index) else {
+        return Vec::new();
+    };
+    index
+        .lines()
+        .skip(start + 1)
+        .take(end.saturating_sub(start + 1))
+        .filter_map(parse_raw_index_entry)
+        .collect()
+}
+
+/// 按 sha256 找回已登记 Source 的标识；注册表优先，索引为旧库兜底。
+fn known_source_id(
+    hash: &str,
+    registry: &[SourceRegistryRecord],
+    pending: &[SourceRegistryRecord],
+    entries: &[RawIndexEntry],
+) -> Option<String> {
+    if let Some(id) = registry
+        .iter()
+        .chain(pending.iter())
+        .find(|record| record.sha256 == hash)
+        .map(|record| record.source_id.clone())
+    {
+        return Some(id);
+    }
+    // 旧库补建可能只拿到 12 位前缀；同哈希再次准入时仍应返回那个 id。
+    if let Some(id) = registry
+        .iter()
+        .chain(pending.iter())
+        .find(|record| {
+            record.sha256.len() >= 12 && hash.starts_with(record.sha256.as_str())
+        })
+        .map(|record| record.source_id.clone())
+    {
+        return Some(id);
+    }
+    entries
+        .iter()
+        .find(|entry| entry.sha256 == hash && !entry.source_id.is_empty())
+        .map(|entry| entry.source_id.clone())
+}
+
+fn parse_raw_index_entry(line: &str) -> Option<RawIndexEntry> {
+    let trimmed = line.trim();
+    let rest = trimmed.strip_prefix("- [")?;
+    let (name, after) = rest.split_once("](")?;
+    let close = after.find(')')?;
+    let path = after[..close]
+        .trim()
+        .trim_start_matches('<')
+        .trim_end_matches('>')
+        .trim()
+        .to_string();
+    if name.trim().is_empty() || !path.starts_with(&format!("{RAW_DIR}/")) {
+        return None;
+    }
+    let sha256 = line_sha256(trimmed)?;
+    let bytes = trimmed
+        .split('|')
+        .find_map(|part| {
+            let part = part.trim();
+            if !part.ends_with("字节") {
+                return None;
+            }
+            let digits: String = part.chars().take_while(|c| c.is_ascii_digit()).collect();
+            digits.parse::<u64>().ok()
+        })
+        .unwrap_or(0);
+    let source_id = trimmed
+        .split_once("source_id：")
+        .or_else(|| trimmed.split_once("source_id:"))
+        .map(|(_, rest)| {
+            rest.trim()
+                .chars()
+                .take_while(|c| c.is_ascii_alphanumeric() || *c == '-')
+                .collect::<String>()
+        })
+        .unwrap_or_default();
+    Some(RawIndexEntry {
+        name: name.to_string(),
+        path,
+        sha256,
+        bytes,
+        source_id,
+    })
+}
+
+/// 按扩展名给出 Source 的 kind；没有扩展名时记 other。
+pub fn source_kind_from_name(name: &str) -> String {
+    let ext = name
+        .rsplit_once('.')
+        .map(|(_, ext)| ext.trim().to_ascii_lowercase())
+        .unwrap_or_default();
+    match ext.as_str() {
+        "md" | "markdown" => "markdown".to_string(),
+        "txt" => "text".to_string(),
+        "pdf" => "pdf".to_string(),
+        "docx" => "docx".to_string(),
+        "" => "other".to_string(),
+        other => other.to_string(),
+    }
+}
+
+/// 一次准入时的解析完整性检查结果。
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct ParseInspection {
+    extracted_chars: u64,
+    empty_document: bool,
+    parse_status: String,
+    failure_note: String,
+}
+
+fn parse_failed(reason: &str) -> ParseInspection {
+    ParseInspection {
+        extracted_chars: 0,
+        empty_document: false,
+        parse_status: PARSE_STATUS_FAILED.to_string(),
+        failure_note: reason.to_string(),
+    }
+}
+
+/// 文本类资料在准入时提取字符数并标记空文档；PDF/DOCX 不改既有提取链路，
+/// 只做容器结构检查，结构损坏时记录 parse_failed 而不中断批次。
+fn inspect_source_parse(name: &str, bytes: &[u8]) -> ParseInspection {
+    let ext = name
+        .rsplit_once('.')
+        .map(|(_, ext)| ext.trim().to_ascii_lowercase())
+        .unwrap_or_default();
+    if crate::knowledge_vault::VAULT_NOTE_EXTS.contains(&ext.as_str()) {
+        return match std::str::from_utf8(bytes) {
+            Ok(text) => {
+                let extracted_chars = text.chars().count() as u64;
+                let empty = text.trim().is_empty();
+                ParseInspection {
+                    extracted_chars,
+                    empty_document: empty,
+                    parse_status: if empty {
+                        PARSE_STATUS_EMPTY.to_string()
+                    } else {
+                        PARSE_STATUS_EXTRACTED.to_string()
+                    },
+                    failure_note: String::new(),
+                }
+            }
+            Err(_) => parse_failed("文本不是合法 UTF-8，无法提取正文"),
+        };
+    }
+    if ext == "pdf" {
+        let head = bytes
+            .get(..bytes.len().min(1024))
+            .map(|head| head.windows(5).any(|window| window == b"%PDF-"))
+            .unwrap_or(false);
+        return ParseInspection {
+            extracted_chars: 0,
+            empty_document: false,
+            parse_status: if head {
+                PARSE_STATUS_DEFERRED.to_string()
+            } else {
+                PARSE_STATUS_FAILED.to_string()
+            },
+            failure_note: if head {
+                String::new()
+            } else {
+                "PDF 缺少 %PDF- 文件头，现有提取链路会失败".to_string()
+            },
+        };
+    }
+    if ext == "docx" {
+        let ok = bytes.starts_with(b"PK\x03\x04");
+        return ParseInspection {
+            extracted_chars: 0,
+            empty_document: false,
+            parse_status: if ok {
+                PARSE_STATUS_DEFERRED.to_string()
+            } else {
+                PARSE_STATUS_FAILED.to_string()
+            },
+            failure_note: if ok {
+                String::new()
+            } else {
+                "DOCX 不是有效 ZIP 容器，现有提取链路会失败".to_string()
+            },
+        };
+    }
+    ParseInspection {
+        extracted_chars: 0,
+        empty_document: false,
+        parse_status: PARSE_STATUS_DEFERRED.to_string(),
+        failure_note: String::new(),
+    }
+}
+
+/// 准入批次编号：`b-YYYYMMDD-HHMMSS`（本地时间），同一调用内所有 Source 共用。
+fn batch_id_from_at(at: &str) -> String {
+    let digits = |slice: &str| -> String {
+        slice
+            .chars()
+            .filter(|c| c.is_ascii_digit())
+            .collect()
+    };
+    if at.len() >= 19 {
+        format!("b-{}-{}", digits(&at[..10]), digits(&at[11..19]))
+    } else {
+        "b-unknown".to_string()
+    }
+}
+
 fn raw_section_hashes(index: &str) -> Vec<String> {
     let Some((start, end)) = raw_section_range(index) else {
         return Vec::new();
@@ -392,10 +636,10 @@ fn renamed_raw_name(name: &str, hash: &str) -> String {
     }
 }
 
-fn raw_index_line(name: &str, hash: &str, bytes: u64, admitted_at: &str) -> String {
+fn raw_index_line(name: &str, hash: &str, bytes: u64, admitted_at: &str, source_id: &str) -> String {
     // 用尖括号包住链接目标，文件名含空格时仍是合法 Markdown 链接。
     format!(
-        "- [{name}](<{RAW_DIR}/{name}>) | 准入时间：{admitted_at} | sha256：{hash} | {bytes} 字节"
+        "- [{name}](<{RAW_DIR}/{name}>) | 准入时间：{admitted_at} | sha256：{hash} | {bytes} 字节 | source_id：{source_id}"
     )
 }
 
@@ -615,8 +859,40 @@ pub fn admit_raw_files_with_policy(
     let mut known_hashes = raw_section_hashes(&index);
     let now = now_unix_seconds();
     let admitted_at = rfc3339_local(now, utc_offset_minutes);
+    let batch_id = batch_id_from_at(&admitted_at);
+
+    // Plan 1：首次准入前从既有 raw_admissions 推导补建 Source 注册表。
+    // 补建失败只记错误，不阻塞本次准入。
+    if let Err(e) = knowledge_governance::ensure_source_registry(root) {
+        report
+            .errors
+            .push(format!("Source 注册表补建失败（继续准入）：{e}"));
+    }
+    let registry = match knowledge_governance::list_source_records(root) {
+        Ok(records) => records,
+        Err(e) => {
+            report.errors.push(format!("读取 Source 注册表失败：{e}"));
+            Vec::new()
+        }
+    };
+    let index_entries = raw_index_entries(&index);
+    let mut taken_ids: Vec<String> = registry
+        .iter()
+        .map(|record| record.source_id.clone())
+        .chain(
+            index_entries
+                .iter()
+                .map(|entry| entry.source_id.clone())
+                .filter(|id| !id.is_empty()),
+        )
+        .collect();
+    let mut name_history: Vec<(String, String)> = registry
+        .iter()
+        .map(|record| (record.original_name.clone(), record.source_id.clone()))
+        .collect();
     let mut index_additions = Vec::new();
     let mut created_paths = Vec::new();
+    let mut pending_registry: Vec<SourceRegistryRecord> = Vec::new();
 
     for file in files {
         let name = match validate_raw_name(&file.name) {
@@ -631,9 +907,17 @@ pub fn admit_raw_files_with_policy(
         };
         let hash = crate::sha256::sha256_hex(&file.bytes);
         if known_hashes.iter().any(|existing| existing == &hash) {
+            let existing_id = known_source_id(&hash, &registry, &pending_registry, &index_entries)
+                .or_else(|| knowledge_governance::make_source_id(&hash, &taken_ids).ok())
+                .unwrap_or_default();
+            if report.source_id.is_empty() {
+                report.source_id = existing_id.clone();
+            }
             report.rejected.push(IngestRejection {
                 relative_path: format!("{RAW_DIR}/{name}"),
-                reason: "重复资料：索引里已有相同 sha256".to_string(),
+                reason: format!(
+                    "重复资料：sha256 已登记（已有 source_id：{existing_id}），拒绝重复写入"
+                ),
             });
             continue;
         }
@@ -644,9 +928,18 @@ pub fn admit_raw_files_with_policy(
         if original.exists() || fs::symlink_metadata(&original).is_ok() {
             match existing_file_hash(&original) {
                 Ok(existing) if existing == hash => {
+                    let existing_id =
+                        known_source_id(&hash, &registry, &pending_registry, &index_entries)
+                        .or_else(|| knowledge_governance::make_source_id(&hash, &taken_ids).ok())
+                        .unwrap_or_default();
+                    if report.source_id.is_empty() {
+                        report.source_id = existing_id.clone();
+                    }
                     report.rejected.push(IngestRejection {
                         relative_path: format!("{RAW_DIR}/{name}"),
-                        reason: "重复资料：raw 里已有相同内容的同名文件".to_string(),
+                        reason: format!(
+                            "重复资料：raw 里已有相同内容的同名文件（已有 source_id：{existing_id}）"
+                        ),
                     });
                     continue;
                 }
@@ -664,6 +957,17 @@ pub fn admit_raw_files_with_policy(
             }
         }
 
+        // Source 标识只依赖 sha256 与已占用前缀；写盘失败时不占用该标识。
+        let source_id = match knowledge_governance::make_source_id(&hash, &taken_ids) {
+            Ok(id) => id,
+            Err(reason) => {
+                report.rejected.push(IngestRejection {
+                    relative_path: format!("{RAW_DIR}/{final_name}"),
+                    reason,
+                });
+                continue;
+            }
+        };
         let target = raw_dir.join(&final_name);
         if fs::symlink_metadata(&target).is_ok() {
             report.rejected.push(IngestRejection {
@@ -680,16 +984,66 @@ pub fn admit_raw_files_with_policy(
             continue;
         }
 
+        // 版本对：同名不同内容；replaces 指向最近一次同名的既有 Source。
+        let replaces = name_history
+            .iter()
+            .rev()
+            .find(|(known_name, _)| known_name == &name)
+            .map(|(_, id)| id.clone());
+        let action = if replaces.is_some() {
+            knowledge_governance::SOURCE_ACTION_REPLACE
+        } else {
+            knowledge_governance::SOURCE_ACTION_ADMIT
+        };
+        let inspection = inspect_source_parse(&name, &file.bytes);
+        if inspection.parse_status == PARSE_STATUS_FAILED {
+            report.parse_failed.push(IngestRejection {
+                relative_path: format!("{RAW_DIR}/{name}"),
+                reason: format!(
+                    "{}；文件仍准入 raw/，但后续提取会失败",
+                    inspection.failure_note
+                ),
+            });
+        }
         let bytes = file.bytes.len() as u64;
+        taken_ids.push(source_id.clone());
+        name_history.push((name.clone(), source_id.clone()));
         created_paths.push(target);
         known_hashes.push(hash.clone());
-        index_additions.push(raw_index_line(&final_name, &hash, bytes, &admitted_at));
+        index_additions.push(raw_index_line(
+            &final_name,
+            &hash,
+            bytes,
+            &admitted_at,
+            &source_id,
+        ));
+        pending_registry.push(SourceRegistryRecord {
+            at: admitted_at.clone(),
+            action: action.to_string(),
+            source_id: source_id.clone(),
+            path: format!("{RAW_DIR}/{final_name}"),
+            original_name: name.clone(),
+            sha256: hash.clone(),
+            bytes,
+            kind: source_kind_from_name(&name),
+            batch_id: batch_id.clone(),
+            status: knowledge_governance::SOURCE_STATUS_ADMITTED.to_string(),
+            replaces: replaces.clone(),
+            extracted_chars: inspection.extracted_chars,
+            empty_document: inspection.empty_document,
+            parse_status: inspection.parse_status.clone(),
+        });
         report.admitted.push(AdmittedRawFile {
             original_name: name,
             relative_path: format!("{RAW_DIR}/{final_name}"),
             sha256: hash,
             bytes,
             renamed,
+            source_id,
+            replaces,
+            extracted_chars: inspection.extracted_chars,
+            empty_document: inspection.empty_document,
+            parse_status: inspection.parse_status,
         });
     }
 
@@ -704,7 +1058,16 @@ pub fn admit_raw_files_with_policy(
                     let _ = fs::remove_file(path);
                 }
                 report.admitted.clear();
+                pending_registry.clear();
             }
+        }
+    }
+    for record in &pending_registry {
+        if let Err(e) = knowledge_governance::append_source_record(root, record) {
+            report.errors.push(format!(
+                "Source 注册表写入失败（{}）：{}",
+                record.path, e
+            ));
         }
     }
     for admitted in &report.admitted {
@@ -712,7 +1075,10 @@ pub fn admit_raw_files_with_policy(
             action: "admit".to_string(),
             subject: admitted.relative_path.clone(),
             sha256: admitted.sha256.clone(),
-            note: format!("原名：{}；{} 字节", admitted.original_name, admitted.bytes),
+            note: format!(
+                "原名：{}；{} 字节；source_id：{}",
+                admitted.original_name, admitted.bytes, admitted.source_id
+            ),
         };
         if let Err(e) = knowledge_governance::append_record_at(
             root,
@@ -1993,5 +2359,278 @@ mod tests {
         assert_eq!(report.rejected_cards.len(), 1);
         assert!(report.index_updated);
         let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn admit_new_file_registers_source_and_keeps_three_views_consistent() {
+        let root = root("sourcenew");
+        init_vault(&root).unwrap();
+        let content = "# 合成制度\n专项检查。";
+        let report = admit_raw_files(&root, &[raw("制度.md", content.as_bytes())], 480);
+        assert!(report.ok, "{:?} {:?}", report.errors, report.rejected);
+        let admitted = &report.admitted[0];
+        let hash = crate::sha256::sha256_hex(content.as_bytes());
+        assert_eq!(admitted.source_id, format!("src-{}", &hash[..12]));
+        assert_eq!(admitted.parse_status, PARSE_STATUS_EXTRACTED);
+        assert_eq!(
+            admitted.extracted_chars,
+            content.chars().count() as u64
+        );
+        assert!(!admitted.empty_document);
+        assert!(admitted.replaces.is_none());
+
+        let index = fs::read_to_string(root.join(INDEX_REL)).unwrap();
+        let line = index
+            .lines()
+            .find(|line| line.contains(&admitted.relative_path))
+            .unwrap();
+        assert!(
+            line.contains(&format!("source_id：{}", admitted.source_id)),
+            "{line}"
+        );
+        assert!(line.contains(&hash), "{line}");
+
+        let registry = knowledge_governance::list_source_records(&root).unwrap();
+        assert_eq!(registry.len(), 1);
+        assert_eq!(registry[0].source_id, admitted.source_id);
+        assert_eq!(registry[0].path, admitted.relative_path);
+        assert_eq!(registry[0].sha256, hash);
+        assert_eq!(registry[0].action, knowledge_governance::SOURCE_ACTION_ADMIT);
+        assert_eq!(registry[0].status, knowledge_governance::SOURCE_STATUS_ADMITTED);
+        assert_eq!(registry[0].kind, "markdown");
+        assert_eq!(registry[0].bytes, admitted.bytes);
+        assert!(registry[0].batch_id.starts_with("b-"));
+
+        let governance = knowledge_governance::list_records(
+            &root,
+            knowledge_governance::KIND_RAW_ADMISSIONS,
+        )
+        .unwrap();
+        assert_eq!(governance.len(), 1);
+        assert!(governance[0]
+            .note
+            .contains(&format!("source_id：{}", admitted.source_id)));
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn admit_duplicate_sha_returns_existing_source_id() {
+        let root = root("sourcedup");
+        init_vault(&root).unwrap();
+        let first = admit_raw_files(&root, &[raw("甲.md", "同内容".as_bytes())], 480);
+        assert!(first.ok, "{:?}", first.rejected);
+        let first_id = first.admitted[0].source_id.clone();
+        let before = fs::read_to_string(root.join(INDEX_REL)).unwrap();
+        let second = admit_raw_files(&root, &[raw("乙.md", "同内容".as_bytes())], 480);
+        assert!(second.admitted.is_empty());
+        assert_eq!(second.source_id, first_id);
+        assert_eq!(second.rejected.len(), 1);
+        assert!(second.rejected[0].reason.contains(&first_id), "{:?}", second.rejected);
+        assert!(!second.index_updated);
+        assert_eq!(fs::read_to_string(root.join(INDEX_REL)).unwrap(), before);
+        assert_eq!(
+            knowledge_governance::list_source_records(&root).unwrap().len(),
+            1
+        );
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn admit_same_name_new_content_records_version_pair() {
+        let root = root("sourceversion");
+        init_vault(&root).unwrap();
+        let first = admit_raw_files(&root, &[raw("制度.md", "第一版".as_bytes())], 480);
+        assert!(first.ok, "{:?}", first.rejected);
+        let old_id = first.admitted[0].source_id.clone();
+        let second = admit_raw_files(&root, &[raw("制度.md", "修订版".as_bytes())], 480);
+        assert!(second.ok, "{:?}", second.rejected);
+        let newer = &second.admitted[0];
+        assert!(newer.renamed);
+        assert_eq!(newer.replaces.as_deref(), Some(old_id.as_str()));
+        let registry = knowledge_governance::list_source_records(&root).unwrap();
+        assert_eq!(registry.len(), 2);
+        let version = registry
+            .iter()
+            .find(|record| record.path == newer.relative_path)
+            .unwrap();
+        assert_eq!(version.action, knowledge_governance::SOURCE_ACTION_REPLACE);
+        assert_eq!(version.replaces.as_deref(), Some(old_id.as_str()));
+        assert_eq!(version.source_id, newer.source_id);
+        let index = fs::read_to_string(root.join(INDEX_REL)).unwrap();
+        assert!(index.contains(&format!("source_id：{old_id}")), "{index}");
+        assert!(index.contains(&format!("source_id：{}", newer.source_id)), "{index}");
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn admit_records_parse_completeness_without_stopping_batch() {
+        let root = root("sourceparse");
+        init_vault(&root).unwrap();
+        let report = admit_raw_files(
+            &root,
+            &[
+                raw("空.md", b""),
+                raw("正文.txt", "合成正文".as_bytes()),
+                raw("坏文本.md", &[0xff, 0xfe, 0x00]),
+                raw("坏文档.pdf", b"not-a-pdf"),
+                raw("好文档.pdf", b"%PDF-1.4\n%%EOF"),
+            ],
+            480,
+        );
+        assert!(report.ok, "{:?}", report.errors);
+        assert_eq!(report.admitted.len(), 5);
+        assert_eq!(report.parse_failed.len(), 2);
+
+        let by_name = |name: &str| {
+            report
+                .admitted
+                .iter()
+                .find(|file| file.original_name == name)
+                .unwrap()
+        };
+        let empty = by_name("空.md");
+        assert!(empty.empty_document);
+        assert_eq!(empty.extracted_chars, 0);
+        assert_eq!(empty.parse_status, PARSE_STATUS_EMPTY);
+        let text = by_name("正文.txt");
+        assert_eq!(
+            text.extracted_chars,
+            "合成正文".chars().count() as u64
+        );
+        assert_eq!(text.parse_status, PARSE_STATUS_EXTRACTED);
+        let bad_text = by_name("坏文本.md");
+        assert_eq!(bad_text.parse_status, PARSE_STATUS_FAILED);
+        assert_eq!(bad_text.extracted_chars, 0);
+        let bad_pdf = by_name("坏文档.pdf");
+        assert_eq!(bad_pdf.parse_status, PARSE_STATUS_FAILED);
+        let good_pdf = by_name("好文档.pdf");
+        assert_eq!(good_pdf.parse_status, PARSE_STATUS_DEFERRED);
+
+        let registry = knowledge_governance::list_source_records(&root).unwrap();
+        assert_eq!(registry.len(), 5);
+        let empty_record = registry
+            .iter()
+            .find(|record| record.path == empty.relative_path)
+            .unwrap();
+        assert!(empty_record.empty_document);
+        assert_eq!(empty_record.parse_status, PARSE_STATUS_EMPTY);
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn source_registry_end_to_end_synthetic_vault() {
+        let vault_root = root("srce2e");
+        init_vault(&vault_root).unwrap();
+        let first = admit_raw_files(
+            &vault_root,
+            &[
+                raw("制度.md", "第一版制度".as_bytes()),
+                raw("空.md", b""),
+                raw("损坏.pdf", b"not-a-pdf"),
+                raw("文档.pdf", b"%PDF-1.4\n%%EOF"),
+            ],
+            480,
+        );
+        assert!(first.ok, "{:?} {:?}", first.errors, first.rejected);
+        assert_eq!(first.admitted.len(), 4);
+        let version_one = first
+            .admitted
+            .iter()
+            .find(|file| file.original_name == "制度.md")
+            .unwrap()
+            .clone();
+
+        let second = admit_raw_files(
+            &vault_root,
+            &[
+                raw("制度.md", "修订版制度".as_bytes()),
+                raw("副本.md", "第一版制度".as_bytes()),
+            ],
+            480,
+        );
+        assert_eq!(second.admitted.len(), 1);
+        assert_eq!(second.rejected.len(), 1);
+        let version_two = second.admitted[0].clone();
+        assert!(version_two.renamed);
+        assert_eq!(
+            version_two.replaces.as_deref(),
+            Some(version_one.source_id.as_str())
+        );
+        assert_eq!(second.source_id, version_one.source_id);
+        assert!(second.rejected[0].reason.contains(&version_one.source_id));
+
+        let legacy_root = root("srce2elegacy");
+        init_vault(&legacy_root).unwrap();
+        fs::write(legacy_root.join("raw/旧制度.md"), "旧制度正文").unwrap();
+        let old_hash = crate::sha256::sha256_hex("旧制度正文".as_bytes());
+        let index = fs::read_to_string(legacy_root.join(INDEX_REL)).unwrap();
+        let legacy_line = format!(
+            "- [旧制度.md](<raw/旧制度.md>) | 准入时间：2026-01-01T00:00:00+08:00 | sha256：{old_hash} | 15 字节"
+        );
+        fs::write(
+            legacy_root.join(INDEX_REL),
+            append_raw_index_lines(&index, &[legacy_line]),
+        )
+        .unwrap();
+        knowledge_governance::append_record_at(
+            &legacy_root,
+            knowledge_governance::KIND_RAW_ADMISSIONS,
+            &GovernanceEntry {
+                action: "admit".to_string(),
+                subject: "raw/旧制度.md".to_string(),
+                sha256: old_hash.clone(),
+                note: "原名：旧制度.md；15 字节".to_string(),
+            },
+            &RulePolicy::clean(),
+            0,
+            480,
+        )
+        .unwrap();
+        let backfill = knowledge_governance::ensure_source_registry(&legacy_root).unwrap();
+        assert!(backfill.ok, "{:?}", backfill.errors);
+        let legacy_registry = knowledge_governance::list_source_records(&legacy_root).unwrap();
+        assert_eq!(legacy_registry.len(), 1);
+        assert_eq!(
+            legacy_registry[0].source_id,
+            format!("src-{}", &old_hash[..12])
+        );
+        assert_eq!(legacy_registry[0].status, knowledge_governance::SOURCE_STATUS_ADMITTED);
+        // 补建后的旧库重复准入：仍返回补建出来的 source_id，不产生新记录。
+        let legacy_duplicate =
+            admit_raw_files(&legacy_root, &[raw("旧制度.md", "旧制度正文".as_bytes())], 480);
+        assert!(legacy_duplicate.admitted.is_empty());
+        assert_eq!(legacy_duplicate.source_id, legacy_registry[0].source_id);
+
+        if let Ok(path) = std::env::var("OMNIDESK_SOURCE_E2E_OUT") {
+            let summary = serde_json::json!({
+                "root": vault_root.display().to_string(),
+                "legacy_root": legacy_root.display().to_string(),
+                "first_admitted": first.admitted.iter().map(|file| serde_json::json!({
+                    "original_name": file.original_name,
+                    "relative_path": file.relative_path,
+                    "source_id": file.source_id,
+                    "sha256": file.sha256,
+                    "parse_status": file.parse_status,
+                    "empty_document": file.empty_document,
+                    "extracted_chars": file.extracted_chars,
+                })).collect::<Vec<_>>(),
+                "duplicate_source_id": second.source_id,
+                "parse_failed": first.parse_failed.iter().map(|item| serde_json::json!({
+                    "relative_path": item.relative_path,
+                    "reason": item.reason,
+                })).collect::<Vec<_>>(),
+                "version_two": serde_json::json!({
+                    "relative_path": version_two.relative_path,
+                    "source_id": version_two.source_id,
+                    "sha256": version_two.sha256,
+                    "replaces": version_two.replaces,
+                }),
+                "legacy_source_id": legacy_registry[0].source_id,
+            });
+            fs::write(path, serde_json::to_string_pretty(&summary).unwrap()).unwrap();
+        } else {
+            let _ = fs::remove_dir_all(&vault_root);
+            let _ = fs::remove_dir_all(&legacy_root);
+        }
     }
 }

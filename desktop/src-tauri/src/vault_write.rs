@@ -8,6 +8,10 @@
 //!     保存前重新读取并比对，不一致就返回冲突，**不写入**；
 //!   * 写入走同目录临时文件 → fsync → rename，失败清理临时文件，原文件保持不变。
 //!
+//! `create_data_file` / `save_data_file` 是治理台账（JSONL）的宿主写入入口：
+//! 复用同一套根边界、父目录链、大小上限与原子替换，只放开扩展名限制；
+//! Markdown 笔记入口仍只接受 `md` / `markdown`。
+//!
 //! 已知边界（不宣称已消除）：普通文件 API 没有"比较并交换"语义，重新读取与最终
 //! rename 之间仍可能被别的进程改写。这个窗口在 `save` 的返回值里如实标注为
 //! `race_window`，不把它说成完全消除的跨进程竞态。
@@ -59,11 +63,11 @@ const RACE_WINDOW: &str = "已重新读取校验后写入；读取与替换之�
 
 static TEMP_SEQ: AtomicU64 = AtomicU64::new(0);
 
-/// 校验写入目标的相对路径形态（不触碰文件系统）。
-fn check_target_shape(relative: &str) -> Result<PathBuf, String> {
+/// 校验相对路径的通用形态（不触碰文件系统、不限制扩展名）。
+fn check_relative_path(relative: &str) -> Result<PathBuf, String> {
     let raw = relative.trim();
     if raw.is_empty() {
-        return Err("请提供知识库内的 Markdown 相对路径。".to_string());
+        return Err("请提供知识库内的相对路径。".to_string());
     }
     let path = Path::new(raw);
     if path.is_absolute() {
@@ -83,6 +87,12 @@ fn check_target_shape(relative: &str) -> Result<PathBuf, String> {
             _ => return Err(format!("路径包含非法片段：{raw}")),
         }
     }
+    Ok(path.to_path_buf())
+}
+
+/// 校验 Markdown 写入目标的相对路径形态（不触碰文件系统）。
+fn check_target_shape(relative: &str) -> Result<PathBuf, String> {
+    let path = check_relative_path(relative)?;
     let extension = path
         .extension()
         .and_then(|e| e.to_str())
@@ -90,11 +100,11 @@ fn check_target_shape(relative: &str) -> Result<PathBuf, String> {
         .unwrap_or_default();
     if !VAULT_WRITE_EXTS.contains(&extension.as_str()) {
         return Err(format!(
-            "只能新建或保存 {} 文件：{raw}",
+            "只能新建或保存 {} 文件：{relative}",
             VAULT_WRITE_EXTS.join(" / ")
         ));
     }
-    Ok(path.to_path_buf())
+    Ok(path)
 }
 
 /// 校验正文：必须是合法 UTF-8（调用方已保证，因为入参是 String）且不超过上限。
@@ -292,6 +302,71 @@ pub fn save_note(
         content: after.content,
         race_window: RACE_WINDOW,
     })
+}
+
+/// 新建治理数据文件（JSONL 等非 Markdown 台账）。目标已存在时拒绝，绝不覆盖。
+///
+/// 复用 Markdown 写入的根边界、父目录链、大小上限与临时文件发布，只放开
+/// 扩展名限制；仍是知识库根内的宿主写入，不提供任意路径写文件能力。
+pub fn create_data_file(root: &Path, relative: &str, content: &str) -> Result<(), String> {
+    let relative_path = check_relative_path(relative)?;
+    check_content_size(content)?;
+    let root = crate::knowledge_vault::assert_vault_root_allowed(root, None)?;
+    let parent = assert_parent_chain(&root, &relative_path)?;
+    let file_name = relative_path
+        .file_name()
+        .ok_or_else(|| format!("相对路径没有文件名：{relative}"))?;
+    let target = parent.join(file_name);
+    match fs::symlink_metadata(&target) {
+        Ok(meta) => {
+            if meta.file_type().is_symlink() {
+                return Err(format!("目标位置是符号链接，新建不会写入：{relative}"));
+            }
+            return Err(format!("目标已存在，新建不会覆盖：{relative}"));
+        }
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+        Err(e) => {
+            return Err(format!("无法确认目标是否存在（{}）：{}", relative, e));
+        }
+    }
+    let resolved = resolve_real_path(&target).unwrap_or_else(|_| target.clone());
+    if !resolved.starts_with(&root) {
+        return Err(format!("拒绝写入知识库根之外：{relative}"));
+    }
+    write_new_atomically(&target, content.as_bytes())
+}
+
+/// 保存治理数据文件；必须带打开时读到的原文哈希，冲突时不写入。
+pub fn save_data_file(
+    root: &Path,
+    relative: &str,
+    content: &str,
+    expected_sha256: &str,
+) -> Result<(), String> {
+    check_relative_path(relative)?;
+    check_content_size(content)?;
+    let expected = expected_sha256.trim().to_ascii_lowercase();
+    if expected.len() != 64 || !expected.chars().all(|c| c.is_ascii_hexdigit()) {
+        return Err("保存请求缺少有效的原文版本标识（sha256）。".to_string());
+    }
+    let root = crate::knowledge_vault::assert_vault_root_allowed(root, None)?;
+    let target = resolve_vault_file(&root, relative)?;
+    let current = fs::read_to_string(&target)
+        .map_err(|e| format!("读取目标文件失败（{}）：{}", relative, e))?;
+    let actual = content_sha256(&current);
+    if actual != expected {
+        return Err(format!(
+            "{CONFLICT_PREFIX} 文件已在写入期间被改动，保存已取消（未写入）。路径：{relative}；当前版本：{actual}；打开时版本：{expected}"
+        ));
+    }
+    write_atomically(&target, content.as_bytes())?;
+    let after = fs::read_to_string(&target)
+        .map_err(|e| format!("写入后重新读取失败（{}）：{}", relative, e))?;
+    if after != content {
+        return Err("写入后重新读取的内容与请求不一致；请检查该文件是否被其他程序改写。"
+            .to_string());
+    }
+    Ok(())
 }
 
 /// 计算一段文本的哈希（界面用它确认草稿版本，不写盘）。

@@ -593,12 +593,23 @@ export interface KnowledgeRawAdmittedFile {
   sha256: string;
   bytes: number;
   renamed: boolean;
+  /** Plan 1：稳定 Source 标识（sha256 前 12 位，冲突时前 16 位）。 */
+  source_id?: string;
+  /** 同名不同内容时指向旧版本 Source。 */
+  replaces?: string | null;
+  extracted_chars?: number;
+  empty_document?: boolean;
+  parse_status?: string;
 }
 
 export interface KnowledgeRawAdmitReport {
   ok: boolean;
   admitted: KnowledgeRawAdmittedFile[];
   rejected: Array<{ relative_path: string; reason: string }>;
+  /** 重复 sha256 被拒时回填已有 Source 标识。 */
+  source_id?: string;
+  /** 已准入但解析会失败的资料（不中断批次）。 */
+  parse_failed?: Array<{ relative_path: string; reason: string }>;
   index_updated: boolean;
   index_path: string;
   errors: string[];
