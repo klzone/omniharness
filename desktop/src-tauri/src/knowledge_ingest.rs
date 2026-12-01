@@ -39,6 +39,29 @@ pub const INDEX_REL: &str = "知识库/索引.md";
 pub const CARD_MAX_CHARS: usize = 420;
 pub const INDEX_TEMPLATE: &str = "# 知识库索引\n\n## 概念\n\n## 方法\n\n## 原始资料\n";
 
+/// Plan 2：原子知识暂存目录（vault 根相对路径）。
+pub const ATOM_SCHEMA: &str = "omnidesk.atom.v1";
+pub const ATOM_STAGING_DIR: &str = "staging/kb-extract";
+/// 单批材料字数上限。按字符计数，切批在行边界优先。
+pub const ATOM_BATCH_MAX_CHARS: usize = 12_000;
+pub const ATOM_SOURCE_MISSING: &str = "source_missing";
+pub const ATOM_INFERRED_MARK: &str = "AI推断";
+
+pub const ATOM_TYPES: &[&str] = &[
+    "fact",
+    "concept",
+    "opinion",
+    "method",
+    "case",
+    "experience",
+    "evidence",
+    "risk",
+    "question",
+    "trend",
+];
+
+pub const ATOM_EVIDENCE: &[&str] = &["source", "stated", "inferred", "user"];
+
 /// 一次 raw 准入请求中的单个文件。
 ///
 /// `name` 只接受一个普通文件名；`bytes` 原样写入 `raw/`。允许非 Markdown
@@ -181,6 +204,112 @@ pub struct PrepareResult {
     pub index_path: String,
     /// 已有 approve_raw 且哈希未变的 raw 文件数量（不再进入批次）。
     pub skipped_processed: usize,
+}
+
+/// 原子知识记录（`omnidesk.atom.v1`）。字段与 engine 提示词输出一一对应。
+/// `type` 是 JSON 字段名，Rust 里用 `kind` 承载，避免关键字冲突。
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+pub struct AtomRecord {
+    #[serde(default)]
+    pub id: String,
+    #[serde(rename = "type", default)]
+    pub kind: String,
+    #[serde(default)]
+    pub title: String,
+    #[serde(default)]
+    pub content: String,
+    #[serde(default)]
+    pub source_id: String,
+    #[serde(default)]
+    pub locator: String,
+    #[serde(default)]
+    pub topics: Vec<String>,
+    #[serde(default)]
+    pub entities: Vec<String>,
+    #[serde(default)]
+    pub evidence: String,
+    #[serde(default)]
+    pub created_at: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct AtomRejection {
+    pub id: String,
+    pub reason: String,
+}
+
+#[derive(Debug, Clone, Default, Serialize)]
+pub struct AtomValidation {
+    pub ok: bool,
+    pub atoms: Vec<AtomRecord>,
+    pub rejected: Vec<AtomRejection>,
+    pub errors: Vec<String>,
+}
+
+/// 一次切批结果。`content_sha256` 是材料内容指纹，配合 batch_id 做幂等。
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct AtomBatchFile {
+    pub relative_path: String,
+    pub content: String,
+    pub chars: usize,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct AtomBatch {
+    pub batch_id: String,
+    pub content_sha256: String,
+    pub chars: usize,
+    pub files: Vec<AtomBatchFile>,
+    /// 本批材料实际绑定到的 Source。由 `prepare_atom_plan` 填充，单独切批时为空。
+    #[serde(default)]
+    pub source_ids: Vec<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct AtomSourceBinding {
+    pub relative_path: String,
+    pub source_id: String,
+}
+
+/// prepare 选材 → 切批后的提取计划。`unbound_files` 是扫描到但没有
+/// source_registry 记录的选材（通常是仅存在于 inbox/ 的材料），调用方需自行
+/// 决定是否补准入，本模块不编造 source_id。
+#[derive(Debug, Clone, Default, Serialize)]
+pub struct AtomPreparePlan {
+    pub ok: bool,
+    pub batches: Vec<AtomBatch>,
+    pub source_ids: Vec<String>,
+    pub bindings: Vec<AtomSourceBinding>,
+    pub unbound_files: Vec<String>,
+    pub skipped_processed: usize,
+    pub index: String,
+    pub index_path: String,
+}
+
+/// 暂存文件结构：`staging/kb-extract/<batch_id>.json`。
+#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize, Serialize)]
+pub struct AtomStagingBatch {
+    #[serde(default)]
+    pub schema: String,
+    #[serde(default)]
+    pub batch_id: String,
+    #[serde(default)]
+    pub content_sha256: String,
+    #[serde(default)]
+    pub created_at: String,
+    #[serde(default)]
+    pub atoms: Vec<AtomRecord>,
+}
+
+#[derive(Debug, Clone, Default, Serialize)]
+pub struct AtomStageOutcome {
+    pub ok: bool,
+    pub skipped: bool,
+    pub path: String,
+    pub batch_id: String,
+    pub content_sha256: String,
+    pub atoms: usize,
+    pub errors: Vec<String>,
 }
 
 fn join_inbox_text(files: &[(String, String)]) -> String {
@@ -1782,6 +1911,516 @@ pub fn smoke_search(root: &Path, keyword: &str) -> Result<usize, String> {
     Ok(response.hits.len())
 }
 
+// ---------------------------------------------------------------------------
+// Plan 2：Knowledge Extraction 原子知识提取（提示词组装在 engine，宿主负责
+// 切批、校验、暂存与幂等。本阶段不接模型调用与落库链路）。
+// ---------------------------------------------------------------------------
+
+fn atom_batch_stamp(value: &str) -> String {
+    let cleaned: String = value
+        .trim()
+        .chars()
+        .filter(|c| c.is_ascii_alphanumeric() || *c == '-' || *c == '_')
+        .take(24)
+        .collect();
+    if cleaned.is_empty() {
+        "nodate".to_string()
+    } else {
+        cleaned
+    }
+}
+
+fn check_atom_batch_id(batch_id: &str) -> Result<String, String> {
+    let cleaned = batch_id.trim();
+    if cleaned.is_empty() {
+        return Err("batch_id 不能为空".to_string());
+    }
+    if cleaned.chars().count() > 64 {
+        return Err("batch_id 超过 64 字符".to_string());
+    }
+    if !cleaned
+        .chars()
+        .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_' || c == '.')
+    {
+        return Err(format!("batch_id 只能包含字母、数字、-、_、.：{cleaned}"));
+    }
+    if cleaned.starts_with('.') {
+        return Err("batch_id 不能以 . 开头".to_string());
+    }
+    Ok(cleaned.to_string())
+}
+
+fn atom_material_fingerprint(files: &[AtomBatchFile]) -> String {
+    let mut canonical = String::new();
+    for file in files {
+        canonical.push_str(&file.relative_path);
+        canonical.push('\n');
+        canonical.push_str(&file.content);
+        canonical.push_str("\n---\n");
+    }
+    vault_write::content_sha256(&canonical)
+}
+
+/// 把单份材料按行边界切成不超过上限的片段。单行超限时按字符硬切，保证
+/// 任何片段都不超过 `max`；切分只用于分批，不改变原文顺序。
+fn atom_text_chunks(text: &str, max: usize) -> Vec<String> {
+    if max == 0 || text.chars().count() <= max {
+        return vec![text.to_string()];
+    }
+    let mut chunks: Vec<String> = Vec::new();
+    let mut current = String::new();
+    let mut count = 0usize;
+    for piece in text.split_inclusive('\n') {
+        let piece_chars = piece.chars().count();
+        if piece_chars > max {
+            if !current.is_empty() {
+                chunks.push(std::mem::take(&mut current));
+                count = 0;
+            }
+            for ch in piece.chars() {
+                if count == max {
+                    chunks.push(std::mem::take(&mut current));
+                    count = 0;
+                }
+                current.push(ch);
+                count += 1;
+            }
+            continue;
+        }
+        if count + piece_chars > max {
+            if !current.is_empty() {
+                chunks.push(std::mem::take(&mut current));
+                count = 0;
+            }
+        }
+        current.push_str(piece);
+        count += piece_chars;
+    }
+    if !current.is_empty() {
+        chunks.push(current);
+    }
+    chunks
+}
+
+/// 把 prepare 选出的材料按字数切批。批间独立，批内文件内容完整保留。
+/// `batch_stamp` 用于生成稳定 batch_id（同一 stamp + 同一输入得到同一批号）。
+pub fn split_atom_batches(files: &[(String, String)], batch_stamp: &str) -> Vec<AtomBatch> {
+    let stamp = atom_batch_stamp(batch_stamp);
+    let mut batches: Vec<AtomBatch> = Vec::new();
+    let mut batch_files: Vec<AtomBatchFile> = Vec::new();
+    let mut batch_chars = 0usize;
+    for (relative_path, content) in files {
+        for chunk in atom_text_chunks(content, ATOM_BATCH_MAX_CHARS) {
+            let chars = chunk.chars().count();
+            if !batch_files.is_empty() && batch_chars + chars > ATOM_BATCH_MAX_CHARS {
+                let files_out = std::mem::take(&mut batch_files);
+                let content_sha256 = atom_material_fingerprint(&files_out);
+                batches.push(AtomBatch {
+                    batch_id: format!("b-{}-{:02}", stamp, batches.len() + 1),
+                    content_sha256,
+                    chars: batch_chars,
+                    files: files_out,
+                    source_ids: Vec::new(),
+                });
+                batch_chars = 0;
+            }
+            batch_files.push(AtomBatchFile {
+                relative_path: relative_path.clone(),
+                content: chunk,
+                chars,
+            });
+            batch_chars += chars;
+        }
+    }
+    if !batch_files.is_empty() {
+        let content_sha256 = atom_material_fingerprint(&batch_files);
+        batches.push(AtomBatch {
+            batch_id: format!("b-{}-{:02}", stamp, batches.len() + 1),
+            content_sha256,
+            chars: batch_chars,
+            files: batch_files,
+            source_ids: Vec::new(),
+        });
+    }
+    batches
+}
+
+/// 复用现有 `select_ingest_notes` 选材，按 `ATOM_BATCH_MAX_CHARS` 切批，并把
+/// 选材与 Source 注册表的 source_id 绑定。只读扫描与 registry，不调模型、
+/// 不写暂存；模型编排由宿主后续提交任务承担。
+pub fn prepare_atom_plan(root: &Path, batch_stamp: &str) -> Result<AtomPreparePlan, String> {
+    let scan = knowledge_vault::scan_vault(root, None)?;
+    let (selected, skipped_processed) = select_ingest_notes(root, &scan)?;
+    if selected.is_empty() {
+        return Err(if skipped_processed > 0 {
+            format!("没有新的可提取材料；已处理跳过 {skipped_processed} 份。")
+        } else {
+            "inbox/ 与 raw/ 没有可提取的 Markdown/文本材料。".to_string()
+        });
+    }
+    let mut files: Vec<(String, String)> = Vec::new();
+    for file in &selected {
+        let note = knowledge_vault::read_vault_note(root, &file.relative_path)?;
+        files.push((file.relative_path.clone(), note.content));
+    }
+    let index_path = root.join(INDEX_REL);
+    if !index_path.is_file() {
+        init_vault(root)?;
+    }
+    let index = fs::read_to_string(&index_path)
+        .map_err(|e| format!("读取索引失败（{}）：{}", index_path.display(), e))?;
+    let records = knowledge_governance::list_source_records(root)?;
+    let mut bindings: Vec<AtomSourceBinding> = Vec::new();
+    let mut unbound_files: Vec<String> = Vec::new();
+    for (relative_path, _) in &files {
+        match records
+            .iter()
+            .rev()
+            .find(|record| record.path == *relative_path && !record.source_id.is_empty())
+        {
+            Some(record) => bindings.push(AtomSourceBinding {
+                relative_path: relative_path.clone(),
+                source_id: record.source_id.clone(),
+            }),
+            None => unbound_files.push(relative_path.clone()),
+        }
+    }
+    let mut source_ids: Vec<String> = bindings
+        .iter()
+        .map(|binding| binding.source_id.clone())
+        .collect();
+    source_ids.sort();
+    source_ids.dedup();
+    let mut batches = split_atom_batches(&files, batch_stamp);
+    for batch in &mut batches {
+        let mut ids: Vec<String> = batch
+            .files
+            .iter()
+            .filter_map(|file| {
+                bindings
+                    .iter()
+                    .find(|binding| binding.relative_path == file.relative_path)
+                    .map(|binding| binding.source_id.clone())
+            })
+            .collect();
+        ids.sort();
+        ids.dedup();
+        batch.source_ids = ids;
+    }
+    Ok(AtomPreparePlan {
+        ok: !batches.is_empty(),
+        batches,
+        source_ids,
+        bindings,
+        unbound_files,
+        skipped_processed,
+        index,
+        index_path: index_path.display().to_string(),
+    })
+}
+
+/// 校验一批 AtomRecord。与 engine `validate_atoms` 同规则：
+/// type/evidence 白名单、locator 必填、source_id 必须在给定清单内、
+/// evidence=inferred 的 content 必须带「AI推断」。
+pub fn validate_atoms(atoms: &[AtomRecord], allowed_source_ids: &[String]) -> AtomValidation {
+    let mut report = AtomValidation::default();
+    let allowed: Vec<&str> = allowed_source_ids
+        .iter()
+        .map(|value| value.trim())
+        .filter(|value| !value.is_empty())
+        .collect();
+    if atoms.is_empty() {
+        report.errors.push("atoms 为空，本批没有可提取的知识".to_string());
+    }
+    if allowed.is_empty() {
+        report
+            .errors
+            .push("source_id 白名单为空，本批无法提取原子知识".to_string());
+    }
+    let mut seen_ids: Vec<String> = Vec::new();
+    for (index, atom) in atoms.iter().enumerate() {
+        let fallback = format!("atoms[{index}]");
+        let id = atom.id.trim();
+        if id.is_empty() {
+            report.rejected.push(AtomRejection {
+                id: fallback,
+                reason: "id 不能为空".to_string(),
+            });
+            continue;
+        }
+        if seen_ids.iter().any(|seen| seen == id) {
+            report.rejected.push(AtomRejection {
+                id: id.to_string(),
+                reason: "id 重复".to_string(),
+            });
+            continue;
+        }
+        let kind = atom.kind.trim();
+        if !ATOM_TYPES.contains(&kind) {
+            report.rejected.push(AtomRejection {
+                id: id.to_string(),
+                reason: format!("type 不在白名单：{kind}"),
+            });
+            continue;
+        }
+        let evidence = atom.evidence.trim();
+        if !ATOM_EVIDENCE.contains(&evidence) {
+            report.rejected.push(AtomRejection {
+                id: id.to_string(),
+                reason: format!("evidence 不在白名单：{evidence}"),
+            });
+            continue;
+        }
+        if atom.title.trim().is_empty() {
+            report.rejected.push(AtomRejection {
+                id: id.to_string(),
+                reason: "title 不能为空".to_string(),
+            });
+            continue;
+        }
+        if atom.content.trim().is_empty() {
+            report.rejected.push(AtomRejection {
+                id: id.to_string(),
+                reason: "content 不能为空".to_string(),
+            });
+            continue;
+        }
+        if atom.locator.trim().is_empty() {
+            report.rejected.push(AtomRejection {
+                id: id.to_string(),
+                reason: "locator 必填".to_string(),
+            });
+            continue;
+        }
+        let source_id = atom.source_id.trim();
+        if !allowed.iter().any(|value| value == &source_id) {
+            report.rejected.push(AtomRejection {
+                id: id.to_string(),
+                reason: format!("source_id 不在本批 registry 清单：{source_id}"),
+            });
+            continue;
+        }
+        if evidence == "inferred" && !atom.content.contains(ATOM_INFERRED_MARK) {
+            report.rejected.push(AtomRejection {
+                id: id.to_string(),
+                reason: "evidence=inferred 的 content 必须带「AI推断」标注".to_string(),
+            });
+            continue;
+        }
+        seen_ids.push(id.to_string());
+        report.atoms.push(atom.clone());
+    }
+    report.ok = !report.atoms.is_empty() && report.rejected.is_empty() && report.errors.is_empty();
+    report
+}
+
+/// 解析模型输出 {"atoms":[...]} 并校验。schema 字段出现时必须等于
+/// `omnidesk.atom.v1`，避免把旧产卡 JSON 当成 atom 接收。
+pub fn validate_atom_payload(result: &Value, allowed_source_ids: &[String]) -> AtomValidation {
+    if let Some(schema) = result.get("schema").and_then(Value::as_str) {
+        if schema.trim() != ATOM_SCHEMA {
+            return AtomValidation {
+                errors: vec![format!("schema 不是 {ATOM_SCHEMA}：{schema}")],
+                ..Default::default()
+            };
+        }
+    }
+    let Some(items) = result.get("atoms").and_then(Value::as_array) else {
+        return AtomValidation {
+            errors: vec!["模型输出缺少 atoms 数组".to_string()],
+            ..Default::default()
+        };
+    };
+    let atoms: Vec<AtomRecord> = match serde_json::from_value(Value::Array(items.clone())) {
+        Ok(value) => value,
+        Err(e) => {
+            return AtomValidation {
+                errors: vec![format!("atoms 结构不符合 atom schema：{e}")],
+                ..Default::default()
+            };
+        }
+    };
+    validate_atoms(&atoms, allowed_source_ids)
+}
+
+fn ensure_atom_staging_dir(root: &Path) -> Result<std::path::PathBuf, String> {
+    let root = knowledge_vault::assert_vault_root_allowed(root, None)?;
+    let mut current = root;
+    for name in ["staging", "kb-extract"] {
+        let dir = current.join(name);
+        match fs::symlink_metadata(&dir) {
+            Ok(meta) => {
+                if meta.file_type().is_symlink() {
+                    return Err(format!("原子知识暂存目录不能是符号链接：{}", dir.display()));
+                }
+                if !meta.is_dir() {
+                    return Err(format!("原子知识暂存路径不是目录：{}", dir.display()));
+                }
+            }
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+                fs::create_dir(&dir)
+                    .map_err(|e| format!("创建原子知识暂存目录失败（{}）：{}", dir.display(), e))?;
+                let meta = fs::symlink_metadata(&dir).map_err(|e| {
+                    format!("无法确认原子知识暂存目录（{}）：{}", dir.display(), e)
+                })?;
+                if meta.file_type().is_symlink() || !meta.is_dir() {
+                    return Err(format!("原子知识暂存路径不是普通目录：{}", dir.display()));
+                }
+            }
+            Err(e) => {
+                return Err(format!(
+                    "无法确认原子知识暂存目录（{}）：{}",
+                    dir.display(),
+                    e
+                ))
+            }
+        }
+        current = dir;
+    }
+    Ok(current)
+}
+
+/// 暂存一批校验通过的 atom。同一 batch_id + 同一材料指纹直接返回 skipped，
+/// 不重复写盘；材料内容变化时按新指纹覆盖旧暂存。校验不通过时整批拒写。
+pub fn stage_atom_batch(
+    root: &Path,
+    batch_id: &str,
+    content_sha256: &str,
+    created_at: &str,
+    result: &Value,
+    allowed_source_ids: &[String],
+) -> AtomStageOutcome {
+    let mut outcome = AtomStageOutcome {
+        batch_id: batch_id.trim().to_string(),
+        content_sha256: content_sha256.trim().to_ascii_lowercase(),
+        ..Default::default()
+    };
+    let batch_id = match check_atom_batch_id(batch_id) {
+        Ok(value) => value,
+        Err(e) => {
+            outcome.errors.push(e);
+            return outcome;
+        }
+    };
+    outcome.batch_id = batch_id.clone();
+    let sha = outcome.content_sha256.clone();
+    if sha.len() != 64 || !sha.chars().all(|c| c.is_ascii_hexdigit()) {
+        outcome
+            .errors
+            .push("content_sha256 必须是 64 位十六进制内容指纹".to_string());
+        return outcome;
+    }
+    let validation = validate_atom_payload(result, allowed_source_ids);
+    if !validation.ok {
+        for rejection in &validation.rejected {
+            outcome
+                .errors
+                .push(format!("{}：{}", rejection.id, rejection.reason));
+        }
+        outcome.errors.extend(validation.errors);
+        if outcome.errors.is_empty() {
+            outcome.errors.push("atom 校验未通过".to_string());
+        }
+        return outcome;
+    }
+    let relative = format!("{ATOM_STAGING_DIR}/{batch_id}.json");
+    outcome.path = relative.clone();
+    if let Err(e) = ensure_atom_staging_dir(root) {
+        outcome.errors.push(e);
+        return outcome;
+    }
+    let document = AtomStagingBatch {
+        schema: ATOM_SCHEMA.to_string(),
+        batch_id: batch_id.clone(),
+        content_sha256: sha.clone(),
+        created_at: created_at.trim().to_string(),
+        atoms: validation.atoms.clone(),
+    };
+    let mut serialized = match serde_json::to_string_pretty(&document) {
+        Ok(value) => value,
+        Err(e) => {
+            outcome.errors.push(format!("序列化 atom 暂存失败：{e}"));
+            return outcome;
+        }
+    };
+    serialized.push('\n');
+    let target = root.join(&relative);
+    if target.exists() {
+        let existing = match read_atom_staging(root, &batch_id) {
+            Ok(value) => value,
+            Err(e) => {
+                outcome.errors.push(format!("读取已有暂存失败：{e}"));
+                return outcome;
+            }
+        };
+        if existing.content_sha256 == sha {
+            outcome.ok = true;
+            outcome.skipped = true;
+            outcome.atoms = existing.atoms.len();
+            return outcome;
+        }
+        let current = match fs::read_to_string(&target) {
+            Ok(value) => value,
+            Err(e) => {
+                outcome
+                    .errors
+                    .push(format!("读取已有暂存正文失败：{e}"));
+                return outcome;
+            }
+        };
+        let expected = vault_write::content_sha256(&current);
+        if let Err(e) = vault_write::save_data_file(root, &relative, &serialized, &expected) {
+            outcome.errors.push(format!("更新 atom 暂存失败：{e}"));
+            return outcome;
+        }
+    } else if let Err(e) = vault_write::create_data_file(root, &relative, &serialized) {
+        // 并发写入同一批时，后到者可能看到「已存在」。若内容指纹一致，按
+        // 幂等成功返回，不把正常的重复执行报成失败。
+        if target.exists() {
+            if let Ok(existing) = read_atom_staging(root, &batch_id) {
+                if existing.content_sha256 == sha {
+                    outcome.ok = true;
+                    outcome.skipped = true;
+                    outcome.atoms = existing.atoms.len();
+                    return outcome;
+                }
+            }
+        }
+        outcome.errors.push(format!("写入 atom 暂存失败：{e}"));
+        return outcome;
+    }
+    outcome.ok = true;
+    outcome.atoms = document.atoms.len();
+    outcome
+}
+
+/// 读取一批 atom 暂存。文件不存在或结构不符时返回可读错误，不静默补全。
+pub fn read_atom_staging(root: &Path, batch_id: &str) -> Result<AtomStagingBatch, String> {
+    let batch_id = check_atom_batch_id(batch_id)?;
+    let relative = format!("{ATOM_STAGING_DIR}/{batch_id}.json");
+    let target = knowledge_vault::resolve_vault_file(root, &relative)?;
+    let text = fs::read_to_string(&target)
+        .map_err(|e| format!("读取 atom 暂存失败（{}）：{}", target.display(), e))?;
+    let document: AtomStagingBatch = serde_json::from_str(&text)
+        .map_err(|e| format!("atom 暂存不是约定的 JSON（{}）：{}", target.display(), e))?;
+    if document.schema.trim() != ATOM_SCHEMA {
+        return Err(format!(
+            "atom 暂存 schema 不是 {ATOM_SCHEMA}：{}",
+            document.schema
+        ));
+    }
+    if document.batch_id.trim() != batch_id {
+        return Err(format!(
+            "atom 暂存 batch_id 与文件名不一致：{} / {}",
+            document.batch_id, batch_id
+        ));
+    }
+    if document.atoms.is_empty() {
+        return Err("atom 暂存没有 atoms".to_string());
+    }
+    Ok(document)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1808,6 +2447,367 @@ mod tests {
         RawFileInput {
             name: name.to_string(),
             bytes: bytes.to_vec(),
+        }
+    }
+
+    fn atom() -> AtomRecord {
+        AtomRecord {
+            id: "atom-b-20261201-01-01".to_string(),
+            kind: "fact".to_string(),
+            title: "合成专项检查频次".to_string(),
+            content: "一类单位每季度不少于一次。".to_string(),
+            source_id: "src-aaaaaaaaaaaa".to_string(),
+            locator: "第三章 第12条".to_string(),
+            topics: vec!["专项检查".to_string()],
+            entities: Vec::new(),
+            evidence: "source".to_string(),
+            created_at: "2026-12-01T10:00:00+08:00".to_string(),
+        }
+    }
+
+    #[test]
+    fn atom_validation_enforces_whitelist_locator_source_and_inferred_mark() {
+        let sources = vec!["src-aaaaaaaaaaaa".to_string()];
+        let valid = validate_atoms(&[atom()], &sources);
+        assert!(valid.ok, "{:?}", valid.rejected);
+        assert_eq!(valid.atoms.len(), 1);
+
+        let mut bad_type = atom();
+        bad_type.kind = "policy".to_string();
+        let mut bad_evidence = atom();
+        bad_evidence.evidence = "fact".to_string();
+        let mut missing_locator = atom();
+        missing_locator.locator = " ".to_string();
+        let mut bad_source = atom();
+        bad_source.source_id = "src-bbbbbbbbbbbb".to_string();
+        let mut unmarked_inferred = atom();
+        unmarked_inferred.evidence = "inferred".to_string();
+
+        let result = validate_atoms(
+            &[
+                bad_type,
+                bad_evidence,
+                missing_locator,
+                bad_source,
+                unmarked_inferred,
+            ],
+            &sources,
+        );
+        assert!(!result.ok);
+        assert_eq!(result.rejected.len(), 5);
+        assert!(result
+            .rejected
+            .iter()
+            .any(|item| item.reason.contains("type 不在白名单")));
+        assert!(result
+            .rejected
+            .iter()
+            .any(|item| item.reason.contains("evidence 不在白名单")));
+        assert!(result
+            .rejected
+            .iter()
+            .any(|item| item.reason.contains("locator 必填")));
+        assert!(result
+            .rejected
+            .iter()
+            .any(|item| item.reason.contains("source_id 不在本批 registry")));
+        assert!(result
+            .rejected
+            .iter()
+            .any(|item| item.reason.contains("AI推断")));
+
+        let mut marked = atom();
+        marked.evidence = "inferred".to_string();
+        marked.content = "AI推断：按材料口径可能每季度一次，需核实。".to_string();
+        assert!(validate_atoms(&[marked], &sources).ok);
+
+        let payload = serde_json::json!({
+            "schema": "omnidesk.atom.v1",
+            "atoms": [serde_json::to_value(atom()).unwrap()]
+        });
+        assert!(validate_atom_payload(&payload, &sources).ok);
+        let old_card_payload = serde_json::json!({"cards": []});
+        assert!(!validate_atom_payload(&old_card_payload, &sources).ok);
+    }
+
+    #[test]
+    fn atom_batches_split_at_char_limit_and_keep_content() {
+        let long_line = "甲".repeat(ATOM_BATCH_MAX_CHARS + 1);
+        let single = vec![("raw/长文.md".to_string(), long_line.clone())];
+        let batches = split_atom_batches(&single, "20261201");
+        assert_eq!(batches.len(), 2);
+        assert!(batches.iter().all(|batch| batch.chars <= ATOM_BATCH_MAX_CHARS));
+        let joined: String = batches
+            .iter()
+            .flat_map(|batch| batch.files.iter().map(|file| file.content.clone()))
+            .collect();
+        assert_eq!(joined, long_line);
+        assert_eq!(batches[0].batch_id, "b-20261201-01");
+        assert_eq!(batches[1].batch_id, "b-20261201-02");
+
+        let a = "乙".repeat(6000);
+        let b = "丙".repeat(6001);
+        let packed = vec![
+            ("raw/甲.md".to_string(), a),
+            ("raw/乙.md".to_string(), b),
+        ];
+        let batches = split_atom_batches(&packed, "20261201");
+        assert_eq!(batches.len(), 2);
+        assert_eq!(batches[0].chars, 6000);
+        assert_eq!(batches[1].chars, 6001);
+        assert_eq!(batches[0].files[0].relative_path, "raw/甲.md");
+        assert_eq!(batches[1].files[0].relative_path, "raw/乙.md");
+
+        let newline_heavy = format!("{}\n{}", "丁".repeat(10_000), "戊".repeat(10_000));
+        let batches = split_atom_batches(
+            &[("raw/分节.md".to_string(), newline_heavy.clone())],
+            "20261201",
+        );
+        assert!(batches.iter().all(|batch| batch.chars <= ATOM_BATCH_MAX_CHARS));
+        let joined: String = batches
+            .iter()
+            .flat_map(|batch| batch.files.iter().map(|file| file.content.clone()))
+            .collect();
+        assert_eq!(joined, newline_heavy);
+    }
+
+    #[test]
+    fn atom_staging_write_read_and_idempotent_skip() {
+        let root = root("atom-staging");
+        init_vault(&root).unwrap();
+        let sources = vec!["src-aaaaaaaaaaaa".to_string()];
+        let sha = vault_write::content_sha256("合成材料指纹");
+        let payload = serde_json::json!({
+            "schema": "omnidesk.atom.v1",
+            "batch_id": "b-20261201-01",
+            "atoms": [serde_json::to_value(atom()).unwrap()]
+        });
+        let first = stage_atom_batch(
+            &root,
+            "b-20261201-01",
+            &sha,
+            "2026-12-01T10:00:00+08:00",
+            &payload,
+            &sources,
+        );
+        assert!(first.ok, "{:?}", first.errors);
+        assert!(!first.skipped);
+        assert_eq!(first.atoms, 1);
+        assert_eq!(first.path, "staging/kb-extract/b-20261201-01.json");
+        assert!(root.join(&first.path).is_file());
+
+        let read_back = read_atom_staging(&root, "b-20261201-01").unwrap();
+        assert_eq!(read_back.schema, ATOM_SCHEMA);
+        assert_eq!(read_back.batch_id, "b-20261201-01");
+        assert_eq!(read_back.content_sha256, sha);
+        assert_eq!(read_back.atoms.len(), 1);
+
+        let mut changed = atom();
+        changed.title = "重复执行不应改写".to_string();
+        let second_payload = serde_json::json!({
+            "schema": "omnidesk.atom.v1",
+            "atoms": [serde_json::to_value(changed).unwrap()]
+        });
+        let second = stage_atom_batch(
+            &root,
+            "b-20261201-01",
+            &sha,
+            "2026-12-01T10:05:00+08:00",
+            &second_payload,
+            &sources,
+        );
+        assert!(second.ok, "{:?}", second.errors);
+        assert!(second.skipped);
+        let unchanged = read_atom_staging(&root, "b-20261201-01").unwrap();
+        assert_eq!(unchanged.atoms[0].title, "合成专项检查频次");
+
+        let new_sha = vault_write::content_sha256("合成材料指纹 v2");
+        let third = stage_atom_batch(
+            &root,
+            "b-20261201-01",
+            &new_sha,
+            "2026-12-01T10:10:00+08:00",
+            &second_payload,
+            &sources,
+        );
+        assert!(third.ok, "{:?}", third.errors);
+        assert!(!third.skipped);
+        let rewritten = read_atom_staging(&root, "b-20261201-01").unwrap();
+        assert_eq!(rewritten.content_sha256, new_sha);
+        assert_eq!(rewritten.atoms[0].title, "重复执行不应改写");
+
+        let invalid = serde_json::json!({"schema": "omnidesk.atom.v1", "atoms": []});
+        let rejected = stage_atom_batch(
+            &root,
+            "b-20261201-02",
+            &sha,
+            "2026-12-01T10:20:00+08:00",
+            &invalid,
+            &sources,
+        );
+        assert!(!rejected.ok);
+        assert!(!root.join("staging/kb-extract/b-20261201-02.json").exists());
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn atom_prepare_plan_reuses_selection_binds_sources_and_splits() {
+        let root = root("atom-plan");
+        init_vault(&root).unwrap();
+        seed_source(&root, "inbox/未登记.md", "合成收件箱材料。");
+        let big = "甲".repeat(ATOM_BATCH_MAX_CHARS + 1000);
+        let report = admit_raw_files(
+            &root,
+            &[
+                raw("大文件.md", big.as_bytes()),
+                raw("小文件.md", b"\xe5\xb0\x8f"),
+            ],
+            480,
+        );
+        assert!(report.ok, "{:?}", report.rejected);
+        let plan = prepare_atom_plan(&root, "20261201").unwrap();
+        assert!(plan.ok);
+        assert!(plan.batches.len() >= 2);
+        assert!(plan
+            .batches
+            .iter()
+            .all(|batch| batch.chars <= ATOM_BATCH_MAX_CHARS));
+        assert_eq!(plan.source_ids.len(), 2);
+        assert_eq!(plan.bindings.len(), 2);
+        let big_id = report
+            .admitted
+            .iter()
+            .find(|item| item.original_name == "大文件.md")
+            .map(|item| item.source_id.clone())
+            .unwrap();
+        assert!(plan
+            .batches
+            .iter()
+            .any(|batch| batch.source_ids.contains(&big_id)
+                && batch
+                    .files
+                    .iter()
+                    .any(|file| file.relative_path == "raw/大文件.md")));
+        assert!(plan
+            .unbound_files
+            .iter()
+            .any(|path| path == "inbox/未登记.md"));
+        let big_chunks: String = plan
+            .batches
+            .iter()
+            .flat_map(|batch| batch.files.iter())
+            .filter(|file| file.relative_path == "raw/大文件.md")
+            .map(|file| file.content.clone())
+            .collect();
+        assert_eq!(big_chunks, big);
+        assert_eq!(plan.skipped_processed, 0);
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn atom_extract_e2e_staging() {
+        let root = root("atom-e2e");
+        init_vault(&root).unwrap();
+        let env_input = std::env::var("OMNIDESK_ATOM_E2E_INPUT").ok();
+        let (files, sources, model_output, created_at) = if let Some(path) = env_input {
+            let text = fs::read_to_string(&path).expect("读取 atom e2e 输入失败");
+            let input: Value = serde_json::from_str(&text).expect("atom e2e 输入不是 JSON");
+            let mut files: Vec<(String, String)> = Vec::new();
+            for item in input["files"].as_array().cloned().unwrap_or_default() {
+                files.push((
+                    item["relative_path"].as_str().unwrap_or("").to_string(),
+                    item["content"].as_str().unwrap_or("").to_string(),
+                ));
+            }
+            let sources: Vec<String> = input["source_ids"]
+                .as_array()
+                .cloned()
+                .unwrap_or_default()
+                .into_iter()
+                .filter_map(|item| item.as_str().map(str::to_string))
+                .collect();
+            (
+                files,
+                sources,
+                input["model_output"].clone(),
+                input["created_at"].as_str().unwrap_or("").to_string(),
+            )
+        } else {
+            (
+                vec![
+                    (
+                        "raw/合成制度.md".to_string(),
+                        "第一章 总则\n合成单位每季度开展一次专项检查。\n".repeat(200),
+                    ),
+                    (
+                        "raw/合成纪要.md".to_string(),
+                        "合成纪要：检查组认为台账化管理有效，但复核环节仍需加强。\n".to_string(),
+                    ),
+                ],
+                vec!["src-aaaaaaaaaaaa".to_string()],
+                serde_json::json!({
+                    "schema": "omnidesk.atom.v1",
+                    "atoms": [serde_json::to_value(atom()).unwrap()]
+                }),
+                "2026-12-01T10:00:00+08:00".to_string(),
+            )
+        };
+        let batches = split_atom_batches(&files, "20261201");
+        assert!(!batches.is_empty());
+        let batch = &batches[0];
+        let staged = stage_atom_batch(
+            &root,
+            &batch.batch_id,
+            &batch.content_sha256,
+            &created_at,
+            &model_output,
+            &sources,
+        );
+        assert!(staged.ok, "{:?}", staged.errors);
+        assert!(!staged.skipped);
+        let reread = read_atom_staging(&root, &batch.batch_id).unwrap();
+        assert!(reread
+            .atoms
+            .iter()
+            .all(|item| ATOM_TYPES.contains(&item.kind.as_str())));
+        let staging_text_before =
+            fs::read_to_string(root.join(&staged.path)).expect("读取 atom 暂存失败");
+        let staging_sha_before = vault_write::content_sha256(&staging_text_before);
+        let repeated = stage_atom_batch(
+            &root,
+            &batch.batch_id,
+            &batch.content_sha256,
+            &created_at,
+            &model_output,
+            &sources,
+        );
+        assert!(repeated.ok, "{:?}", repeated.errors);
+        assert!(repeated.skipped);
+        let staging_text_after =
+            fs::read_to_string(root.join(&staged.path)).expect("读取 atom 暂存失败");
+        let staging_sha_after = vault_write::content_sha256(&staging_text_after);
+        assert_eq!(staging_sha_before, staging_sha_after);
+        if let Ok(out) = std::env::var("OMNIDESK_ATOM_E2E_OUT") {
+            let summary = serde_json::json!({
+                "root": root.display().to_string(),
+                "staging_path": staged.path,
+                "batch_id": batch.batch_id,
+                "content_sha256": batch.content_sha256,
+                "batches": batches.len(),
+                "batch_chars": batch.chars,
+                "atoms": reread.atoms.len(),
+                "atom_ids": reread.atoms.iter().map(|item| item.id.clone()).collect::<Vec<_>>(),
+                "repeated_skipped": repeated.skipped,
+                "schema": reread.schema,
+                "staging_sha_before": staging_sha_before,
+                "staging_sha_after": staging_sha_after,
+            });
+            fs::write(&out, serde_json::to_string_pretty(&summary).unwrap()).unwrap();
+        }
+        // 有外部输出请求时保留合成根，便于验证脚本重读暂存文件；
+        // 普通单测运行则立即清理。
+        if std::env::var("OMNIDESK_ATOM_E2E_OUT").is_err() {
+            let _ = fs::remove_dir_all(&root);
         }
     }
 
