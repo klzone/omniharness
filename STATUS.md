@@ -1,5 +1,13 @@
 # 执行状态
 
+## KUI-02 Knowledge Overview 全景首页（2026-12-01，Knowledge Intelligence UI 专项）
+
+- **依据（file fact）：** docs/plans/knowledge-intelligence-ui/06-implementation-plans.md 第 3 节；基线 771c3f5f1f（KUI-01）。实施由 Eco 子 Agent 完成，主 Agent 复跑验证并审核关键接入。
+- **改动（file fact）：** 新增 desktop/src/knowledgeTopicTree.ts（buildTopicTree 目录嵌套+目录内类型计数+审计按目录子树映射、typeCounts、relatedTypeCounts(links, notes)、observeSignals 六项信号+SIGNAL_THRESHOLDS 常量表[未校准标注]）、desktop/src/knowledgeTopicTree.test.mjs（9 用例）、desktop/src/shell/KnowledgeOverview.tsx（主题树主区懒展开+状态点+右栏关键状态/观察信号/最近演进/人工介入，<1024px 右栏折叠，<768px 竖导航转页头横向）；KnowledgeVaultPage.tsx 三页签改四项左导航（全景/探索[旧资产页]/AI 研究[禁用待 KUI-05]/治理[旧审核页]），默认页 overview，驾驶舱入口移除（KnowledgeDashboard.tsx 文件保留至 KUI-07 退役），并顺带移除仅驾驶舱使用的 taskRecords/rawAdmissions 加载。节点点击只经 onOpenAsset 进探索，不写 AI 上下文。
+- **验证（script，主 Agent 复跑）：** desktop node 全量 --test → 184 pass / 0 fail；npm run build → tsc 0 + vite build 通过。Eco 用 Vite 临时预览+合成数据在浏览器核过两栏布局/展开/状态点/空态（临时文件已清理）。
+- **口径与偏差：** 审计问题按目录子树映射（同目录多个 topic 叶子共享 warn 计数，非单篇精确匹配）；relatedTypeCounts 需同时传 notes（链接不带目标类型）；observeSignals 的 quality 入参保留但六项信号未读取（过期清单留 KUI-06）；真实现场人工验收（真实库主题计数对照）待实机。
+- **提交：** 1198b85b26 已推送 main。
+
 ## KUI-01 Context Bridge 实施（2026-12-01，Knowledge Intelligence UI 专项第一个实施 Plan）
 
 - **依据（file fact）：** docs/plans/knowledge-intelligence-ui/06-implementation-plans.md 第 2 节 + 07-decisions.md 12.1 用户裁决（Q2 localStorage per-thread、Q5 运行时强调色基线、全 Plan 串行）。实施由 Eco 子 Agent（deepseek-v4.1-flash-eco, high）完成，主 Agent 逐点核对关键接入代码。
