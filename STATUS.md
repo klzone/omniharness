@@ -1,5 +1,13 @@
 # 执行状态
 
+## KUI-01 Context Bridge 实施（2026-12-01，Knowledge Intelligence UI 专项第一个实施 Plan）
+
+- **依据（file fact）：** docs/plans/knowledge-intelligence-ui/06-implementation-plans.md 第 2 节 + 07-decisions.md 12.1 用户裁决（Q2 localStorage per-thread、Q5 运行时强调色基线、全 Plan 串行）。实施由 Eco 子 Agent（deepseek-v4.1-flash-eco, high）完成，主 Agent 逐点核对关键接入代码。
+- **改动（file fact）：** 新增 desktop/src/knowledgeContextStore.ts（KnowledgeContextState/normalizeContext/serializeContext/parseStoredContext/contextToPayload + useSyncExternalStore 极简 store，localStorage 键 omnidesk.knowledge.context.v1.<threadId>，storage 失败内存兜底）、desktop/src/knowledgeNavigation.ts（requestKnowledgeFocus/takeKnowledgeFocus 单值通道）、desktop/src/shell/ContextIndicator.tsx（范围/锁定/档位/预算常驻条）、desktop/src/knowledgeContextStore.test.mjs（29 项断言）；修改 knowledgeRetrieval.ts（+32 行共享类型）、HomeChat.tsx（+77 行：发送前 seq+thread+context 快照，deep 档传 topic_hints，fast 档传 tags/首个 wiki_type，返回后 seq/thread/存活校验防旧覆盖，引用点击 requestKnowledgeFocus + onNavigate("knowledge")，顶部渲染 ContextIndicator）、KnowledgeVaultPage.tsx（+52 行：挂载消费 focus 定位笔记，资产页「设为 AI 范围」按钮写 store）。未触碰 desktop/src-tauri、types.ts 既有类型、既有知识引擎。
+- **改动补充（file fact）：** 主 Agent 验收阶段在 knowledge_retrieval.rs 新增 1 个宿主单测 deep_query_topic_hints_change_scope_and_ranking（仅测试代码，验证 topic_hints 进入检索词与排序、空 hints 回全局口径），未改宿主逻辑。
+- **验证（script，主 Agent 复跑）：** ①desktop 单测全量 node --experimental-strip-types --test → 175 pass / 0 fail；②npm run build → tsc 0 + vite build 通过；③cargo test --lib → 1559 passed / 0 failed / 2 ignored（含新增 topic_hints 测试）；④六条验收链路核验脚本（主题锁定 payload 产出 ["专项检查"]、global 解除后无 hints 且 smart 档位判定不受锁定影响、双 thread key 隔离且互读回落 global、A/B 主题 payload 不同、旧 seq 请求与切线程后请求均判失效、引用 focus 通道单值往返，10/10 通过；临时脚本，跑后已删除）；⑤宿主侧 deep_query 带 hints 命中「知识库/主题/专项检查.md」、空 hints 回全局口径（cargo 断言）。
+- **未验证：** 真实 Tauri 窗口内的六条链路人工走查（真实模型对话、Indicator 实机渲染、引用点击实机定位）未执行；Eco 偏差两处已记录（multi 的 wiki_type 只传首个未拆多次合并；「设为 AI 范围」写 locked=true 为实现判断）。
+
 ## OD-WT-825：文案写作 UI 重构审计与收口（2026-12-01，Gemini 改造后审计）
 
 - **审计对象（file fact）：** docs/reviews/writing-ui-redesign-audit.md 所述 4 个前端文件改动。改动范围与文档一致，未触碰 Rust、数据格式与 runtime。

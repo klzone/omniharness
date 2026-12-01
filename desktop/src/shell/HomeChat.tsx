@@ -41,6 +41,9 @@ import {
   knowledgeTierNoticeText,
   type KnowledgeCitation,
 } from "../knowledgeRetrieval";
+import { contextToPayload, knowledgeContextStore } from "../knowledgeContextStore";
+import { requestKnowledgeFocus } from "../knowledgeNavigation";
+import { ContextIndicator } from "./ContextIndicator";
 import { currentEngineSubmitDecision } from "../engineAdmission";
 import {
   describeWorkIntent,
@@ -1088,6 +1091,30 @@ export function HomeChat({
   const [tipNote, setTipNote] = useState<{ id: string; text: string } | null>(null);
   /** OD-ARCH-141 S6：点击回答里的引用卡时，在对话内预览卡片正文。 */
   const [citationPreview, setCitationPreview] = useState<KnowledgeVaultNote | null>(null);
+  /** KUI-01：最近一轮知识检索的档位与深度预算；无数据时显示「—」。 */
+  const [knowledgeMeta, setKnowledgeMeta] = useState<{
+    mode: "fast" | "deep";
+    budgetUsed: number | null;
+    budgetCap: number | null;
+  } | null>(null);
+  /**
+   * KUI-01 旧请求失效：每次发送递增 seq；检索返回后与当前线程一起校验，
+   * 不一致就丢弃这次 knowledgeContext/citations，避免旧返回盖到新回答。
+   */
+  const sendSeqRef = useRef(0);
+  const threadKeyRef = useRef(threadKey);
+  threadKeyRef.current = threadKey;
+  const aliveRef = useRef(true);
+  // 知识库页「设为 AI 范围」写的是 store 的当前线程；这里把两边的线程键对齐。
+  useEffect(() => {
+    knowledgeContextStore.setThread(threadKey);
+  }, [threadKey]);
+  useEffect(() => {
+    aliveRef.current = true;
+    return () => {
+      aliveRef.current = false;
+    };
+  }, []);
   /** 已提交到宿主、引擎尚未返回任务号（冷启动可能数秒）。 */
   const [starting, setStarting] = useState(false);
   /** OD-ARCH-145 B：启动超过 2 分钟仍无任务时提示，不自动杀任务。 */
@@ -3089,6 +3116,15 @@ export function HomeChat({
     ): Promise<boolean> => {
       const text = raw.trim();
       if (!text || busy) return false;
+      // KUI-01：发送前固定本轮的 seq 与 thread 范围快照；后续只在仍属本轮时注入。
+      const seq = ++sendSeqRef.current;
+      const requestThreadKey = threadKey;
+      const requestContext = knowledgeContextStore.getContextFor(requestThreadKey);
+      const requestPayload = contextToPayload(requestContext);
+      const isCurrentRequest = () =>
+        aliveRef.current &&
+        seq === sendSeqRef.current &&
+        requestThreadKey === threadKeyRef.current;
       // 新的输入代表用户已经在对话里作答；未确认的「这条要记吗」随之收起。
       setNoteAsk(null);
       const decision = currentEngineSubmitDecision(text);
@@ -3430,7 +3466,7 @@ export function HomeChat({
           const classification = classifyQueryMode(text);
           if (classification.mode === "deep") {
             try {
-              const deep = await shell.knowledgeDeepQuery(text);
+              const deep = await shell.knowledgeDeepQuery(text, requestPayload.topic_hints);
               const assembled = knowledgeContextFor(null, [], deep);
               knowledgeContext = assembled.context;
               knowledgeCitations = assembled.citations;
@@ -3440,8 +3476,18 @@ export function HomeChat({
                 deep.gaps,
                 deep.sources_trace.filter((source) => source.excerpt.trim().length > 0).length,
               );
+              if (isCurrentRequest()) {
+                setKnowledgeMeta({
+                  mode: "deep",
+                  budgetUsed: deep.budget_used,
+                  budgetCap: deep.budget_cap,
+                });
+              }
             } catch (e) {
               knowledgeNotice = "知识库深度检索失败：" + String(e) + "；本轮未注入知识库上下文。";
+              if (isCurrentRequest()) {
+                setKnowledgeMeta({ mode: "deep", budgetUsed: null, budgetCap: null });
+              }
             }
           } else {
             const keyword = knowledgeSearchKeyword(text);
@@ -3451,8 +3497,9 @@ export function HomeChat({
               try {
                 const search = await shell.knowledgeVaultSearch({
                   keyword,
-                  tags: [],
+                  tags: requestPayload.filters.tags,
                   properties: [],
+                  wiki_type: requestPayload.filters.wiki_type || undefined,
                 });
                 // 宿主搜索是字面子串匹配，且会扫到 inbox/索引/用户笔记；这里只保留 AI 建的知识卡。
                 const cardHits = filterKnowledgeHits(search.hits);
@@ -3479,11 +3526,23 @@ export function HomeChat({
                     knowledgeCitations.length,
                   );
                 }
+                if (isCurrentRequest()) {
+                  setKnowledgeMeta({ mode: "fast", budgetUsed: null, budgetCap: null });
+                }
               } catch (e) {
                 knowledgeNotice = "知识库检索失败：" + String(e) + "；本轮未注入知识库上下文。";
+                if (isCurrentRequest()) {
+                  setKnowledgeMeta({ mode: "fast", budgetUsed: null, budgetCap: null });
+                }
               }
             }
           }
+        }
+        // 检索期间可能已卸载组件或切换线程；旧返回不得进入本轮提示词与引用。
+        if (!isCurrentRequest()) {
+          knowledgeContext = null;
+          knowledgeCitations = [];
+          knowledgeNotice = null;
         }
         // 提示词：普通对话发上下文本身；带预设的对话用同一套组装器把场景规则、
         // 期望章节与上文（上一轮对话）一起带进去。
@@ -3613,7 +3672,7 @@ export function HomeChat({
             },
             // OD-ARCH-069：记住本轮原文，供超时后「重发」用（不额外落盘）。
             sentText: text,
-            citations: knowledgeCitations,
+            citations: isCurrentRequest() ? knowledgeCitations : [],
             notice: [
               degraded ? "引擎会话已失效，这一轮改用新会话；下一轮会把上文补回去。" : null,
               // OD-ARCH-089：把本轮走的路与落盘结果说清楚，用户不必猜标签去哪了。
@@ -3668,7 +3727,7 @@ export function HomeChat({
         setStarting(false);
       }
     },
-    [busy, workspaceDir, resolveWorkspaceDir, refreshAdmission, messages, preset, projectDir, onTaskCreated, effectiveEngineSessionId, onEngineSessionId, replayNextTurn, activeTag],
+    [busy, workspaceDir, resolveWorkspaceDir, refreshAdmission, messages, preset, projectDir, onTaskCreated, effectiveEngineSessionId, onEngineSessionId, replayNextTurn, activeTag, threadKey],
   );
 
   /** 切换思考等级：沿用当前 provider/model，只改 reasoningEffort。 */
@@ -4386,6 +4445,13 @@ export function HomeChat({
           ) : null}
         </div>
       ) : null}
+      <ContextIndicator
+        threadId={threadKey}
+        mode={knowledgeMeta?.mode ?? null}
+        budgetUsed={knowledgeMeta?.budgetUsed ?? null}
+        budgetCap={knowledgeMeta?.budgetCap ?? null}
+        onModify={() => onNavigate("knowledge")}
+      />
       {maskerWarning ? (
         <div
           className="mb-2 flex shrink-0 items-start gap-2 border border-outline-variant/70 bg-surface-container-low px-3 py-2 text-[11.5px] text-on-surface-variant"
@@ -4716,6 +4782,9 @@ export function HomeChat({
                           data-testid="knowledge-citation"
                           onClick={() => {
                             setSendNote(null);
+                            // KUI-01：引用切换到知识库并定位；预览读取保留，切换后由资产页打开。
+                            requestKnowledgeFocus(citation.relative_path);
+                            onNavigate("knowledge");
                             void shell
                               .knowledgeVaultReadNote(citation.relative_path)
                               .then((note) => setCitationPreview(note))

@@ -32,6 +32,8 @@ import { KnowledgeStagingInbox } from "./KnowledgeStagingInbox";
 import { KnowledgeDashboard } from "./KnowledgeDashboard";
 import { KnowledgeReviewCenter } from "./KnowledgeReviewCenter";
 import { buildKnowledgeConflicts, countPendingReviews, rawFiles, wikiNotes } from "./knowledgeHub";
+import { knowledgeContextStore } from "../knowledgeContextStore";
+import { takeKnowledgeFocus } from "../knowledgeNavigation";
 
 type EditorMode = "edit" | "preview" | "raw";
 type HubPage = "dashboard" | "review" | "assets";
@@ -162,6 +164,8 @@ export function KnowledgeVaultPage({
   const [saveBusy, setSaveBusy] = useState(false);
   const [saveMessage, setSaveMessage] = useState<string | null>(null);
   const [saveError, setSaveError] = useState<string | null>(null);
+  /** KUI-01：把当前笔记显式设为 AI 检索范围后的一次性提示。 */
+  const [contextMessage, setContextMessage] = useState<string | null>(null);
   const [conflict, setConflict] = useState<string | null>(null);
   const [rereadBusy, setRereadBusy] = useState(false);
   // 草稿丢弃一律先走应用内确认：WebKitGTK 下 window.confirm 不阻塞，会静默丢草稿。
@@ -281,6 +285,7 @@ export function KnowledgeVaultPage({
       setNoteBusy(true);
       setNoteError(null);
       setSaveMessage(null);
+      setContextMessage(null);
       setSaveError(null);
       setConflict(null);
       setHistoryOpen(false);
@@ -322,6 +327,34 @@ export function KnowledgeVaultPage({
     },
     [dirty, selectedPath],
   );
+
+  /**
+   * KUI-01 引用定位：HomeChat 点击引用后切到本页，挂载时取走待处理路径并打开笔记。
+   * 图谱已打开时保留图谱；selectedPath 已由 loadNote 写入，图谱据此高亮。
+   */
+  useEffect(() => {
+    const pending = takeKnowledgeFocus();
+    if (!pending) return;
+    setHubPage("assets");
+    void loadNote(pending.relativePath, { focusLine: pending.line ?? null });
+  }, [loadNote]);
+
+  /** 把当前选中笔记写成显式 AI 范围：主题页用 topic，其余用 knowledge 路径。 */
+  const setSelectedNoteAsAiScope = useCallback(() => {
+    if (!selectedPath) return;
+    const normalized = selectedPath.replace(/\\/g, "/");
+    const isTopic = normalized.startsWith("知识库/主题/");
+    knowledgeContextStore.setContext({
+      scope: isTopic ? "topic" : "knowledge",
+      topic_paths: isTopic ? [selectedPath] : [],
+      knowledge_paths: isTopic ? [] : [selectedPath],
+      filters: { tags: [], wiki_types: [] },
+      locked: true,
+    });
+    setContextMessage(
+      (isTopic ? "已设为 AI 主题范围：" : "已设为 AI 知识点范围：") + selectedPath,
+    );
+  }, [selectedPath]);
 
   const loadScan = useCallback(async () => {
     setScanBusy(true);
@@ -1127,6 +1160,25 @@ export function KnowledgeVaultPage({
               >
                 新建笔记
               </button>
+            ) : null}
+            {hubPage === "assets" && selectedPath ? (
+              <button
+                className="rounded-lg border border-outline-variant/60 px-3 py-1.5 text-[11.5px] text-on-surface-variant hover:border-primary hover:text-primary disabled:opacity-45"
+                onClick={setSelectedNoteAsAiScope}
+                disabled={noteBusy}
+                data-testid="vault-set-ai-scope"
+              >
+                设为 AI 范围
+              </button>
+            ) : null}
+            {contextMessage ? (
+              <span
+                className="mono max-w-[320px] truncate text-[10px] text-primary"
+                role="status"
+                data-testid="vault-ai-scope-message"
+              >
+                {contextMessage}
+              </span>
             ) : null}
             <button
               className="rounded-lg border border-outline-variant/60 px-3 py-1.5 text-[11.5px] text-on-surface-variant hover:border-primary hover:text-primary disabled:opacity-45"

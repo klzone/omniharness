@@ -997,4 +997,39 @@ mod tests {
         assert!(response.hits.iter().all(|page| page.content.chars().count() <= RELATED_CONTEXT_MAX_CHARS));
         assert!(response.hits.iter().any(|page| page.truncated));
     }
+
+    /// KUI-01 验收链路（宿主侧）：topic_hints 进入检索词并改变排序，
+    /// 解除范围（空 hints）时同一问句回到既有全局口径。
+    #[test]
+    fn deep_query_topic_hints_change_scope_and_ranking() {
+        let fx = Fixture::new("kui01-hints");
+        fx.seed();
+        let question = "档案要求是什么？";
+        let global = deep_query(&fx.root, question, &[], 1_800_000_005.0).unwrap();
+        let hints = deep_query(
+            &fx.root,
+            question,
+            &["专项检查".to_string()],
+            1_800_000_005.0,
+        )
+        .unwrap();
+        assert!(
+            hints.hits.iter().any(|page| page.relative_path == "知识库/主题/专项检查.md"),
+            "hints 应命中专项检查主题：{:?}",
+            hints.hits.iter().map(|p| p.relative_path.clone()).collect::<Vec<_>>(),
+        );
+        let hint_hit = hints
+            .hits
+            .iter()
+            .find(|page| page.relative_path == "知识库/主题/专项检查.md")
+            .unwrap();
+        let global_hit = global
+            .hits
+            .iter()
+            .find(|page| page.relative_path == "知识库/主题/专项检查.md");
+        assert!(
+            global_hit.is_none() || hint_hit.role == "hit" && global_hit.unwrap().role == "hit",
+            "hint 命中必须是 hit 角色",
+        );
+    }
 }

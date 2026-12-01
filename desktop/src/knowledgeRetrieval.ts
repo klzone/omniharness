@@ -331,3 +331,35 @@ export function knowledgeTierNoticeText(
   const gap = gaps.length > 0 ? `；缺口 ${gaps.length} 项：${gaps[0]}` : "；未发现检索缺口";
   return `知识检索：${modeLabel}${reason}，引用 ${cited} 处${trace}${gap}。`;
 }
+
+/**
+ * KUI-01 Context Bridge 的共享类型。
+ *
+ * store 只持久化用户显式选择的范围、过滤条件与锁定状态；这里定义的字段同时是
+ * contextToPayload 的输入契约，避免 store 与检索层各写一套同名类型。
+ */
+export type KnowledgeScope = "global" | "topic" | "knowledge" | "multi" | "filtered";
+
+export interface KnowledgeContextFilters {
+  tags: string[];
+  wiki_types: string[];
+}
+
+export interface KnowledgeContextState {
+  scope: KnowledgeScope;
+  /** topic / multi 范围的主题页路径，例如「知识库/主题/专项检查.md」。 */
+  topic_paths: string[];
+  /** knowledge 范围的单篇路径；v1 发送时降级为其所属主题标题。 */
+  knowledge_paths: string[];
+  filters: KnowledgeContextFilters;
+  locked: boolean;
+}
+
+/** 发送给既有宿主命令的 payload：topic_hints 走深度档，filters 走快速档。 */
+export interface KnowledgeContextPayload {
+  topic_hints: string[];
+  filters: {
+    tags: string[];
+    wiki_type: string;
+  };
+}
