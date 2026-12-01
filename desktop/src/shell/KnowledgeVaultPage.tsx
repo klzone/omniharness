@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { host, shell } from "../api";
+import { Icon } from "../components/Icon";
 import type {
   KnowledgeAuditReport,
   KnowledgeGovernanceRecord,
@@ -19,7 +20,6 @@ import type {
   KnowledgeVaultSaveOutcome,
   KnowledgeVaultScan,
   KnowledgeVaultSearchResponse,
-  TaskRecordSummary,
   WikiConsolidationFailureSummary,
   WikiHistoryEntry,
 } from "../types";
@@ -29,14 +29,14 @@ import { ConfirmDialog } from "./ConfirmDialog";
 import { KnowledgeGraphView } from "./KnowledgeGraphView";
 import { KnowledgeIngestPanel } from "./KnowledgeIngestPanel";
 import { KnowledgeStagingInbox } from "./KnowledgeStagingInbox";
-import { KnowledgeDashboard } from "./KnowledgeDashboard";
+import { KnowledgeOverview } from "./KnowledgeOverview";
 import { KnowledgeReviewCenter } from "./KnowledgeReviewCenter";
 import { buildKnowledgeConflicts, countPendingReviews, rawFiles, wikiNotes } from "./knowledgeHub";
 import { knowledgeContextStore } from "../knowledgeContextStore";
 import { takeKnowledgeFocus } from "../knowledgeNavigation";
 
 type EditorMode = "edit" | "preview" | "raw";
-type HubPage = "dashboard" | "review" | "assets";
+type HubPage = "overview" | "review" | "assets";
 
 type VaultConfirm = {
   title: string;
@@ -204,8 +204,8 @@ export function KnowledgeVaultPage({
   // 已解析链接的跳转定位：行号在目标笔记加载后滚动并显示。
   const [focus, setFocus] = useState<VaultFocus | null>(null);
   const [focusNotice, setFocusNotice] = useState<string | null>(null);
-  // OD-KB-201 S3：三页主结构；图谱只在驾驶舱健康卡内打开。
-  const [hubPage, setHubPage] = useState<HubPage>("dashboard");
+  // KUI-02：页内四项导航；图谱入口保留在全景页头。
+  const [hubPage, setHubPage] = useState<HubPage>("overview");
   const [graphOpen, setGraphOpen] = useState(false);
   const [reviewQueue, setReviewQueue] = useState<"new" | "conflict">("new");
   const [inspectorOpen, setInspectorOpen] = useState(false);
@@ -214,7 +214,6 @@ export function KnowledgeVaultPage({
   const [reviewBusy, setReviewBusy] = useState(false);
   const [reviewError, setReviewError] = useState<string | null>(null);
   const [reviewMessage, setReviewMessage] = useState<string | null>(null);
-  const [rawAdmissions, setRawAdmissions] = useState<KnowledgeGovernanceRecord[]>([]);
   const [reviewDecisions, setReviewDecisions] = useState<KnowledgeGovernanceRecord[]>([]);
   const [governanceError, setGovernanceError] = useState<string | null>(null);
   const [quality, setQuality] = useState<KnowledgeQualityReport | null>(null);
@@ -226,8 +225,6 @@ export function KnowledgeVaultPage({
   const [consolidationFailures, setConsolidationFailures] =
     useState<WikiConsolidationFailureSummary | null>(null);
   const [consolidationFailuresError, setConsolidationFailuresError] = useState<string | null>(null);
-  const [taskRecords, setTaskRecords] = useState<TaskRecordSummary[]>([]);
-  const [taskError, setTaskError] = useState<string | null>(null);
   const [rawUploadBusy, setRawUploadBusy] = useState(false);
   const [rawUploadReport, setRawUploadReport] = useState<KnowledgeRawAdmitReport | null>(null);
   const [rawUploadError, setRawUploadError] = useState<string | null>(null);
@@ -401,24 +398,10 @@ export function KnowledgeVaultPage({
   const loadGovernance = useCallback(async () => {
     setGovernanceError(null);
     try {
-      const [admissions, decisions] = await Promise.all([
-        shell.knowledgeGovernanceList("raw_admissions"),
-        shell.knowledgeGovernanceList("review_decisions"),
-      ]);
-      setRawAdmissions(admissions);
+      const decisions = await shell.knowledgeGovernanceList("review_decisions");
       setReviewDecisions(decisions);
     } catch (error) {
       setGovernanceError(errText(error));
-    }
-  }, []);
-
-  const loadTaskRecords = useCallback(async () => {
-    setTaskError(null);
-    try {
-      const listing = await host.taskRecords(60);
-      setTaskRecords(listing.records);
-    } catch (error) {
-      setTaskError(errText(error));
     }
   }, []);
 
@@ -482,7 +465,6 @@ export function KnowledgeVaultPage({
       loadScan(),
       loadReview(),
       loadGovernance(),
-      loadTaskRecords(),
       loadQuality(),
       loadAudit(),
       loadRecentUpdates(),
@@ -492,7 +474,6 @@ export function KnowledgeVaultPage({
     loadScan,
     loadReview,
     loadGovernance,
-    loadTaskRecords,
     loadQuality,
     loadAudit,
     loadRecentUpdates,
@@ -690,7 +671,6 @@ export function KnowledgeVaultPage({
     void Promise.all([
       loadReview(),
       loadGovernance(),
-      loadTaskRecords(),
       loadQuality(),
       loadAudit(),
       loadRecentUpdates(),
@@ -701,7 +681,6 @@ export function KnowledgeVaultPage({
     status?.error,
     loadReview,
     loadGovernance,
-    loadTaskRecords,
     loadQuality,
     loadAudit,
     loadRecentUpdates,
@@ -1087,63 +1066,70 @@ export function KnowledgeVaultPage({
       scan.stats.skipped_depth
     : 0;
 
+  const navSections = [
+    { id: "overview", label: "全景", icon: "grid" },
+    { id: "assets", label: "探索", icon: "search" },
+    { id: "research", label: "AI 研究", icon: "chat" },
+    { id: "review", label: "治理", icon: "shield-check" },
+  ] as const;
+  const activeSection = graphOpen
+    ? "overview"
+    : hubPage === "assets"
+      ? "assets"
+      : hubPage === "review"
+        ? "review"
+        : "overview";
+  const selectSection = (section: (typeof navSections)[number]["id"]) => {
+    if (section === "research") return;
+    setGraphOpen(false);
+    setInspectorOpen(false);
+    if (section === "overview") setHubPage("overview");
+    if (section === "assets") setHubPage("assets");
+    if (section === "review") setHubPage("review");
+  };
+
   return (
     <main
-      className="mx-auto w-full max-w-[1280px] flex-1 min-h-0 flex flex-col gap-2.5 px-6 md:pl-28 md:pr-10 pb-5"
+      className="mx-auto w-full max-w-[1320px] flex-1 min-h-0 flex gap-2.5 px-6 md:pl-28 md:pr-10 pb-5"
       data-testid="knowledge-vault-page"
     >
+      <aside
+        className="hidden md:flex w-14 flex-none self-start flex-col gap-1 rounded-[16px] bg-[color:var(--od-neu-surface)] p-1.5 shadow-[var(--od-neu-raise-1)]"
+        aria-label="知识库导航"
+        data-testid="knowledge-nav-rail"
+      >
+        {navSections.map((item) => {
+          const active = activeSection === item.id;
+          const disabled = item.id === "research";
+          return (
+            <button
+              key={item.id}
+              type="button"
+              className={
+                "flex w-11 flex-col items-center gap-0.5 rounded-lg px-1 py-2 text-[9.5px] transition-colors " +
+                (active
+                  ? "bg-[color:var(--od-neu-accent-soft)] text-[color:var(--od-neu-accent-ink)]"
+                  : disabled
+                    ? "text-[color:var(--od-neu-ink-3)]/50"
+                    : "text-[color:var(--od-neu-ink-3)] hover:text-primary")
+              }
+              onClick={() => selectSection(item.id)}
+              disabled={disabled}
+              aria-current={active ? "page" : undefined}
+              title={disabled ? "AI 研究将在 KUI-05 实施" : item.label}
+              data-testid={`knowledge-nav-${item.id}`}
+            >
+              <Icon name={item.icon} className="h-4 w-4" />
+              <span className="w-full truncate text-center">{item.label}</span>
+            </button>
+          );
+        })}
+      </aside>
+      <div className="flex-1 min-w-0 min-h-0 flex flex-col gap-2.5">
       <header className="flex-none rounded-[16px] bg-[color:var(--od-neu-surface)] px-5 py-3.5 shadow-[var(--od-neu-raise-1)]">
         <div className="flex flex-wrap items-center gap-2">
           <h1 className="font-headline-md text-[22px] font-bold text-[color:var(--od-neu-ink)]">知识库</h1>
-          <div
-            className="ml-2 flex items-center gap-0.5 rounded-lg bg-[color:var(--od-neu-sunken)] p-0.5 shadow-[var(--od-neu-inset-1)]"
-            role="tablist"
-            aria-label="知识库页面"
-          >
-            {(
-              [
-                ["dashboard", "知识驾驶舱"],
-                ["review", "知识审核"],
-                ["assets", "知识资产"],
-              ] as const
-            ).map(([page, label]) => (
-              <button
-                key={page}
-                role="tab"
-                aria-selected={hubPage === page}
-                data-testid={`hub-tab-${page}`}
-                className={
-                  "rounded-md px-3.5 py-1 text-[11.5px] " +
-                  (hubPage === page
-                    ? "bg-[color:var(--od-neu-accent-soft)] text-[color:var(--od-neu-accent-ink)]"
-                    : "text-on-surface-variant hover:text-primary")
-                }
-                onClick={() => {
-                  setHubPage(page);
-                  setGraphOpen(false);
-                  setInspectorOpen(false);
-                }}
-              >
-                {label}
-                {page === "review" && pendingReviewCount > 0 ? (
-                  <span className="ml-1 rounded-full bg-amber-100 px-1.5 py-0.5 mono text-[9px] text-amber-800">
-                    {pendingReviewCount}
-                  </span>
-                ) : null}
-              </button>
-            ))}
-          </div>
           <div className="ml-auto flex flex-wrap items-center gap-2">
-            {hubPage === "dashboard" ? (
-              <button
-                className="rounded-lg border border-outline-variant/60 px-3 py-1.5 text-[11.5px] text-on-surface-variant hover:border-primary hover:text-primary disabled:opacity-45"
-                onClick={() => void refreshHubData()}
-                disabled={scanBusy || !status?.configured || !!status?.error}
-                data-testid="dashboard-refresh"
-              >
-                {scanBusy ? "刷新中…" : "刷新数据"}
-              </button>
-            ) : null}
             {hubPage === "review" ? (
               <KnowledgeIngestPanel onApplied={() => {
                   void loadScan();
@@ -1227,6 +1213,40 @@ export function KnowledgeVaultPage({
               知识库设置
             </button>
           </div>
+        </div>
+        <div className="mt-2 flex gap-1 md:hidden" role="tablist" aria-label="知识库页面">
+          {navSections.map((item) => {
+            const active = activeSection === item.id;
+            const disabled = item.id === "research";
+            return (
+              <button
+                key={item.id}
+                type="button"
+                role="tab"
+                aria-selected={active}
+                disabled={disabled}
+                title={disabled ? "AI 研究将在 KUI-05 实施" : item.label}
+                className={
+                  "flex items-center gap-1 rounded-lg px-2.5 py-1.5 text-[10.5px] " +
+                  (active
+                    ? "bg-[color:var(--od-neu-accent-soft)] text-[color:var(--od-neu-accent-ink)]"
+                    : disabled
+                      ? "text-[color:var(--od-neu-ink-3)]/50"
+                      : "text-[color:var(--od-neu-ink-2)]")
+                }
+                onClick={() => selectSection(item.id)}
+                data-testid={`knowledge-nav-mobile-${item.id}`}
+              >
+                <Icon name={item.icon} className="h-3.5 w-3.5" />
+                {item.label}
+                {item.id === "review" && pendingReviewCount > 0 ? (
+                  <span className="rounded-full bg-amber-100 px-1.5 mono text-[9px] text-amber-800">
+                    {pendingReviewCount}
+                  </span>
+                ) : null}
+              </button>
+            );
+          })}
         </div>
         <div
           className="mt-2 rounded-xl bg-surface-container-low px-3 py-2 text-[11px] leading-relaxed text-on-surface-variant ring-1 ring-outline-variant/30"
@@ -1339,9 +1359,9 @@ export function KnowledgeVaultPage({
                 type="button"
                 className="ml-auto rounded-lg border border-outline-variant/60 px-3 py-1.5 text-[11px] text-on-surface-variant hover:border-primary hover:text-primary"
                 onClick={() => setGraphOpen(false)}
-                data-testid="graph-back-dashboard"
+                data-testid="graph-back-overview"
               >
-                返回驾驶舱
+                返回全景
               </button>
             </div>
             <div className="min-h-0 flex-1">
@@ -1359,14 +1379,12 @@ export function KnowledgeVaultPage({
               />
             </div>
           </section>
-        ) : hubPage === "dashboard" ? (
-          <KnowledgeDashboard
+        ) : hubPage === "overview" ? (
+          <KnowledgeOverview
             scan={scan}
             index={index}
             reviewItems={reviewItems}
             conflicts={conflicts}
-            taskRecords={taskRecords}
-            rawAdmissions={rawAdmissions}
             quality={quality}
             qualityError={qualityError}
             audit={audit}
@@ -1375,13 +1393,13 @@ export function KnowledgeVaultPage({
             recentUpdatesError={recentUpdatesError}
             consolidationFailures={consolidationFailures}
             consolidationFailuresError={consolidationFailuresError}
-            loadingError={governanceError ?? taskError ?? qualityError}
+            loadingError={governanceError}
+            indexBusy={indexBusy}
+            scanBusy={scanBusy}
             onOpenReview={(queue) => {
               setReviewQueue(queue);
               setHubPage("review");
             }}
-            onOpenAssets={() => setHubPage("assets")}
-            onOpenGraph={() => setGraphOpen(true)}
             onOpenAsset={(path) => {
               setHubPage("assets");
               const file = scan?.files.find((entry) => entry.relative_path === path);
@@ -1391,10 +1409,9 @@ export function KnowledgeVaultPage({
                 void loadNote(path);
               }
             }}
+            onOpenGraph={() => setGraphOpen(true)}
             onRebuildIndex={() => void rebuildIndex()}
             onRefresh={() => void refreshHubData()}
-            onRefreshQuality={() => void loadQuality()}
-            onRefreshAudit={() => void loadAudit()}
           />
         ) : hubPage === "review" ? (
           <div className="flex-1 min-h-0 flex flex-col gap-2">
@@ -2546,6 +2563,7 @@ export function KnowledgeVaultPage({
         }}
         testId="vault-confirm"
       />
+      </div>
     </main>
   );
 }
