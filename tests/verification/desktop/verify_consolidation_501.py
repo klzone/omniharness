@@ -78,6 +78,7 @@ def static_checks() -> None:
     check("apply_failure_continues", "单个 op 失败不中断" in module or "失败不中断后续" in module)
     check("apply_sync_index", "sync_wiki_index(root)" in module)
     check("apply_quality_check", "knowledge_quality::check_expiry" in module)
+    check("apply_audit_issues", "pub issues: Vec<knowledge_quality::AuditIssue>" in module and "knowledge_quality::audit_targets" in module)
     check("report_path", 'consolidation-{}.json' in module and 'wiki_writer::HISTORY_DIR' in module)
     check("governance_kind_used", "KIND_CONSOLIDATION" in module)
     check("review_hook", "decide_consolidation" in review and "apply_reviewed_operation" in review)
@@ -239,6 +240,8 @@ def e2e_checks() -> None:
             check("report_file_exists", report_path.is_file(), str(report_path))
             stored_report = json.loads(report_path.read_text(encoding="utf-8"))
             check("report_self_contained", all(key in stored_report for key in ("counts", "diffs", "failures", "report_path", "kplan_sha256")))
+            check("report_audit_issues", "issues" in report and isinstance(report["issues"], list))
+            check("stored_report_audit_issues", "issues" in stored_report and isinstance(stored_report["issues"], list))
             check("report_counts_match_replay", stored_report["counts"] == summary["replay"]["counts"],
                   f"{stored_report['counts']} / {summary['replay']['counts']}")
             check("governance_recorded", report["governance_recorded"] is True)

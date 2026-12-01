@@ -111,6 +111,9 @@ pub struct RawAdmitReport {
     pub index_updated: bool,
     pub index_path: String,
     pub errors: Vec<String>,
+    /// Plan 7：准入成功后与索引.md 的轻量对账（additive，不改变准入结果）。
+    #[serde(default)]
+    pub audit_issues: Vec<crate::knowledge_quality::AuditIssue>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -1224,6 +1227,7 @@ pub fn admit_raw_files_with_policy(
             ));
         }
     }
+    report.audit_issues = crate::knowledge_quality::reconcile_admitted_with_index(root, &report.admitted);
     report.ok = report.errors.is_empty() && !report.admitted.is_empty();
     report
 }

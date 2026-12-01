@@ -6466,6 +6466,26 @@ fn knowledge_quality_report(
     )
 }
 
+/// Plan 7：手动全库审计。只派生既有索引与 Frontmatter 数据，不写知识库。
+#[tauri::command(async)]
+fn knowledge_audit_run(
+    state: State<'_, SharedHost>,
+) -> Result<knowledge_quality::KnowledgeAuditReport, String> {
+    let paths = {
+        let host = state.lock().unwrap();
+        host.paths.clone()
+    };
+    let offset = worklog_offset_minutes(&state);
+    let root = configured_vault_root(&paths)?;
+    let config = knowledge_quality::load_config(&paths.config)?;
+    knowledge_quality::audit_vault(
+        &root,
+        task_shell::now_secs() as i64,
+        offset,
+        config.expiry_days,
+    )
+}
+
 // ---------------------------------------------------------------------------
 // 知识关联 IPC（OD-KM-507）
 //
@@ -11592,6 +11612,7 @@ pub fn run() {
             knowledge_review_decide,
             knowledge_conflict_resolve,
             knowledge_quality_report,
+            knowledge_audit_run,
             thread_store_load,
             thread_store_save,
             thread_store_delete,

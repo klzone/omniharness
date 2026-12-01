@@ -216,6 +216,9 @@ pub struct ConsolidationApplyReport {
     pub index_issue: Option<String>,
     pub quality_expired: usize,
     pub quality_issue: Option<String>,
+    /// Plan 7：本次 target 页及一跳邻接的审计清单（additive）。
+    #[serde(default)]
+    pub issues: Vec<knowledge_quality::AuditIssue>,
     pub governance_recorded: bool,
     pub governance_error: Option<String>,
     pub report_error: Option<String>,
@@ -1210,6 +1213,28 @@ pub fn apply_consolidation(
         Err(e) => (0, Some(format!("过期检查失败：{e}"))),
     };
 
+    let audit_targets: Vec<String> = kplan
+        .operations
+        .iter()
+        .map(|op| op.target.clone())
+        .collect();
+    let audit_issues = match knowledge_quality::audit_targets(
+        root,
+        &audit_targets,
+        now_unix,
+        utc_offset_minutes,
+        threshold,
+    ) {
+        Ok(report) => report.issues,
+        Err(error) => vec![knowledge_quality::AuditIssue {
+            kind: knowledge_quality::AUDIT_KIND_INDEX_ISSUE.to_string(),
+            severity: knowledge_quality::AUDIT_SEVERITY_WARN.to_string(),
+            subject: crate::knowledge_ingest::INDEX_REL.to_string(),
+            detail: format!("整合后审计失败：{error}"),
+            location: crate::knowledge_ingest::INDEX_REL.to_string(),
+        }],
+    };
+
     let mut report = ConsolidationApplyReport {
         ok: failures.is_empty(),
         batch_id: kplan.batch_id.clone(),
@@ -1226,6 +1251,7 @@ pub fn apply_consolidation(
         index_issue,
         quality_expired,
         quality_issue,
+        issues: audit_issues,
         governance_recorded: false,
         governance_error: None,
         report_error: None,
