@@ -56,6 +56,14 @@ pub struct IndexNote {
     /// Frontmatter 里声明的别名，保留原始大小写。
     #[serde(default)]
     pub aliases: Vec<String>,
+    /// Wiki 页类型（topic/entity/method/case/question/concept）。
+    /// 非 Wiki 页为空；旧索引快照缺少该字段时按空串读取。
+    #[serde(default)]
+    pub wiki_type: String,
+    /// Frontmatter `sources` 声明的 source_id 列表，按声明顺序去重。
+    /// 缺失时为空，不影响旧快照反序列化。
+    #[serde(default)]
+    pub sources: Vec<String>,
 }
 
 /// 一条已解析的引用。
@@ -669,12 +677,29 @@ fn build_index_inner(
         }
         let doc = parse_note(&note.content);
         warnings += doc.warnings.len();
+        let lines = note.content.split_inclusive('\n').count();
+        let wiki_type = crate::wiki_page::resolve_wiki_type(&file.relative_path, &doc);
+        if !wiki_type.is_empty()
+            && crate::wiki_page::is_over_long_page(note.bytes, lines)
+        {
+            issues.push(IndexIssue {
+                relative_path: file.relative_path.clone(),
+                code: "wiki_page_too_long".to_string(),
+                message: format!(
+                    "Wiki 页超过拆页阈值（{} 字节 / {} 行，阈值 {} 字节 / {} 行）；读取不受影响，建议拆分",
+                    note.bytes,
+                    lines,
+                    crate::wiki_page::WIKI_MAX_BYTES,
+                    crate::wiki_page::WIKI_MAX_LINES
+                ),
+            });
+        }
         notes.push(LoadedNote {
             path: file.relative_path.clone(),
             file_name: file.file_name.clone(),
             sha256: note.sha256.clone(),
             bytes: note.bytes,
-            lines: note.content.split_inclusive('\n').count(),
+            lines,
             doc,
         });
         if notes.len() >= INDEX_MAX_NOTES {
@@ -808,6 +833,7 @@ fn finish_snapshot(
             .iter()
             .filter(|l| l.status == RESOLVED && l.target_path.as_deref() == Some(n.path.as_str()) && l.source_path != n.path)
             .count();
+        let (wiki_type, sources) = crate::wiki_page::wiki_meta(&n.path, &n.doc);
         out_notes.push(IndexNote {
             relative_path: n.path.clone(),
             file_name: n.file_name.clone(),
@@ -819,6 +845,8 @@ fn finish_snapshot(
             lines: n.lines,
             tags: n.doc.tags.clone(),
             aliases: n.doc.aliases.clone(),
+            wiki_type,
+            sources,
         });
     }
     out_notes.sort_by(|a, b| a.relative_path.cmp(&b.relative_path));

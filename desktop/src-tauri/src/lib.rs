@@ -86,6 +86,7 @@ pub mod vault_open;
 pub mod vault_search;
 pub mod vault_write;
 pub mod vault_archive;
+pub mod wiki_page;
 pub mod worklog;
 pub mod worklog_records;
 pub mod worklog_migrate;

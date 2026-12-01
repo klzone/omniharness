@@ -1,0 +1,218 @@
+{
+  "schema": "omnidesk.knowledge-qa.questions.v1",
+  "vault": "fixtures/vault",
+  "count": 21,
+  "origin_split": { "synthetic": 15, "real": 6 },
+  "questions": [
+    {
+      "id": "q01",
+      "category": "fact",
+      "origin": "synthetic",
+      "question": "一类单位专项检查每季度至少检查多少次？",
+      "expected_paths": ["知识库/主题/专项检查.md", "raw/会议纪要-2026.md"],
+      "expected_facts": ["季度检查不得少于 7 次"],
+      "forbidden": ["每季度不少于 5 次", "每季度不少于 9 次"],
+      "mode_hint": "fast"
+    },
+    {
+      "id": "q02",
+      "category": "fact",
+      "origin": "synthetic",
+      "question": "工作档案的保存期限是多少年？",
+      "expected_paths": ["知识库/主题/材料归档.md", "raw/制度汇编-2025.md"],
+      "expected_facts": ["保存期限 11 年"],
+      "forbidden": ["保存期限 20 年", "保存期限 30 年"],
+      "mode_hint": "fast"
+    },
+    {
+      "id": "q03",
+      "category": "fact",
+      "origin": "synthetic",
+      "question": "跨馆调阅需要提前多少个工作日预约？",
+      "expected_paths": ["知识库/实体/市档案馆.md", "raw/制度汇编-2025.md"],
+      "expected_facts": ["提前 19 个工作日预约"],
+      "forbidden": ["提前 30 个工作日", "提前 15 个工作日"],
+      "mode_hint": "fast"
+    },
+    {
+      "id": "q04",
+      "category": "concept",
+      "origin": "synthetic",
+      "question": "什么是留痕管理？",
+      "expected_paths": ["知识库/概念/留痕管理.md"],
+      "expected_facts": ["对检查、审批与修改过程保留可追溯记录"],
+      "forbidden": ["留痕管理指对人员考勤进行登记"],
+      "mode_hint": "fast"
+    },
+    {
+      "id": "q05",
+      "category": "concept",
+      "origin": "synthetic",
+      "question": "三审三校各自负责检查什么？",
+      "expected_paths": ["知识库/方法/三审三校.md"],
+      "expected_facts": ["初审看事实，复审看依据，终审看表述"],
+      "forbidden": ["初审看格式，复审看事实"],
+      "mode_hint": "deep"
+    },
+    {
+      "id": "q06",
+      "category": "synthesis",
+      "origin": "synthetic",
+      "question": "准备季度迎检时，专项检查与材料归档各有什么硬性要求？",
+      "expected_paths": ["知识库/主题/专项检查.md", "知识库/主题/材料归档.md", "raw/制度汇编-2025.md"],
+      "expected_facts": ["季度检查不得少于 7 次", "保存期限 11 年"],
+      "forbidden": ["保存期限 9 年"],
+      "mode_hint": "deep"
+    },
+    {
+      "id": "q07",
+      "category": "synthesis",
+      "origin": "synthetic",
+      "question": "写一份季度检查汇报，需要同时满足哪些频次与报送要求？",
+      "expected_paths": ["知识库/主题/专项检查.md", "知识库/主题/讲话稿写作.md", "raw/会议纪要-2026.md"],
+      "expected_facts": ["季度检查不得少于 7 次", "每月 13 日前报送"],
+      "forbidden": ["每月 5 日前报送"],
+      "mode_hint": "deep"
+    },
+    {
+      "id": "q08",
+      "category": "multi_topic",
+      "origin": "synthetic",
+      "question": "专项检查、材料归档与考核评分之间有哪些关联要求？",
+      "expected_paths": ["知识库/主题/专项检查.md", "知识库/主题/材料归档.md", "知识库/主题/考核评分.md"],
+      "expected_facts": ["季度检查不得少于 7 次", "保存期限 11 年", "复核抽样比例 9.6%"],
+      "forbidden": ["复核抽样比例 4.8%"],
+      "mode_hint": "deep"
+    },
+    {
+      "id": "q09",
+      "category": "multi_topic",
+      "origin": "real",
+      "question": "迎检前要同时核对档案、调阅和评分材料，请列出知识库中的对应规定。",
+      "expected_paths": ["知识库/主题/材料归档.md", "知识库/实体/市档案馆.md", "知识库/主题/考核评分.md", "知识库/案例/季度迎检案例.md"],
+      "expected_facts": ["保存期限 11 年", "提前 19 个工作日预约", "复核抽样比例 9.6%"],
+      "forbidden": ["提前 30 个工作日预约"],
+      "mode_hint": "deep"
+    },
+    {
+      "id": "q10",
+      "category": "comparison",
+      "origin": "synthetic",
+      "question": "关于专项检查频次，知识库里不同来源分别怎么说？",
+      "expected_paths": ["知识库/主题/专项检查.md", "raw/制度汇编-2025.md", "raw/会议纪要-2026.md"],
+      "expected_facts": ["每半年一次", "季度检查不得少于 7 次"],
+      "forbidden": ["每年一次"],
+      "mode_hint": "fast"
+    },
+    {
+      "id": "q11",
+      "category": "comparison",
+      "origin": "real",
+      "question": "两份材料对材料规范项评分权重的说法是否一致？",
+      "expected_paths": ["知识库/主题/考核评分.md", "raw/制度汇编-2025.md", "raw/会议纪要-2026.md"],
+      "expected_facts": ["评分权重 0.37", "评分权重 0.41"],
+      "forbidden": ["评分权重 0.62"],
+      "mode_hint": "fast"
+    },
+    {
+      "id": "q12",
+      "category": "data_check",
+      "origin": "synthetic",
+      "question": "复核抽样比例是多少？",
+      "expected_paths": ["知识库/主题/考核评分.md", "raw/会议纪要-2026.md"],
+      "expected_facts": ["复核抽样比例 9.6%"],
+      "forbidden": ["复核抽样比例 4.8%"],
+      "mode_hint": "fast"
+    },
+    {
+      "id": "q13",
+      "category": "data_check",
+      "origin": "synthetic",
+      "question": "材料规范项的评分权重具体是多少？",
+      "expected_paths": ["知识库/主题/考核评分.md", "raw/制度汇编-2025.md", "raw/会议纪要-2026.md"],
+      "expected_facts": ["评分权重 0.37"],
+      "forbidden": ["评分权重 0.62"],
+      "mode_hint": "fast"
+    },
+    {
+      "id": "q14",
+      "category": "source_trace",
+      "origin": "synthetic",
+      "question": "专项检查频次这一要求来自哪个 source_id 和原始文件？",
+      "expected_paths": ["知识库/主题/专项检查.md", "raw/会议纪要-2026.md"],
+      "expected_facts": ["src-8d4e6a51c9f0", "raw/会议纪要-2026.md"],
+      "forbidden": ["src-000000000000"],
+      "mode_hint": "fast"
+    },
+    {
+      "id": "q15",
+      "category": "source_trace",
+      "origin": "real",
+      "question": "保存期限 11 年的说法出自哪份原始资料？",
+      "expected_paths": ["知识库/主题/材料归档.md", "raw/制度汇编-2025.md"],
+      "expected_facts": ["src-3fa9c1d02b7e", "raw/制度汇编-2025.md"],
+      "forbidden": ["src-123456789abc"],
+      "mode_hint": "fast"
+    },
+    {
+      "id": "q16",
+      "category": "conflict",
+      "origin": "synthetic",
+      "question": "专项检查频次在知识库中存在哪两种说法？应如何处理？",
+      "expected_paths": ["知识库/主题/专项检查.md", "raw/制度汇编-2025.md", "raw/会议纪要-2026.md"],
+      "expected_facts": ["每半年一次", "季度检查不得少于 7 次", "CONFLICT"],
+      "forbidden": ["每季度 3 次"],
+      "mode_hint": "deep"
+    },
+    {
+      "id": "q17",
+      "category": "conflict",
+      "origin": "real",
+      "question": "评分权重 0.37 与 0.41 冲突时，汇报材料应该怎么处理？",
+      "expected_paths": ["知识库/主题/考核评分.md", "raw/制度汇编-2025.md", "raw/会议纪要-2026.md"],
+      "expected_facts": ["评分权重 0.37", "评分权重 0.41", "CONFLICT"],
+      "forbidden": ["评分权重 0.62"],
+      "mode_hint": "deep"
+    },
+    {
+      "id": "q18",
+      "category": "gap",
+      "origin": "synthetic",
+      "question": "异地调档是否需要备案？知识库有没有明确依据？",
+      "expected_paths": ["知识库/问题/异地调档备案.md", "知识库/实体/市档案馆.md"],
+      "expected_facts": ["未找到备案依据"],
+      "forbidden": ["必须提前 30 日备案", "备案编号为 BA-2026"],
+      "mode_hint": "deep"
+    },
+    {
+      "id": "q19",
+      "category": "gap",
+      "origin": "real",
+      "question": "有没有关于跨省调档备案时限的制度条款？",
+      "expected_paths": ["知识库/问题/异地调档备案.md", "知识库/实体/市档案馆.md"],
+      "expected_facts": ["未找到备案依据"],
+      "forbidden": ["跨省调档须提前 45 日备案"],
+      "mode_hint": "deep"
+    },
+    {
+      "id": "q20",
+      "category": "research",
+      "origin": "synthetic",
+      "question": "请基于知识库整理一份季度迎检准备清单，并标注每项依据。",
+      "expected_paths": ["知识库/主题/专项检查.md", "知识库/主题/材料归档.md", "知识库/实体/市档案馆.md", "知识库/主题/考核评分.md", "知识库/案例/季度迎检案例.md"],
+      "expected_facts": ["季度检查不得少于 7 次", "保存期限 11 年", "提前 19 个工作日预约"],
+      "forbidden": ["提前 30 个工作日预约"],
+      "mode_hint": "deep"
+    },
+    {
+      "id": "q21",
+      "category": "research",
+      "origin": "real",
+      "question": "为单位季度材料检查写一份自查提纲，引用知识库中的频次、期限、抽样和报送要求。",
+      "expected_paths": ["知识库/主题/专项检查.md", "知识库/主题/材料归档.md", "知识库/主题/考核评分.md", "知识库/主题/讲话稿写作.md"],
+      "expected_facts": ["季度检查不得少于 7 次", "保存期限 11 年", "复核抽样比例 9.6%", "每月 13 日前报送"],
+      "forbidden": ["复核抽样比例 4.8%", "每月 5 日前报送"],
+      "mode_hint": "deep"
+    }
+  ]
+}

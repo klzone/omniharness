@@ -1290,6 +1290,12 @@ fn sync_cards_from_workspace(
         let expected = crate::vault_write::content_sha256(&original_index);
         match crate::vault_write::save_note(&root, index_rel, &next, &expected) {
             Ok(_) => {
+                if let Err(e) = crate::knowledge_ingest::sync_wiki_index(&root) {
+                    report.errors.push(SyncIssue {
+                        relative_path: index_rel.to_string(),
+                        reason: format!("Wiki 索引小节更新失败：{e}"),
+                    });
+                }
                 // 只有索引也落盘后才删除暂存卡，避免「卡进了库、索引没进」的半套状态。
                 for (relative_path, source) in synced_sources {
                     if let Err(e) = fs::remove_file(&source) {

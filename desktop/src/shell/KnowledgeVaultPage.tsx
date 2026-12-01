@@ -84,11 +84,51 @@ function parseTags(raw: string): string[] {
     .filter(Boolean);
 }
 
+const WIKI_TYPE_LABELS: Record<string, string> = {
+  topic: "主题",
+  entity: "实体",
+  method: "方法",
+  case: "案例",
+  question: "问题",
+  concept: "概念",
+};
+
+function wikiTypeLabel(kind: string): string {
+  return WIKI_TYPE_LABELS[kind] ?? "";
+}
+
+/** 未构建关系索引时按目录给出徽标；Frontmatter 声明的类型优先见索引节点。 */
+function wikiTypeFromPath(relativePath: string): string {
+  for (const [dir, kind] of [
+    ["知识库/主题/", "topic"],
+    ["知识库/实体/", "entity"],
+    ["知识库/方法/", "method"],
+    ["知识库/案例/", "case"],
+    ["知识库/问题/", "question"],
+    ["知识库/概念/", "concept"],
+  ] as const) {
+    if (relativePath.startsWith(dir)) return kind;
+  }
+  return "";
+}
+
+function WikiTypeBadge({ kind }: { kind: string }) {
+  const label = wikiTypeLabel(kind);
+  if (!label) return null;
+  return (
+    <span className="ml-1.5 inline-flex rounded bg-surface-container-low px-1 py-px align-middle mono text-[9px] font-normal text-primary">
+      {label}
+    </span>
+  );
+}
+
 /**
  * 知识库分页（OD-KB-001 P2-S04/P2-S05）。
  *
  * 设计参考（screenshots-design-inspiration，2026-10-26）：Evernote 的左列表、
  * 中正文、右辅助信息三栏，以及 Notion 的轻量页面树与低装饰行内操作。
+ * Plan 3 类型筛选（screenshots-design-inspiration，2026-12-01）：参考 Wonder 的知识库检索条
+ * 与 Clay 的三栏知识浏览，类型筛选用紧凑下拉贴在标签筛选旁，资产行只用低装饰小徽标承载类型。
  *
  * 只调用宿主已校验的知识库命令；不访问网络、不读附件正文、不写本地缓存。
  * 草稿只保存在组件内存里：切换笔记或离开页面必须先确认，重启不会恢复草稿。
@@ -125,6 +165,7 @@ export function KnowledgeVaultPage({
 
   const [keyword, setKeyword] = useState("");
   const [tagFilter, setTagFilter] = useState("");
+  const [wikiTypeFilter, setWikiTypeFilter] = useState("");
   const [propertyKey, setPropertyKey] = useState("");
   const [propertyValue, setPropertyValue] = useState("");
   const [searchBusy, setSearchBusy] = useState(false);
@@ -692,6 +733,7 @@ export function KnowledgeVaultPage({
       const result = await shell.knowledgeVaultSearch({
         keyword: keyword.trim(),
         tags: parseTags(tagFilter),
+        wiki_type: wikiTypeFilter,
         properties: propertyKey.trim()
           ? [{ key: propertyKey.trim(), value: propertyValue.trim() }]
           : [],
@@ -707,6 +749,7 @@ export function KnowledgeVaultPage({
   const clearSearch = () => {
     setKeyword("");
     setTagFilter("");
+    setWikiTypeFilter("");
     setPropertyKey("");
     setPropertyValue("");
     setSearchError(null);
@@ -770,6 +813,16 @@ export function KnowledgeVaultPage({
 
   const wikiFiles = wikiNotes(scan);
   const rawFileList = rawFiles(scan);
+  const wikiTypeByPath = useMemo(
+    () =>
+      new Map(
+        (index?.notes ?? []).map((note) => [
+          note.relative_path,
+          note.wiki_type || wikiTypeFromPath(note.relative_path),
+        ]),
+      ),
+    [index],
+  );
   const otherAttachments = (scan?.files ?? []).filter(
     (file) => file.kind === "attachment" && !file.relative_path.startsWith("raw/"),
   );
@@ -1128,7 +1181,15 @@ export function KnowledgeVaultPage({
                         data-testid="vault-note-item"
                         data-path={file.relative_path}
                       >
-                        <span className="block text-[12px] font-medium break-words">{file.file_name}</span>
+                        <span className="block text-[12px] font-medium break-words">
+                          {file.file_name}
+                          <WikiTypeBadge
+                            kind={
+                              wikiTypeByPath.get(file.relative_path) ??
+                              wikiTypeFromPath(file.relative_path)
+                            }
+                          />
+                        </span>
                         <span className="block mono text-[9.5px] text-outline break-all">
                           {file.relative_path}
                         </span>
@@ -1968,6 +2029,24 @@ export function KnowledgeVaultPage({
                   placeholder="项目, 待办"
                   data-testid="vault-search-tags"
                 />
+                <label className="mt-2 block text-[10px] text-outline" htmlFor="vault-search-wiki-type">
+                  Wiki 类型
+                </label>
+                <select
+                  id="vault-search-wiki-type"
+                  className="mt-1 w-full rounded-lg border border-outline-variant/50 bg-white px-2 py-1.5 text-[11px]"
+                  value={wikiTypeFilter}
+                  onChange={(event) => setWikiTypeFilter(event.target.value)}
+                  data-testid="vault-search-wiki-type"
+                >
+                  <option value="">全部类型</option>
+                  <option value="topic">主题</option>
+                  <option value="entity">实体</option>
+                  <option value="method">方法</option>
+                  <option value="case">案例</option>
+                  <option value="question">问题</option>
+                  <option value="concept">概念</option>
+                </select>
                 <div className="mt-2 grid grid-cols-2 gap-1.5">
                   <div>
                     <label className="block text-[10px] text-outline" htmlFor="vault-search-property-key">

@@ -37,7 +37,8 @@ pub const PARSE_STATUS_FAILED: &str = "failed";
 pub const INDEX_REL: &str = "知识库/索引.md";
 /// 卡片正文上限。建卡规范提示模型写 320 字内，宿主保留约 100 字容差。
 pub const CARD_MAX_CHARS: usize = 420;
-pub const INDEX_TEMPLATE: &str = "# 知识库索引\n\n## 概念\n\n## 方法\n\n## 原始资料\n";
+pub const INDEX_TEMPLATE: &str =
+    "# 知识库索引\n\n## 概念\n\n## 方法\n\n## 原始资料\n\n## Wiki 页\n";
 
 /// Plan 2：原子知识暂存目录（vault 根相对路径）。
 pub const ATOM_SCHEMA: &str = "omnidesk.atom.v1";
@@ -1429,6 +1430,81 @@ fn append_index_lines(index: &str, entries: &[(String, String)]) -> String {
     out
 }
 
+/// 一次「Wiki 页」小节同步的结果。
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
+pub struct WikiIndexSync {
+    /// 是否有文件写入。内容未变化时不重写，避免无意义的 mtime 变化。
+    pub changed: bool,
+    /// 本次列入小节的 Wiki 页数。
+    pub pages: usize,
+    pub index_path: String,
+}
+
+/// 从当前库文件重建索引.md 的「Wiki 页」小节。
+///
+/// 只列 知识库/主题、实体、案例、问题 下的页面；概念/方法卡已经在既有小节，
+/// 不重复。Frontmatter 缺失或解析失败时按目录推断类型，sources 缺失不影响。
+/// 其余小节原样保留，写入走同一原子写入通道并带旧版本哈希校验。
+pub fn sync_wiki_index(root: &Path) -> Result<WikiIndexSync, String> {
+    let scan = knowledge_vault::scan_vault(root, None)?;
+    let mut pages: Vec<(String, String)> = Vec::new();
+    for file in &scan.files {
+        if file.kind != "note" || !crate::wiki_page::in_wiki_index_section(&file.relative_path) {
+            continue;
+        }
+        let note = knowledge_vault::read_vault_note(root, &file.relative_path)
+            .map_err(|e| format!("读取 Wiki 页失败（{}）：{}", file.relative_path, e))?;
+        let doc = vault_note::parse_note(&note.content);
+        let frontmatter = crate::wiki_page::parse_wiki_frontmatter(&doc);
+        let title = if frontmatter.title.trim().is_empty() {
+            file.file_name
+                .rsplit_once('.')
+                .map(|(stem, _)| stem.to_string())
+                .unwrap_or_else(|| file.file_name.clone())
+        } else {
+            frontmatter.title.clone()
+        };
+        let kind = crate::wiki_page::resolve_wiki_type(&file.relative_path, &doc);
+        if kind.is_empty() {
+            continue;
+        }
+        let line = crate::wiki_page::wiki_index_line(
+            &title,
+            &kind,
+            &doc.tags,
+            &crate::wiki_page::summary_from_body(&doc.body),
+            &file.relative_path,
+        );
+        pages.push((file.relative_path.clone(), line));
+    }
+    pages.sort_by(|a, b| a.0.cmp(&b.0));
+    let rows: Vec<String> = pages.into_iter().map(|(_, line)| line).collect();
+
+    let index_path = root.join(INDEX_REL);
+    let exists = index_path.is_file();
+    let original = if exists {
+        fs::read_to_string(&index_path)
+            .map_err(|e| format!("读取知识库索引失败（{}）：{}", index_path.display(), e))?
+    } else {
+        INDEX_TEMPLATE.to_string()
+    };
+    let next = crate::wiki_page::apply_wiki_section(&original, &rows);
+    let changed = next != original;
+    if changed {
+        if exists {
+            let expected = vault_write::content_sha256(&original);
+            vault_write::save_note(root, INDEX_REL, &next, &expected)?;
+        } else {
+            vault_write::create_note(root, INDEX_REL, &next)?;
+        }
+    }
+    Ok(WikiIndexSync {
+        changed,
+        pages: rows.len(),
+        index_path: index_path.display().to_string(),
+    })
+}
+
 pub fn apply_payload(root: &Path, result: &Value, scan: &VaultScan) -> ApplyReport {
     let index = fs::read_to_string(root.join(INDEX_REL)).unwrap_or_else(|_| INDEX_TEMPLATE.to_string());
     let validation = validate_payload(result, &index, scan);
@@ -1461,7 +1537,12 @@ pub fn apply_payload(root: &Path, result: &Value, scan: &VaultScan) -> ApplyRepo
         let next = append_index_lines(&index, &entries);
         let expected = vault_write::content_sha256(&index);
         match vault_write::save_note(root, INDEX_REL, &next, &expected) {
-            Ok(_) => report.index_updated = true,
+            Ok(_) => {
+                report.index_updated = true;
+                if let Err(e) = sync_wiki_index(root) {
+                    report.errors.push(format!("Wiki 索引小节更新失败：{e}"));
+                }
+            }
             Err(e) => {
                 report.errors.push(format!("索引更新失败：{e}"));
                 for card in &report.created {
@@ -1906,6 +1987,7 @@ pub fn smoke_search(root: &Path, keyword: &str) -> Result<usize, String> {
             keyword: keyword.to_string(),
             tags: Vec::new(),
             properties: Vec::new(),
+            wiki_type: String::new(),
         },
     )?;
     Ok(response.hits.len())
@@ -3631,6 +3713,284 @@ mod tests {
         } else {
             let _ = fs::remove_dir_all(&vault_root);
             let _ = fs::remove_dir_all(&legacy_root);
+        }
+    }
+
+    fn index_section<'a>(index: &'a str, heading: &str) -> &'a str {
+        let start = index
+            .lines()
+            .position(|line| line.trim() == heading)
+            .map(|line| {
+                index
+                    .lines()
+                    .take(line)
+                    .map(|l| l.len() + 1)
+                    .sum::<usize>()
+            });
+        let Some(start) = start else { return "" };
+        let rest = &index[start..];
+        let end = rest
+            .lines()
+            .skip(1)
+            .position(|line| line.trim_start().starts_with("## "))
+            .map(|offset| {
+                rest.lines()
+                    .take(offset + 1)
+                    .map(|line| line.len() + 1)
+                    .sum::<usize>()
+            })
+            .unwrap_or(rest.len());
+        &rest[..end]
+    }
+
+    #[test]
+    fn wiki_index_section_lists_new_pages_and_keeps_legacy_sections() {
+        let root = root("wiki-index");
+        init_vault(&root).unwrap();
+        seed_source(
+            &root,
+            "知识库/主题/专项检查.md",
+            "---\ntype: topic\ntitle: 专项检查\ntags: [监督, 专项检查]\nsources: [src-ab12cdef3456]\n---\n\n一类单位专项检查频次、程序与档案要求。\n",
+        );
+        seed_source(
+            &root,
+            "知识库/实体/市档案馆.md",
+            "---\ntitle: 市档案馆\n---\n\n档案保存与调阅的主体。\n",
+        );
+        seed_source(
+            &root,
+            "知识库/案例/季度迎检案例.md",
+            "---\ntype: case\n---\n\n一次合成迎检经历。\n",
+        );
+        seed_source(
+            &root,
+            "知识库/问题/异地调档是否需备案.md",
+            "---\ntype: question\n---\n\n未找到备案依据。\n",
+        );
+        // 旧卡：零迁移，仍在既有小节，不重复进 Wiki 页。
+        seed_source(
+            &root,
+            "知识库/概念/留痕管理.md",
+            "---\ntags: [监督]\ndate: 2026-11-19\n---\n\n旧概念卡正文。\n",
+        );
+        seed_source(
+            &root,
+            "知识库/方法/旧方法卡.md",
+            "---\ntags: [方法]\ndate: 2026-11-19\n---\n\n旧方法卡正文。\n",
+        );
+        // 先把旧索引写成没有 Wiki 小节、但有既有行的形态。
+        fs::write(
+            root.join(INDEX_REL),
+            "# 知识库索引\n\n## 概念\n- [留痕管理](概念/留痕管理.md) | 标签：监督 | 旧卡\n\n## 方法\n\n## 原始资料\n",
+        )
+        .unwrap();
+        let before = fs::read_to_string(root.join(INDEX_REL)).unwrap();
+
+        let sync = sync_wiki_index(&root).unwrap();
+        assert!(sync.changed);
+        assert_eq!(sync.pages, 4, "{sync:?}");
+        let after = fs::read_to_string(root.join(INDEX_REL)).unwrap();
+        assert!(after.contains("## 概念\n- [留痕管理](概念/留痕管理.md) | 标签：监督 | 旧卡"));
+        assert!(after.contains("## 方法") && after.contains("## 原始资料"));
+        let wiki = index_section(&after, "## Wiki 页");
+        assert!(wiki.contains("[专项检查](<主题/专项检查.md>) | type：topic"));
+        assert!(wiki.contains("type：entity"));
+        assert!(wiki.contains("type：case"));
+        assert!(wiki.contains("type：question"));
+        assert!(wiki.contains("一类单位专项检查频次"));
+        assert!(!wiki.contains("概念/留痕管理.md"), "{wiki}");
+        assert!(!wiki.contains("方法/旧方法卡.md"), "{wiki}");
+
+        // 幂等：内容一致时不重写、不改原文。
+        let second = sync_wiki_index(&root).unwrap();
+        assert!(!second.changed);
+        assert_eq!(fs::read_to_string(root.join(INDEX_REL)).unwrap(), after);
+
+        // 新增主题页后再次同步只增量替换小节，旧行仍不动。
+        seed_source(
+            &root,
+            "知识库/主题/材料归档.md",
+            "---\ntitle: 材料归档\n---\n\n保存期限 11 年。\n",
+        );
+        let third = sync_wiki_index(&root).unwrap();
+        assert!(third.changed && third.pages == 5);
+        let final_index = fs::read_to_string(root.join(INDEX_REL)).unwrap();
+        assert!(final_index.contains("材料归档"));
+        assert!(final_index.contains("## 概念\n- [留痕管理](概念/留痕管理.md)"));
+        let _ = fs::remove_dir_all(&root);
+        let _ = before;
+    }
+
+    #[test]
+    fn wiki_types_e2e_summary() {
+        let root = root("wiki-types-e2e");
+        init_vault(&root).unwrap();
+        let long_body = "长页正文。".repeat(8_000);
+        seed_source(
+            &root,
+            "知识库/主题/专项检查.md",
+            "---\nschema: omnidesk.wiki.v1\ntype: topic\ntitle: 专项检查\ntags: [监督, 专项检查]\nsources: [src-3fa9c1d02b7e]\n---\n\n一类单位专项检查频次、程序与档案要求。\n\n## 要点\n- 季度检查不得少于 7 次。\n",
+        );
+        seed_source(
+            &root,
+            "知识库/主题/材料归档.md",
+            "---\ntitle: 材料归档\n---\n\n保存期限 11 年。\n",
+        );
+        seed_source(
+            &root,
+            "知识库/主题/超长页.md",
+            &format!("---\ntype: topic\ntitle: 超长页\n---\n\n{long_body}\n"),
+        );
+        seed_source(
+            &root,
+            "知识库/主题/行数超限.md",
+            &format!("---\ntype: topic\ntitle: 行数超限\n---\n\n{}", "一行。\n".repeat(1_250)),
+        );
+        seed_source(
+            &root,
+            "知识库/实体/市档案馆.md",
+            "---\ntype: entity\ntitle: 市档案馆\nsources: [src-3fa9c1d02b7e]\n---\n\n市域档案保存主体。\n",
+        );
+        seed_source(
+            &root,
+            "知识库/方法/材料核对流程.md",
+            "---\ntype: method\ntitle: 材料核对流程\n---\n\n逐项核对制度条款。\n",
+        );
+        seed_source(
+            &root,
+            "知识库/案例/季度迎检案例.md",
+            "---\ntype: case\ntitle: 季度迎检案例\n---\n\n一次合成迎检经历。\n",
+        );
+        seed_source(
+            &root,
+            "知识库/问题/异地调档备案.md",
+            "---\ntype: question\ntitle: 异地调档备案\n---\n\n未找到备案依据。\n",
+        );
+        seed_source(
+            &root,
+            "知识库/概念/留痕管理.md",
+            "---\ntags: [概念, 监督]\ndate: 2026-11-19\n---\n\n留痕管理是对检查、审批与修改过程保留可追溯记录的工作方式。\n",
+        );
+        seed_source(
+            &root,
+            "知识库/方法/三审三校.md",
+            "---\ntags: [方法]\ndate: 2026-11-19\n---\n\n三审三校：初审看事实，复审看依据，终审看表述。\n",
+        );
+        seed_source(&root, "raw/制度汇编-2025.md", "# 合成制度\n\n季度检查不得少于 7 次。\n");
+        seed_source(&root, "notes/普通笔记.md", "不属于 Wiki。\n");
+        // 旧索引：保留既有小节，且没有 Wiki 页小节。
+        fs::write(
+            root.join(INDEX_REL),
+            "# 知识库索引\n\n## 概念\n- [留痕管理](概念/留痕管理.md) | 标签：概念, 监督 | 旧卡\n\n## 方法\n- [三审三校](方法/三审三校.md) | 标签：方法 | 旧卡\n\n## 原始资料\n",
+        )
+        .unwrap();
+
+        let legacy_hash = fs::read(root.join("知识库/概念/留痕管理.md")).unwrap();
+        let legacy_sha = crate::sha256::sha256_hex(&legacy_hash);
+        let scan = knowledge_vault::scan_vault(&root, None).unwrap();
+        let index = crate::vault_index::build_from_scan(
+            &root,
+            &scan,
+            crate::vault_index::IndexBuildOptions::default(),
+            1_700_000_000,
+        );
+        assert!(index.complete, "{:#?}", index.issues);
+        let long_issues: Vec<&crate::vault_index::IndexIssue> = index
+            .issues
+            .iter()
+            .filter(|issue| issue.code == "wiki_page_too_long")
+            .collect();
+        assert_eq!(long_issues.len(), 2, "{:#?}", index.issues);
+
+        let expected: &[(&str, &str)] = &[
+            ("知识库/主题/专项检查.md", "topic"),
+            ("知识库/主题/材料归档.md", "topic"),
+            ("知识库/主题/超长页.md", "topic"),
+            ("知识库/主题/行数超限.md", "topic"),
+            ("知识库/实体/市档案馆.md", "entity"),
+            ("知识库/方法/材料核对流程.md", "method"),
+            ("知识库/案例/季度迎检案例.md", "case"),
+            ("知识库/问题/异地调档备案.md", "question"),
+            ("知识库/概念/留痕管理.md", "concept"),
+            ("知识库/方法/三审三校.md", "method"),
+        ];
+        for &(path, kind) in expected {
+            let note = index
+                .notes
+                .iter()
+                .find(|note| note.relative_path == path)
+                .unwrap_or_else(|| panic!("缺少 {path}"));
+            assert_eq!(note.wiki_type, kind, "{path}");
+        }
+        let topic = index
+            .notes
+            .iter()
+            .find(|note| note.relative_path == "知识库/主题/专项检查.md")
+            .unwrap();
+        assert_eq!(topic.sources, vec!["src-3fa9c1d02b7e"]);
+        let concept = index
+            .notes
+            .iter()
+            .find(|note| note.relative_path == "知识库/概念/留痕管理.md")
+            .unwrap();
+        assert!(concept.sources.is_empty());
+        assert_eq!(concept.tags, vec!["概念", "监督"]);
+
+        let mut filters = Vec::new();
+        for kind in ["topic", "entity", "method", "case", "question", "concept"] {
+            let response = vault_search::search_scanned(
+                &root,
+                &scan.files,
+                &SearchQuery {
+                    wiki_type: kind.to_string(),
+                    ..Default::default()
+                },
+            );
+            filters.push(serde_json::json!({
+                "wiki_type": kind,
+                "paths": response.hits.iter().map(|hit| hit.relative_path.clone()).collect::<Vec<_>>(),
+            }));
+        }
+
+        let sync = sync_wiki_index(&root).unwrap();
+        assert!(sync.changed);
+        assert_eq!(sync.pages, 7, "{sync:?}");
+        let second = sync_wiki_index(&root).unwrap();
+        assert!(!second.changed);
+
+        if let Ok(path) = std::env::var("OMNIDESK_WIKI_E2E_OUT") {
+            let summary = serde_json::json!({
+                "root": root.display().to_string(),
+                "complete": index.complete,
+                "fingerprint": index.fingerprint,
+                "notes": index.notes.iter().map(|note| serde_json::json!({
+                    "relative_path": note.relative_path,
+                    "wiki_type": note.wiki_type,
+                    "sources": note.sources,
+                    "tags": note.tags,
+                    "aliases": note.aliases,
+                    "bytes": note.bytes,
+                    "lines": note.lines,
+                    "sha256": note.sha256,
+                })).collect::<Vec<_>>(),
+                "issues": index.issues.iter()
+                    .filter(|issue| issue.code == "wiki_page_too_long")
+                    .map(|issue| issue.relative_path.clone())
+                    .collect::<Vec<_>>(),
+                "filters": filters,
+                "sync": {
+                    "changed": sync.changed,
+                    "pages": sync.pages,
+                    "second_changed": second.changed,
+                },
+                "legacy": {
+                    "relative_path": "知识库/概念/留痕管理.md",
+                    "sha256": legacy_sha,
+                },
+            });
+            fs::write(path, serde_json::to_string_pretty(&summary).unwrap()).unwrap();
+        } else {
+            let _ = fs::remove_dir_all(&root);
         }
     }
 }

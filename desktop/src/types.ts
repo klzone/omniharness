@@ -519,6 +519,8 @@ export interface KnowledgeVaultSearchQuery {
   keyword: string;
   tags: string[];
   properties: KnowledgeVaultPropertyFilter[];
+  /** Plan 3：Wiki 页类型过滤（topic/entity/method/case/question/concept）；空串不过滤。 */
+  wiki_type?: string;
 }
 
 export interface KnowledgeVaultSearchHit {
@@ -528,6 +530,8 @@ export interface KnowledgeVaultSearchHit {
   sha256: string;
   match_areas: string[];
   tags: string[];
+  /** Plan 3：该笔记解析出的 Wiki 类型；非 Wiki 页为空串。 */
+  wiki_type: string;
   property_count: number;
   warning_count: number;
   snippet: string | null;
@@ -688,6 +692,10 @@ export interface KnowledgeVaultIndexNote {
   tags: string[];
   /** Frontmatter 别名（保留原始大小写）。 */
   aliases: string[];
+  /** Plan 3：Wiki 页类型；非 Wiki 页为空串。旧索引快照缺该字段时为空串。 */
+  wiki_type: string;
+  /** Plan 3：Frontmatter sources 声明的 source_id 列表。 */
+  sources: string[];
 }
 
 /** 一条引用的解析状态。只有 resolved 且 target_path 非空时才能跳转。 */

@@ -418,3 +418,168 @@ fn unsupported_syntax_is_reported_and_original_text_stays() {
         "# A\n\n[文字][标签] 与 [^1] 与 <a href=\"x.md\">x</a> 与 [[未闭合\n\n正常 [[B]]\n"
     );
 }
+
+fn wiki_note<'a>(index: &'a LinkIndex, path: &str) -> &'a IndexNote {
+    index
+        .notes
+        .iter()
+        .find(|note| note.relative_path == path)
+        .unwrap_or_else(|| panic!("缺少笔记 {path}: {:#?}", index.notes))
+}
+
+/// Plan 3：五类 Wiki 页 + 旧卡的混合库。
+fn wiki_vault(tag: &str) -> PathBuf {
+    let root = temp_vault(tag);
+    write(
+        &root,
+        "知识库/主题/专项检查.md",
+        "---\nschema: omnidesk.wiki.v1\ntype: topic\ntitle: 专项检查\ntags: [监督, 专项检查]\nupdated: 2026-12-01\nsources: [src-ab12cdef3456, src-9876fedc]\n---\n\n一类单位专项检查频次、程序与档案要求。\n",
+    );
+    write(
+        &root,
+        "知识库/实体/市档案馆.md",
+        "---\ntitle: 市档案馆\nsources: [src-entity0001]\n---\n\n档案保存与调阅的主体。\n",
+    );
+    write(
+        &root,
+        "知识库/方法/三审三校.md",
+        "---\ntype: method\ntitle: 三审三校\n---\n\n材料审核流程。\n",
+    );
+    write(
+        &root,
+        "知识库/案例/季度迎检案例.md",
+        "---\ntype: case\n---\n\n一次合成迎检经历。\n",
+    );
+    write(
+        &root,
+        "知识库/问题/异地调档是否需备案.md",
+        "---\ntype: question\n---\n\n未找到备案依据。\n",
+    );
+    write(
+        &root,
+        "知识库/概念/留痕管理.md",
+        "---\ntags: [监督, 留痕]\ndate: 2026-11-19\n---\n\n旧概念卡正文。\n",
+    );
+    write(
+        &root,
+        "知识库/方法/旧方法卡.md",
+        "---\ntags: [方法]\ndate: 2026-11-19\n---\n\n旧方法卡正文。\n",
+    );
+    write(&root, "notes/普通笔记.md", "# 普通\n\n不属于 Wiki。\n");
+    write(&root, "知识库/索引.md", "# 知识库索引\n\n## 概念\n\n## 方法\n\n## 原始资料\n");
+    root
+}
+
+#[test]
+fn index_records_wiki_type_and_sources_for_five_page_types() {
+    let root = wiki_vault("wiki-types");
+    let index = build(&root);
+    assert!(index.complete, "{:#?}", index.issues);
+
+    let topic = wiki_note(&index, "知识库/主题/专项检查.md");
+    assert_eq!(topic.wiki_type, "topic");
+    assert_eq!(topic.sources, vec!["src-ab12cdef3456", "src-9876fedc"]);
+    assert_eq!(topic.tags, vec!["监督", "专项检查"]);
+    assert_eq!(topic.aliases, Vec::<String>::new());
+
+    // 缺 type 时按目录推断，sources 单独声明仍然保留。
+    let entity = wiki_note(&index, "知识库/实体/市档案馆.md");
+    assert_eq!(entity.wiki_type, "entity");
+    assert_eq!(entity.sources, vec!["src-entity0001"]);
+
+    assert_eq!(wiki_note(&index, "知识库/方法/三审三校.md").wiki_type, "method");
+    assert_eq!(wiki_note(&index, "知识库/案例/季度迎检案例.md").wiki_type, "case");
+    assert_eq!(
+        wiki_note(&index, "知识库/问题/异地调档是否需备案.md").wiki_type,
+        "question"
+    );
+
+    // 旧卡与新目录语义一致：零迁移也能得到可筛选的类型。
+    let concept = wiki_note(&index, "知识库/概念/留痕管理.md");
+    assert_eq!(concept.wiki_type, "concept");
+    assert!(concept.sources.is_empty());
+    assert_eq!(concept.tags, vec!["监督", "留痕"]);
+    let legacy_method = wiki_note(&index, "知识库/方法/旧方法卡.md");
+    assert_eq!(legacy_method.wiki_type, "method");
+    assert!(legacy_method.sources.is_empty());
+
+    let plain = wiki_note(&index, "notes/普通笔记.md");
+    assert_eq!(plain.wiki_type, "");
+    assert!(plain.sources.is_empty());
+}
+
+#[test]
+fn legacy_card_parsing_is_unchanged_by_wiki_fields() {
+    let root = wiki_vault("wiki-legacy");
+    let card_path = "知识库/概念/留痕管理.md";
+    let before = fs::read(root.join(card_path)).unwrap();
+    let index = build(&root);
+    let note = wiki_note(&index, card_path);
+
+    // 旧字段仍按原口径生成。
+    assert_eq!(note.file_name, "留痕管理.md");
+    assert_eq!(note.lines, 6);
+    assert_eq!(note.tags, vec!["监督", "留痕"]);
+    assert!(note.aliases.is_empty());
+    assert_eq!(note.bytes, before.len() as u64);
+    assert_eq!(note.sha256, crate::sha256::sha256_hex(&before));
+    // 新增字段只在索引节点上补默认值，原文一个字节都没改。
+    assert_eq!(fs::read(root.join(card_path)).unwrap(), before);
+    assert_eq!(note.wiki_type, "concept");
+    assert!(note.sources.is_empty());
+}
+
+#[test]
+fn wiki_fields_are_stable_across_rebuilds() {
+    let root = wiki_vault("wiki-stable");
+    let first = build(&root);
+    let second = build(&root);
+    assert_eq!(first.fingerprint, second.fingerprint);
+    assert_eq!(first.notes, second.notes);
+    assert_eq!(first.stats, second.stats);
+    // 旧索引快照缺少新增字段时按默认值反序列化，不丢关系。
+    let legacy_json = r#"{"relative_path":"notes/A.md","file_name":"A.md","sha256":"ab","bytes":10,"backlink_count":0,"outlink_count":0,"orphan":true,"lines":3,"tags":[],"aliases":[]}"#;
+    let note: IndexNote = serde_json::from_str(legacy_json).unwrap();
+    assert_eq!(note.wiki_type, "");
+    assert!(note.sources.is_empty());
+}
+
+#[test]
+fn long_wiki_pages_are_flagged_but_still_indexed() {
+    let root = temp_vault("wiki-long");
+    let body = "长页正文。".repeat(20_000);
+    write(
+        &root,
+        "知识库/主题/超长页.md",
+        &format!("---\ntype: topic\ntitle: 超长页\n---\n\n{body}\n"),
+    );
+    let lines = "一行。\n".repeat(1_250);
+    write(
+        &root,
+        "知识库/问题/行数超限.md",
+        &format!("---\ntype: question\ntitle: 行数超限\n---\n\n{lines}"),
+    );
+    write(&root, "notes/同样长但不是 Wiki.md", &body);
+    let index = build(&root);
+
+    let long_note = wiki_note(&index, "知识库/主题/超长页.md");
+    assert!(long_note.bytes > crate::wiki_page::WIKI_MAX_BYTES);
+    let flagged: Vec<&IndexIssue> = index
+        .issues
+        .iter()
+        .filter(|issue| issue.code == "wiki_page_too_long")
+        .collect();
+    assert_eq!(flagged.len(), 2, "{:#?}", index.issues);
+    assert!(flagged
+        .iter()
+        .any(|issue| issue.relative_path == "知识库/主题/超长页.md"));
+    assert!(flagged
+        .iter()
+        .any(|issue| issue.relative_path == "知识库/问题/行数超限.md"));
+    assert!(!flagged
+        .iter()
+        .any(|issue| issue.relative_path == "notes/同样长但不是 Wiki.md"));
+    // 超长只提示，不阻止读取或索引节点发布。
+    assert!(index.complete);
+    assert!(index.notes.iter().any(|n| n.relative_path == "知识库/主题/超长页.md"));
+}

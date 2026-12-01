@@ -8,6 +8,8 @@
 //!   * 属性：键名大小写不敏感且必须相等，值大小写不敏感地做子串匹配；
 //!     只给键表示「存在该属性」。多个属性条件取交集；
 //!   * 关键词与标签、属性同时给出时取交集；
+//!   * Wiki 类型：按 Frontmatter `type` 或目录推断后的类型精确匹配，空字符串表示
+//!     不过滤；旧查询不传该字段时行为不变；
 //!   * 命中区域：path / body / property / tag，按固定顺序返回；
 //!   * 正文命中给出行号与一行上下文；无效 Frontmatter 不影响正文搜索。
 //!
@@ -46,6 +48,9 @@ pub struct SearchQuery {
     pub tags: Vec<String>,
     #[serde(default)]
     pub properties: Vec<PropertyFilter>,
+    /// Wiki 页类型过滤（topic/entity/method/case/question/concept）；空字符串不过滤。
+    #[serde(default)]
+    pub wiki_type: String,
 }
 
 impl SearchQuery {
@@ -68,12 +73,16 @@ impl SearchQuery {
                     value: p.value.trim().to_string(),
                 })
                 .collect(),
+            wiki_type: self.wiki_type.trim().to_ascii_lowercase(),
         }
     }
 
     pub fn is_empty(&self) -> bool {
         let q = self.normalized();
-        q.keyword.is_empty() && q.tags.is_empty() && q.properties.is_empty()
+        q.keyword.is_empty()
+            && q.tags.is_empty()
+            && q.properties.is_empty()
+            && q.wiki_type.is_empty()
     }
 }
 
@@ -86,6 +95,8 @@ pub struct SearchHit {
     pub sha256: String,
     pub match_areas: Vec<String>,
     pub tags: Vec<String>,
+    /// 该笔记解析出的 Wiki 类型；非 Wiki 页为空。
+    pub wiki_type: String,
     pub property_count: usize,
     pub warning_count: usize,
     /// 正文命中的一行上下文（关键词在正文命中时给出）。
@@ -186,6 +197,10 @@ fn count_keyword_in_body(body: &str, needle: &str) -> usize {
 
 fn evaluate(file: &VaultFile, doc: &ParsedNote, query: &SearchQuery) -> Option<SearchHit> {
     let needle = query.keyword.to_lowercase();
+    let wiki_type = crate::wiki_page::resolve_wiki_type(&file.relative_path, doc);
+    if !query.wiki_type.is_empty() && wiki_type != query.wiki_type {
+        return None;
+    }
     for wanted in &query.tags {
         if !tag_matches(&doc.tags, wanted) {
             return None;
@@ -235,6 +250,7 @@ fn evaluate(file: &VaultFile, doc: &ParsedNote, query: &SearchQuery) -> Option<S
         sha256: crate::sha256::sha256_hex(doc.raw.as_bytes()),
         match_areas: areas,
         tags: doc.tags.clone(),
+        wiki_type,
         property_count: doc.properties.len(),
         warning_count: doc.warnings.len(),
         snippet: context.as_ref().map(|(_, text)| text.clone()),
@@ -445,6 +461,7 @@ mod tests {
                 key: "status".into(),
                 value: "进行".into(),
             }],
+            ..Default::default()
         })
         .unwrap();
         assert_eq!(combined.hits.len(), 1);
@@ -595,6 +612,7 @@ mod tests {
                 key: "status".into(),
                 value: "进行".into(),
             }],
+            ..Default::default()
         };
         let mut runs = Vec::new();
         let mut last = None;
@@ -628,5 +646,74 @@ mod tests {
         assert!(!r.budget_exhausted, "合成规模必须落在读取预算内");
         assert!(r.bytes_read <= SEARCH_MAX_BYTES);
         assert!(r.hits.len() > 0);
+    }
+
+    #[test]
+    fn wiki_type_filter_is_additive_and_uses_declared_type_first() {
+        let fx = Fixture::new("wiki-type");
+        fx.write(
+            "知识库/主题/专项检查.md",
+            "---\ntype: topic\nsources: [src-a]\n---\n\n季度检查要求。\n",
+        );
+        fx.write(
+            "知识库/实体/市档案馆.md",
+            "---\ntitle: 市档案馆\n---\n\n档案保存主体。\n",
+        );
+        fx.write("知识库/方法/三审三校.md", "---\ntype: method\n---\n\n审核流程。\n");
+        fx.write("知识库/案例/季度迎检.md", "---\ntype: case\n---\n\n迎检案例。\n");
+        fx.write("知识库/问题/备案问题.md", "---\ntype: question\n---\n\n未找到依据。\n");
+        // 目录是主题、声明却是 case：声明优先。
+        fx.write(
+            "知识库/主题/声明为案例.md",
+            "---\ntype: case\n---\n\n合成的案例页。\n",
+        );
+        fx.write(
+            "知识库/概念/留痕管理.md",
+            "---\ntags: [监督]\ndate: 2026-11-19\n---\n\n旧概念卡。\n",
+        );
+        fx.write("notes/普通笔记.md", "不属于 Wiki。\n");
+
+        // 旧查询（不传 wiki_type）保持「返回所有可读笔记」的原行为。
+        let all = search_vault(&fx.root, &SearchQuery::default()).unwrap();
+        assert_eq!(all.hits.len(), 8, "{:#?}", all.hits);
+        assert!(all.hits.iter().any(|h| h.relative_path == "notes/普通笔记.md"));
+
+        let cases = search_vault(
+            &fx.root,
+            &SearchQuery {
+                wiki_type: "case".into(),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        let paths: Vec<&str> = cases.hits.iter().map(|h| h.relative_path.as_str()).collect();
+        assert_eq!(paths.len(), 2);
+        assert!(paths.contains(&"知识库/案例/季度迎检.md"));
+        assert!(paths.contains(&"知识库/主题/声明为案例.md"));
+        assert!(cases.hits.iter().all(|h| h.wiki_type == "case"));
+
+        let concept = search_vault(
+            &fx.root,
+            &SearchQuery {
+                wiki_type: "CONCEPT".into(),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        assert_eq!(concept.hits.len(), 1);
+        assert_eq!(concept.hits[0].relative_path, "知识库/概念/留痕管理.md");
+
+        // 与非类型条件取交集。
+        let narrowed = search_vault(
+            &fx.root,
+            &SearchQuery {
+                wiki_type: "topic".into(),
+                keyword: "季度".into(),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        assert_eq!(narrowed.hits.len(), 1);
+        assert_eq!(narrowed.hits[0].relative_path, "知识库/主题/专项检查.md");
     }
 }
