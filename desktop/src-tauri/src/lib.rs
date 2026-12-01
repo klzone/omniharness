@@ -87,6 +87,7 @@ pub mod vault_search;
 pub mod vault_write;
 pub mod vault_archive;
 pub mod wiki_page;
+pub mod wiki_writer;
 pub mod worklog;
 pub mod worklog_records;
 pub mod worklog_migrate;
@@ -5542,6 +5543,35 @@ pub fn knowledge_vault_note_links_for(
     }
     vault_index::note_links(index, relative_path)
         .ok_or_else(|| format!("链接索引里没有这篇笔记：{}", relative_path))
+}
+
+/// 列出一页 Wiki 的版本链（Plan 4 台账；供 Plan 5/8 审核与回滚界面使用）。
+#[tauri::command(async)]
+fn wiki_history_list(
+    state: State<'_, SharedHost>,
+    path: String,
+) -> Result<Vec<wiki_writer::WikiHistoryEntry>, String> {
+    let paths = {
+        let host = state.lock().unwrap();
+        host.paths.clone()
+    };
+    let root = configured_vault_root(&paths)?;
+    wiki_writer::wiki_history(&root, &path)
+}
+
+/// 回滚一页 Wiki 到历史版本；写入统一经单写入器，形成新版本不抹历史。
+#[tauri::command(async)]
+fn wiki_rollback(
+    state: State<'_, SharedHost>,
+    path: String,
+    target_sha256: String,
+) -> Result<wiki_writer::WikiWriteResult, String> {
+    let paths = {
+        let host = state.lock().unwrap();
+        host.paths.clone()
+    };
+    let root = configured_vault_root(&paths)?;
+    wiki_writer::rollback_wiki_page(&root, &path, &target_sha256)
 }
 
 #[tauri::command(async)]
@@ -11416,6 +11446,8 @@ pub fn run() {
             knowledge_vault_rebuild_index,
             knowledge_vault_index_status,
             knowledge_vault_note_links,
+            wiki_history_list,
+            wiki_rollback,
             reading_library,
             reading_import_book,
             reading_book,

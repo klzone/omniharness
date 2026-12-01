@@ -194,6 +194,11 @@ pub fn assert_vault_root_allowed(path: &Path, app_root: Option<&Path>) -> Result
 
 /// 根是否必须排除的目录。
 fn excluded_dir_name(name: &str) -> Option<&'static str> {
+    // Plan 4 的 Wiki 版本历史：快照与 history.jsonl 不是知识资产，显式排除。
+    // 放在隐藏目录判断之前，让跳过原因可审计；扫描、读取与索引同一口径。
+    if name == crate::wiki_page::WIKI_HISTORY_DIR_NAME {
+        return Some("excluded");
+    }
     if name.starts_with('.') {
         return Some("hidden");
     }

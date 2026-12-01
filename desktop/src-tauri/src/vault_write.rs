@@ -181,7 +181,10 @@ fn write_temp(dir: &Path, name: &str, bytes: &[u8], mode_from: Option<&Path>) ->
 }
 
 /// 覆盖写入：同目录临时文件 + fsync + rename；失败清理临时文件。
-fn write_atomically(target: &Path, bytes: &[u8]) -> Result<(), String> {
+///
+/// `pub(crate)` 只供同样经过根边界校验的宿主写入器（如 `wiki_writer` 的版本
+/// 历史台账）复用；行为不变，调用方仍须先做自己的路径校验。
+pub(crate) fn write_atomically(target: &Path, bytes: &[u8]) -> Result<(), String> {
     let dir = target
         .parent()
         .ok_or_else(|| format!("目标路径没有父目录：{}", target.display()))?;
@@ -206,7 +209,7 @@ fn write_atomically(target: &Path, bytes: &[u8]) -> Result<(), String> {
 
 /// 新建写入：同目录临时文件写完后用硬链接发布。`hard_link` 在目标已存在时
 /// 原子失败，因此不会像 rename 那样覆盖另一进程刚创建的文件。
-fn write_new_atomically(target: &Path, bytes: &[u8]) -> Result<(), String> {
+pub(crate) fn write_new_atomically(target: &Path, bytes: &[u8]) -> Result<(), String> {
     let dir = target
         .parent()
         .ok_or_else(|| format!("目标路径没有父目录：{}", target.display()))?;

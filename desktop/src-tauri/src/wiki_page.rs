@@ -63,6 +63,12 @@ pub const WIKI_INDEX_DIRS: &[&str] = &[
 /// 索引.md 的 Wiki 小节标题。
 pub const WIKI_INDEX_HEADING: &str = "Wiki 页";
 
+/// Wiki Writer 的版本历史目录名（Plan 4）。
+///
+/// 目录位于 `知识库/.history`，以 `.` 开头本就会被扫描跳过；这里显式命名，
+/// 让 `knowledge_vault` 的排除口径、写入器的路径校验与审计共用同一常量。
+pub const WIKI_HISTORY_DIR_NAME: &str = ".history";
+
 /// 超长页阈值：100 KiB 或 1200 行，任一满足即在索引里提示拆页。
 /// 读取不受影响，阈值只用于 issue 提示。
 pub const WIKI_MAX_BYTES: u64 = 100 * 1024;
