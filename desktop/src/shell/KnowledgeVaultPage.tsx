@@ -30,13 +30,15 @@ import { KnowledgeGraphView } from "./KnowledgeGraphView";
 import { KnowledgeIngestPanel } from "./KnowledgeIngestPanel";
 import { KnowledgeStagingInbox } from "./KnowledgeStagingInbox";
 import { KnowledgeOverview } from "./KnowledgeOverview";
+import { KnowledgeExplorer } from "./KnowledgeExplorer";
+import { NoteEditorDrawer } from "./NoteEditorDrawer";
 import { KnowledgeReviewCenter } from "./KnowledgeReviewCenter";
 import { buildKnowledgeConflicts, countPendingReviews, rawFiles, wikiNotes } from "./knowledgeHub";
 import { knowledgeContextStore } from "../knowledgeContextStore";
 import { takeKnowledgeFocus } from "../knowledgeNavigation";
 
 type EditorMode = "edit" | "preview" | "raw";
-type HubPage = "overview" | "review" | "assets";
+type HubPage = "overview" | "explorer" | "review" | "assets";
 
 type VaultConfirm = {
   title: string;
@@ -206,6 +208,7 @@ export function KnowledgeVaultPage({
   const [focusNotice, setFocusNotice] = useState<string | null>(null);
   // KUI-02：页内四项导航；图谱入口保留在全景页头。
   const [hubPage, setHubPage] = useState<HubPage>("overview");
+  const [drawerOpen, setDrawerOpen] = useState(false);
   const [graphOpen, setGraphOpen] = useState(false);
   const [reviewQueue, setReviewQueue] = useState<"new" | "conflict">("new");
   const [inspectorOpen, setInspectorOpen] = useState(false);
@@ -266,7 +269,13 @@ export function KnowledgeVaultPage({
   const loadNote = useCallback(
     async (
       relativePath: string,
-      options?: { force?: boolean; focusLine?: number | null; anchorMissing?: boolean },
+      options?: {
+        force?: boolean;
+        focusLine?: number | null;
+        anchorMissing?: boolean;
+        openDrawer?: boolean;
+        editAtFocus?: boolean;
+      },
     ) => {
       if (!options?.force && dirty && relativePath !== selectedPath) {
         setConfirm({
@@ -277,6 +286,7 @@ export function KnowledgeVaultPage({
         });
         return;
       }
+      if (options?.openDrawer) setDrawerOpen(true);
       const seq = ++loadSeq.current;
       setSelectedPath(relativePath);
       setNoteBusy(true);
@@ -301,8 +311,8 @@ export function KnowledgeVaultPage({
         setNote(loaded);
         setParsed(doc);
         updateDraft(loaded.content);
-        // OD-KB-201 S3：资产默认只读预览，编辑由显式按钮进入。
-        setMode("preview");
+        // OD-KB-201 S3：默认只读预览；搜索定位到具体行时直接进入编辑以便滚动。
+        setMode(options?.editAtFocus && options?.focusLine ? "edit" : "preview");
         setFocus(
           options?.focusLine
             ? { path: relativePath, line: Math.max(1, options.focusLine) }
@@ -332,8 +342,12 @@ export function KnowledgeVaultPage({
   useEffect(() => {
     const pending = takeKnowledgeFocus();
     if (!pending) return;
-    setHubPage("assets");
-    void loadNote(pending.relativePath, { focusLine: pending.line ?? null });
+    setHubPage("explorer");
+    void loadNote(pending.relativePath, {
+      focusLine: pending.line ?? null,
+      editAtFocus: Boolean(pending.line),
+      openDrawer: true,
+    });
   }, [loadNote]);
 
   /** 把当前选中笔记写成显式 AI 范围：主题页用 topic，其余用 knowledge 路径。 */
@@ -352,6 +366,47 @@ export function KnowledgeVaultPage({
       (isTopic ? "已设为 AI 主题范围：" : "已设为 AI 知识点范围：") + selectedPath,
     );
   }, [selectedPath]);
+
+  /** Explorer 打开详情：已选笔记直接复用内存状态；换笔记时仍走 loadNote 的 dirty 拦截。 */
+  const openExplorerDetail = useCallback(
+    (
+      relativePath: string,
+      options?: { focusLine?: number | null; editAtFocus?: boolean },
+    ) => {
+      if (relativePath === selectedPath && note) {
+        setDrawerOpen(true);
+        if (options?.focusLine) {
+          const line = Math.max(1, options.focusLine);
+          setMode("edit");
+          setFocus({ path: relativePath, line });
+          setFocusNotice(`已定位到第 ${line} 行。`);
+        }
+        return;
+      }
+      void loadNote(relativePath, {
+        focusLine: options?.focusLine ?? null,
+        editAtFocus: options?.editAtFocus,
+        openDrawer: true,
+      });
+    },
+    [selectedPath, note, loadNote],
+  );
+
+  /** 关闭抽屉不丢草稿；dirty 时先确认，草稿继续留在内存里。 */
+  const requestCloseDrawer = useCallback(() => {
+    if (confirm !== null) return;
+    if (!dirty) {
+      setDrawerOpen(false);
+      return;
+    }
+    setConfirm({
+      title: "关闭详情抽屉？",
+      description:
+        "当前笔记有未保存的修改。关闭抽屉不会丢弃草稿，也不会改动磁盘文件；再次打开可继续编辑。",
+      confirmLabel: "关闭抽屉",
+      action: () => setDrawerOpen(false),
+    });
+  }, [confirm, dirty]);
 
   const loadScan = useCallback(async () => {
     setScanBusy(true);
@@ -602,7 +657,7 @@ export function KnowledgeVaultPage({
       const report = await shell.knowledgeRawAdmitPaths(paths);
       setRawUploadReport(report);
       await Promise.all([loadScan(), loadGovernance(), loadQuality()]);
-      setHubPage("assets");
+      setHubPage("explorer");
     } catch (error) {
       setRawUploadError(errText(error));
     } finally {
@@ -794,6 +849,7 @@ export function KnowledgeVaultPage({
   /** 回到新建表单：始终从页面头部可达，不必先清空当前选择。 */
   const openNewForm = () => {
     loadSeq.current += 1;
+    setDrawerOpen(false);
     setSelectedPath(null);
     setNote(null);
     setParsed(null);
@@ -1068,14 +1124,14 @@ export function KnowledgeVaultPage({
 
   const navSections = [
     { id: "overview", label: "全景", icon: "grid" },
-    { id: "assets", label: "探索", icon: "search" },
+    { id: "explorer", label: "探索", icon: "search" },
     { id: "research", label: "AI 研究", icon: "chat" },
     { id: "review", label: "治理", icon: "shield-check" },
   ] as const;
   const activeSection = graphOpen
     ? "overview"
-    : hubPage === "assets"
-      ? "assets"
+    : hubPage === "explorer"
+      ? "explorer"
       : hubPage === "review"
         ? "review"
         : "overview";
@@ -1084,7 +1140,7 @@ export function KnowledgeVaultPage({
     setGraphOpen(false);
     setInspectorOpen(false);
     if (section === "overview") setHubPage("overview");
-    if (section === "assets") setHubPage("assets");
+    if (section === "explorer") setHubPage("explorer");
     if (section === "review") setHubPage("review");
   };
 
@@ -1137,7 +1193,7 @@ export function KnowledgeVaultPage({
                   void loadGovernance();
                 }} />
             ) : null}
-            {hubPage === "assets" ? (
+            {hubPage === "explorer" || hubPage === "assets" ? (
               <button
                 className="rounded-lg border border-outline-variant/60 px-3 py-1.5 text-[11.5px] text-on-surface-variant hover:border-primary hover:text-primary disabled:opacity-45"
                 onClick={startNew}
@@ -1145,16 +1201,6 @@ export function KnowledgeVaultPage({
                 data-testid="vault-new-start"
               >
                 新建笔记
-              </button>
-            ) : null}
-            {hubPage === "assets" && selectedPath ? (
-              <button
-                className="rounded-lg border border-outline-variant/60 px-3 py-1.5 text-[11.5px] text-on-surface-variant hover:border-primary hover:text-primary disabled:opacity-45"
-                onClick={setSelectedNoteAsAiScope}
-                disabled={noteBusy}
-                data-testid="vault-set-ai-scope"
-              >
-                设为 AI 范围
               </button>
             ) : null}
             {contextMessage ? (
@@ -1373,8 +1419,8 @@ export function KnowledgeVaultPage({
                 onRequestIndex={() => void rebuildIndex()}
                 onOpenNote={(relativePath) => {
                   setGraphOpen(false);
-                  setHubPage("assets");
-                  void loadNote(relativePath);
+                  setHubPage("explorer");
+                  void loadNote(relativePath, { openDrawer: true });
                 }}
               />
             </div>
@@ -1401,12 +1447,12 @@ export function KnowledgeVaultPage({
               setHubPage("review");
             }}
             onOpenAsset={(path) => {
-              setHubPage("assets");
+              setHubPage("explorer");
               const file = scan?.files.find((entry) => entry.relative_path === path);
               if (file && file.kind === "attachment") {
                 void openAttachment(file);
               } else {
-                void loadNote(path);
+                void loadNote(path, { openDrawer: true });
               }
             }}
             onOpenGraph={() => setGraphOpen(true)}
@@ -1439,6 +1485,40 @@ export function KnowledgeVaultPage({
               }}
             />
           </div>
+        ) : hubPage === "explorer" ? (
+          <KnowledgeExplorer
+            scan={scan}
+            scanBusy={scanBusy}
+            scanError={scanError}
+            index={index}
+            indexBusy={indexBusy}
+            indexError={indexError}
+            audit={audit}
+            auditError={auditError}
+            selectedPath={selectedPath}
+            note={note}
+            noteError={noteError}
+            attachmentBusy={attachmentBusy}
+            newNotePath={newPath}
+            newNoteContent={newContent}
+            newNoteBusy={newBusy}
+            newNoteError={newError}
+            newNoteMessage={newMessage}
+            onSelectPath={(path) => {
+              if (path === selectedPath) return;
+              void loadNote(path);
+            }}
+            onOpenDetail={(path, options) =>
+              void openExplorerDetail(path, options)
+            }
+            onRefreshScan={() => void loadScan()}
+            onRebuildIndex={() => void rebuildIndex()}
+            onOpenAttachment={(file) => void openAttachment(file)}
+            onSetAiScope={setSelectedNoteAsAiScope}
+            onNewNotePathChange={setNewPath}
+            onNewNoteContentChange={setNewContent}
+            onCreateNote={() => void createNote()}
+          />
         ) : (
         <div className="flex-1 min-h-0 flex flex-col gap-2 overflow-y-auto xl:overflow-hidden" data-testid="knowledge-assets">
           <div className="flex items-baseline gap-3 rounded-xl bg-white/65 px-3 py-2">
@@ -2549,6 +2629,44 @@ export function KnowledgeVaultPage({
           <p className="text-[11.5px] text-outline">正在读取知识库设置…</p>
         </section>
       )}
+
+      <NoteEditorDrawer
+        open={drawerOpen}
+        relativePath={selectedPath}
+        note={note}
+        parsed={parsed}
+        draft={draft}
+        mode={mode}
+        dirty={dirty}
+        noteBusy={noteBusy}
+        noteError={noteError}
+        saveBusy={saveBusy}
+        saveMessage={saveMessage}
+        saveError={saveError}
+        conflict={conflict}
+        rereadBusy={rereadBusy}
+        historyOpen={historyOpen}
+        historyTimeline={historyTimeline}
+        historyBusy={historyBusy}
+        historyError={historyError}
+        historyMessage={historyMessage}
+        historyAvailable={historyAvailable}
+        relations={relations}
+        relationsBusy={relationsBusy}
+        relationsError={relationsError}
+        focusNotice={focusNotice}
+        editorRef={editorRef}
+        onClose={requestCloseDrawer}
+        onModeChange={setMode}
+        onDraftChange={updateDraft}
+        onSave={() => void saveNote()}
+        onDiscard={discardDraft}
+        onRereadExternal={() => void rereadExternal()}
+        onHistory={() => void openHistory()}
+        onCloseHistory={() => setHistoryOpen(false)}
+        onOpenLink={openIndexLink}
+        onSetAiScope={setSelectedNoteAsAiScope}
+      />
 
       <ConfirmDialog
         open={confirm !== null}

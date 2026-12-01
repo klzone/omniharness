@@ -1,5 +1,12 @@
 # 执行状态
 
+## KUI-03 Explorer 体系与覆盖（2026-12-01，Knowledge Intelligence UI 专项）
+
+- **依据（file fact）：** docs/plans/knowledge-intelligence-ui/06-implementation-plans.md 第 4 节；基线 cb5f3c3a0d（KUI-01/KUI-02 已入库）。
+- **改动（file fact）：** 新增 desktop/src/knowledgeExplorerData.ts（groupByDirectory 目录树、coverageFor 主题前缀类型分布与 orphan/no_source/broken_link/ambiguous_link 计数）、desktop/src/knowledgeExplorerData.test.mjs（7 用例）、desktop/src/shell/NoteEditorDrawer.tsx（720px 右侧详情抽屉，阅读/编辑/原文、保存/放弃/外部重读/冲突、版本历史只读、关联区）、desktop/src/shell/KnowledgeExplorer.tsx（体系目录树+类型/标签/属性/搜索、选中摘要、覆盖视图与孤立清单）；KnowledgeVaultPage.tsx 左导航「探索」改接 explorer、KUI-01 focus 与全景/图谱节点跳转改为 explorer+抽屉，dirty 状态与保存回调仍由页面持有。
+- **验证（script，Eco 自跑）：** `node --experimental-strip-types --test src/knowledgeExplorerData.test.mjs src/knowledgeHub.test.mjs` → 10 pass / 0 fail；`node --test` → 191 pass / 0 fail；`npm run build` → tsc 0 + vite build 通过。
+- **口径与偏差：** 覆盖视图以 topic 页路径去掉 .md 后作为主题前缀，统计该页与同名子目录；no_source/orphan 沿用宿主知识库页面口径（排除索引与 .history）。旧 assets 组件保留但已无导航入口；其原有内联编辑区未删除，Explorer 的编辑统一走抽屉。screenshots-design-inspiration 在动工时短暂不可用，未取布局参考截图。真实 Tauri 窗口手测未执行，待主 Agent/用户实机验收。
+
 ## KUI-02 Knowledge Overview 全景首页（2026-12-01，Knowledge Intelligence UI 专项）
 
 - **依据（file fact）：** docs/plans/knowledge-intelligence-ui/06-implementation-plans.md 第 3 节；基线 771c3f5f1f（KUI-01）。实施由 Eco 子 Agent 完成，主 Agent 复跑验证并审核关键接入。
