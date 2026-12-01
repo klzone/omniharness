@@ -31,14 +31,16 @@ import { KnowledgeIngestPanel } from "./KnowledgeIngestPanel";
 import { KnowledgeStagingInbox } from "./KnowledgeStagingInbox";
 import { KnowledgeOverview } from "./KnowledgeOverview";
 import { KnowledgeExplorer } from "./KnowledgeExplorer";
+import { KnowledgeResearch } from "./KnowledgeResearch";
 import { NoteEditorDrawer } from "./NoteEditorDrawer";
 import { KnowledgeReviewCenter } from "./KnowledgeReviewCenter";
 import { buildKnowledgeConflicts, countPendingReviews, rawFiles, wikiNotes } from "./knowledgeHub";
 import { knowledgeContextStore } from "../knowledgeContextStore";
 import { takeKnowledgeFocus } from "../knowledgeNavigation";
+import type { Scene } from "./Dock";
 
 type EditorMode = "edit" | "preview" | "raw";
-type HubPage = "overview" | "explorer" | "review" | "assets";
+type HubPage = "overview" | "explorer" | "research" | "review" | "assets";
 
 type VaultConfirm = {
   title: string;
@@ -146,9 +148,11 @@ function WikiTypeBadge({ kind }: { kind: string }) {
 export function KnowledgeVaultPage({
   onOpenSettings,
   onDirtyChange,
+  onNavigate,
 }: {
   onOpenSettings: () => void;
   onDirtyChange?: (dirty: boolean) => void;
+  onNavigate?: (scene: Scene) => void;
 }) {
   const [status, setStatus] = useState<KnowledgeVaultRootStatus | null>(null);
   const [statusError, setStatusError] = useState<string | null>(null);
@@ -369,6 +373,17 @@ export function KnowledgeVaultPage({
       (isTopic ? "已设为 AI 主题范围：" : "已设为 AI 知识点范围：") + selectedPath,
     );
   }, [selectedPath]);
+
+  /** KUI-05 研究引用：本页内切到 Explorer 定位；source 引用同样只读预览。 */
+  const openResearchCitation = useCallback(
+    (relativePath: string) => {
+      takeKnowledgeFocus();
+      setGraphOpen(false);
+      setHubPage("explorer");
+      void loadNote(relativePath, { openDrawer: false });
+    },
+    [loadNote],
+  );
 
   /** Explorer 打开详情：已选笔记直接复用内存状态；换笔记时仍走 loadNote 的 dirty 拦截。 */
   const openExplorerDetail = useCallback(
@@ -1181,15 +1196,17 @@ export function KnowledgeVaultPage({
     ? "overview"
     : hubPage === "explorer"
       ? "explorer"
-      : hubPage === "review"
-        ? "review"
-        : "overview";
+      : hubPage === "research"
+        ? "research"
+        : hubPage === "review"
+          ? "review"
+          : "overview";
   const selectSection = (section: (typeof navSections)[number]["id"]) => {
-    if (section === "research") return;
     setGraphOpen(false);
     setInspectorOpen(false);
     if (section === "overview") setHubPage("overview");
     if (section === "explorer") setHubPage("explorer");
+    if (section === "research") setHubPage("research");
     if (section === "review") setHubPage("review");
   };
 
@@ -1205,7 +1222,6 @@ export function KnowledgeVaultPage({
       >
         {navSections.map((item) => {
           const active = activeSection === item.id;
-          const disabled = item.id === "research";
           return (
             <button
               key={item.id}
@@ -1214,14 +1230,11 @@ export function KnowledgeVaultPage({
                 "flex w-11 flex-col items-center gap-0.5 rounded-lg px-1 py-2 text-[9.5px] transition-colors " +
                 (active
                   ? "bg-[color:var(--od-neu-accent-soft)] text-[color:var(--od-neu-accent-ink)]"
-                  : disabled
-                    ? "text-[color:var(--od-neu-ink-3)]/50"
-                    : "text-[color:var(--od-neu-ink-3)] hover:text-primary")
+                  : "text-[color:var(--od-neu-ink-3)] hover:text-primary")
               }
               onClick={() => selectSection(item.id)}
-              disabled={disabled}
               aria-current={active ? "page" : undefined}
-              title={disabled ? "AI 研究将在 KUI-05 实施" : item.label}
+              title={item.label}
               data-testid={`knowledge-nav-${item.id}`}
             >
               <Icon name={item.icon} className="h-4 w-4" />
@@ -1312,22 +1325,18 @@ export function KnowledgeVaultPage({
         <div className="mt-2 flex gap-1 md:hidden" role="tablist" aria-label="知识库页面">
           {navSections.map((item) => {
             const active = activeSection === item.id;
-            const disabled = item.id === "research";
             return (
               <button
                 key={item.id}
                 type="button"
                 role="tab"
                 aria-selected={active}
-                disabled={disabled}
-                title={disabled ? "AI 研究将在 KUI-05 实施" : item.label}
+                title={item.label}
                 className={
                   "flex items-center gap-1 rounded-lg px-2.5 py-1.5 text-[10.5px] " +
                   (active
                     ? "bg-[color:var(--od-neu-accent-soft)] text-[color:var(--od-neu-accent-ink)]"
-                    : disabled
-                      ? "text-[color:var(--od-neu-ink-3)]/50"
-                      : "text-[color:var(--od-neu-ink-2)]")
+                    : "text-[color:var(--od-neu-ink-2)]")
                 }
                 onClick={() => selectSection(item.id)}
                 data-testid={`knowledge-nav-mobile-${item.id}`}
@@ -1568,6 +1577,14 @@ export function KnowledgeVaultPage({
             onNewNoteContentChange={setNewContent}
             onCreateNote={() => void createNote()}
             onRollbackVersion={requestEvolutionRollback}
+          />
+        ) : hubPage === "research" ? (
+          <KnowledgeResearch
+            index={index}
+            scan={scan}
+            onNavigate={onNavigate}
+            onOpenCitation={openResearchCitation}
+            onOpenGovernance={() => setHubPage("review")}
           />
         ) : (
         <div className="flex-1 min-h-0 flex flex-col gap-2 overflow-y-auto xl:overflow-hidden" data-testid="knowledge-assets">

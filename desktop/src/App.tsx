@@ -449,6 +449,7 @@ export default function App() {
             <KnowledgeVaultPage
               onOpenSettings={() => selectScene("settings")}
               onDirtyChange={setKnowledgeDirty}
+              onNavigate={selectScene}
             />
           </Suspense>
         ) : scene === "reading" ? (
