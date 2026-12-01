@@ -45,6 +45,7 @@ type VaultConfirm = {
   description: string;
   confirmLabel: string;
   action: () => void;
+  onCancel?: () => void;
 };
 
 type VaultFocus = { path: string; line: number };
@@ -239,6 +240,8 @@ export function KnowledgeVaultPage({
 
   const dirty = note !== null && draft !== note.content;
   const loadSeq = useRef(0);
+  const selectedPathRef = useRef<string | null>(null);
+  selectedPathRef.current = selectedPath;
   const editorRef = useRef<HTMLTextAreaElement | null>(null);
   // 保存请求是异步的：用 ref 读取「此刻」的草稿，避免闭包里拿到提交瞬间的旧值。
   const draftRef = useRef("");
@@ -1087,6 +1090,52 @@ export function KnowledgeVaultPage({
     }
   };
 
+  /**
+   * Explorer 演进视图的回滚入口。确认框仍由本页统一渲染；成功后的扫描、
+   * 索引刷新与当前笔记重读在这里完成，时间线刷新交给调用方。
+   */
+  const requestEvolutionRollback = useCallback(
+    (
+      relativePath: string,
+      row: HistoryTimelineRow,
+      handlers: { onDone: (message: string) => void; onCancel: () => void },
+    ) => {
+      setConfirm({
+        title: `回滚到 ${row.shortSha}？`,
+        description:
+          `将 ${relativePath} 恢复为这次操作后的历史版本 ${row.shortSha}。` +
+          `${row.diffSummary ? `变更摘要：${row.diffSummary}。` : ""}` +
+          "当前内容会先存档为历史快照，回滚后刷新扫描与索引。" +
+          (dirty && relativePath === selectedPath
+            ? " 当前未保存草稿会丢弃，磁盘上的当前版本不会丢失。"
+            : ""),
+        confirmLabel: "回滚到此版本",
+        onCancel: handlers.onCancel,
+        action: () => {
+          void (async () => {
+            try {
+              const result = await shell.wikiRollback(relativePath, row.targetSha);
+              await Promise.all([loadScan(), rebuildIndex()]);
+              // 用户可能在回滚请求期间切走：只重读仍然选中的那篇，避免把选择拉回去。
+              if (relativePath === selectedPathRef.current) {
+                await loadNote(relativePath, { force: true });
+              }
+              const indexText = result.index_refreshed
+                ? result.index_issue
+                  ? `索引刷新警告：${result.index_issue}`
+                  : "索引已刷新"
+                : "索引刷新失败，请手动重建";
+              handlers.onDone(`已回滚 ${result.path} 到 ${row.shortSha}；${indexText}。`);
+            } catch (error) {
+              handlers.onDone(`回滚失败：${errText(error)}`);
+            }
+          })();
+        },
+      });
+    },
+    [dirty, selectedPath, loadScan, rebuildIndex, loadNote],
+  );
+
   const wikiFiles = wikiNotes(scan);
   const rawFileList = rawFiles(scan);
   const historyTimeline = useMemo(
@@ -1518,6 +1567,7 @@ export function KnowledgeVaultPage({
             onNewNotePathChange={setNewPath}
             onNewNoteContentChange={setNewContent}
             onCreateNote={() => void createNote()}
+            onRollbackVersion={requestEvolutionRollback}
           />
         ) : (
         <div className="flex-1 min-h-0 flex flex-col gap-2 overflow-y-auto xl:overflow-hidden" data-testid="knowledge-assets">
@@ -2673,7 +2723,11 @@ export function KnowledgeVaultPage({
         title={confirm?.title ?? ""}
         description={confirm?.description ?? ""}
         confirmLabel={confirm?.confirmLabel ?? "继续"}
-        onCancel={() => setConfirm(null)}
+        onCancel={() => {
+          const cancel = confirm?.onCancel;
+          setConfirm(null);
+          cancel?.();
+        }}
         onConfirm={() => {
           const action = confirm?.action;
           setConfirm(null);

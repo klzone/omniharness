@@ -20,9 +20,12 @@ import type {
   KnowledgeVaultSearchHit,
   KnowledgeVaultSearchResponse,
 } from "../types";
+import type { HistoryTimelineRow } from "../knowledgeWikiView";
+import { KnowledgeAssociationView } from "./KnowledgeAssociationView";
+import { KnowledgeEvolutionView } from "./KnowledgeEvolutionView";
 import { rawFiles, wikiNotes } from "./knowledgeHub";
 
-export type ExplorerView = "systems" | "coverage";
+export type ExplorerView = "systems" | "association" | "coverage" | "evolution";
 
 type SearchSnapshot = {
   keyword: string;
@@ -343,6 +346,7 @@ export function KnowledgeExplorer({
   onNewNotePathChange,
   onNewNoteContentChange,
   onCreateNote,
+  onRollbackVersion,
 }: {
   scan: KnowledgeVaultScan | null;
   scanBusy: boolean;
@@ -370,6 +374,11 @@ export function KnowledgeExplorer({
   onNewNotePathChange: (value: string) => void;
   onNewNoteContentChange: (value: string) => void;
   onCreateNote: () => void;
+  onRollbackVersion: (
+    relativePath: string,
+    row: HistoryTimelineRow,
+    handlers: { onDone: (message: string) => void; onCancel: () => void },
+  ) => void;
 }) {
   const [view, setView] = useState<ExplorerView>("systems");
   const [selectedTopic, setSelectedTopic] = useState<string | null>(null);
@@ -546,7 +555,9 @@ export function KnowledgeExplorer({
           {(
             [
               ["systems", "体系"],
+              ["association", "关联"],
               ["coverage", "覆盖"],
+              ["evolution", "演进"],
             ] as const
           ).map(([key, label]) => (
             <button
@@ -1009,6 +1020,27 @@ export function KnowledgeExplorer({
             )}
           </section>
         </div>
+      ) : view === "association" ? (
+        <KnowledgeAssociationView
+          index={index}
+          selectedPath={selectedPath}
+          indexBusy={indexBusy}
+          indexError={indexError}
+          onRequestIndex={onRebuildIndex}
+          onGoSystems={() => setView("systems")}
+          onOpenNote={(relativePath) => {
+            setView("systems");
+            setSelectedTopic(null);
+            onOpenDetail(relativePath);
+          }}
+        />
+      ) : view === "evolution" ? (
+        <KnowledgeEvolutionView
+          selectedPath={selectedPath}
+          note={note}
+          onOpenEntry={(relativePath) => onOpenDetail(relativePath)}
+          onRollbackVersion={onRollbackVersion}
+        />
       ) : (
         <section className="min-h-0 flex-1 overflow-y-auto rounded-[20px] border border-white/90 bg-white/80 p-4">
           {!index ? (

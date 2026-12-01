@@ -50,6 +50,8 @@ export interface KnowledgeGraphViewProps {
   onRequestIndex: () => void;
   indexBusy: boolean;
   indexError: string | null;
+  /** Explorer 关联视图只给局部图：隐藏范围切换并始终以选中笔记为中心。 */
+  localOnly?: boolean;
 }
 
 type Scope = "global" | "local";
@@ -79,6 +81,7 @@ export function KnowledgeGraphView({
   onRequestIndex,
   indexBusy,
   indexError,
+  localOnly = false,
 }: KnowledgeGraphViewProps) {
   const [directory, setDirectory] = useState<string>("");
   const [tag, setTag] = useState<string>("");
@@ -86,7 +89,7 @@ export function KnowledgeGraphView({
   const [problematicOnly, setProblematicOnly] = useState(false);
   const [minBacklinks, setMinBacklinks] = useState<string>("");
   const [showPlaceholders, setShowPlaceholders] = useState(true);
-  const [scope, setScope] = useState<Scope>("global");
+  const [scope, setScope] = useState<Scope>(localOnly ? "local" : "global");
   const [depth, setDepth] = useState(1);
   const [layoutBudget, setLayoutBudget] = useState(MAX_FULL_LAYOUT_NODES);
   const [size, setSize] = useState({ width: 880, height: 620 });
@@ -96,6 +99,8 @@ export function KnowledgeGraphView({
   const [dragging, setDragging] = useState<string | null>(null);
   const canvasRef = useRef<HTMLDivElement | null>(null);
   const panRef = useRef<{ x: number; y: number; startX: number; startY: number } | null>(null);
+  // 拖动时挂在 window 上的监听必须在节点抬起或组件卸载时移除，否则切页后仍会写状态。
+  const dragCleanupRef = useRef<(() => void) | null>(null);
 
   const graph = useMemo(() => (index ? buildKnowledgeGraph(index) : null), [index]);
   const consistent = useMemo(
@@ -104,7 +109,11 @@ export function KnowledgeGraphView({
   );
 
   // 局部图谱必须有一个当前笔记；切换笔记时中心随之变化。
-  const effectiveScope: Scope = scope === "local" && selectedPath ? "local" : "global";
+  const effectiveScope: Scope = localOnly
+    ? "local"
+    : scope === "local" && selectedPath
+      ? "local"
+      : "global";
   const filter: GraphFilter = useMemo(
     () => ({
       directory:
@@ -161,6 +170,13 @@ export function KnowledgeGraphView({
   }, [filter, effectiveScope, selectedPath, index?.generation]);
 
   useEffect(() => {
+    return () => {
+      dragCleanupRef.current?.();
+      dragCleanupRef.current = null;
+    };
+  }, []);
+
+  useEffect(() => {
     // 画布在「没有索引」时不会挂载；effect 只跑一次的话，等索引出现后画布仍是
     // 默认 880×620，布局会把节点摆到真实画布之外。因此每次都重新取元素、先量一次。
     const node = canvasRef.current;
@@ -203,6 +219,7 @@ export function KnowledgeGraphView({
     if (!start) return;
     event.stopPropagation();
     event.preventDefault();
+    dragCleanupRef.current?.();
     const originX = event.clientX;
     const originY = event.clientY;
     const target = event.currentTarget;
@@ -219,15 +236,26 @@ export function KnowledgeGraphView({
         return next;
       });
     };
-    const onUp = () => {
+    const cleanup = () => {
       window.removeEventListener("pointermove", onMove);
       window.removeEventListener("pointerup", onUp);
+      window.removeEventListener("pointercancel", onCancel);
+      dragCleanupRef.current = null;
+    };
+    const onUp = () => {
+      cleanup();
       setDragging(null);
       // 拖动结束时不再触发点击打开：位置变化才是拖动意图。
       if (!moved) openNode(node);
     };
+    const onCancel = () => {
+      cleanup();
+      setDragging(null);
+    };
+    dragCleanupRef.current = cleanup;
     window.addEventListener("pointermove", onMove);
     window.addEventListener("pointerup", onUp);
+    window.addEventListener("pointercancel", onCancel);
   };
 
   const beginPan = (event: React.PointerEvent<HTMLDivElement>) => {
@@ -379,31 +407,42 @@ export function KnowledgeGraphView({
           <div className="mt-3">
             <span className="block text-[10px] text-outline">范围</span>
             <div className="mt-1 flex items-center gap-1">
-              <button
-                className={
-                  "rounded px-2 py-1 text-[10.5px] " +
-                  (effectiveScope === "global"
-                    ? "bg-primary text-on-primary"
-                    : "bg-surface-container text-on-surface-variant")
-                }
-                onClick={() => setScope("global")}
-                data-testid="vault-graph-scope-global"
-              >
-                全局
-              </button>
-              <button
-                className={
-                  "rounded px-2 py-1 text-[10.5px] disabled:opacity-45 " +
-                  (effectiveScope === "local"
-                    ? "bg-primary text-on-primary"
-                    : "bg-surface-container text-on-surface-variant")
-                }
-                onClick={() => setScope("local")}
-                disabled={!selectedPath}
-                data-testid="vault-graph-scope-local"
-              >
-                当前笔记
-              </button>
+              {localOnly ? (
+                <span
+                  className="rounded bg-primary/10 px-2 py-1 text-[10.5px] text-primary"
+                  data-testid="vault-graph-scope-local-only"
+                >
+                  当前笔记
+                </span>
+              ) : (
+                <>
+                  <button
+                    className={
+                      "rounded px-2 py-1 text-[10.5px] " +
+                      (effectiveScope === "global"
+                        ? "bg-primary text-on-primary"
+                        : "bg-surface-container text-on-surface-variant")
+                    }
+                    onClick={() => setScope("global")}
+                    data-testid="vault-graph-scope-global"
+                  >
+                    全局
+                  </button>
+                  <button
+                    className={
+                      "rounded px-2 py-1 text-[10.5px] disabled:opacity-45 " +
+                      (effectiveScope === "local"
+                        ? "bg-primary text-on-primary"
+                        : "bg-surface-container text-on-surface-variant")
+                    }
+                    onClick={() => setScope("local")}
+                    disabled={!selectedPath}
+                    data-testid="vault-graph-scope-local"
+                  >
+                    当前笔记
+                  </button>
+                </>
+              )}
               <label className="ml-auto flex items-center gap-1 text-[10px] text-outline">
                 度数
                 <select
