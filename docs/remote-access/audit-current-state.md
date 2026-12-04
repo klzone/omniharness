@@ -178,3 +178,28 @@ git status（2026-12-05）：Phase 3 全部交付物为 untracked 文件——en
 - python3 -m pytest tests/gateway/ -q → **71 passed**（+5：列表/404/坏 id 形状/frontmatter 兼容解析/只读无写函数断言）。
 - 真实数据验证：read_work_record('/Users/yvan/OmniDesk/work', 'wr-1794130801-92384-0') 解析成功（记录略）；穿越 id（../engine-state/...）被 id 形状校验拦截。
 - node --check app.js 通过。
+## 11. Step 9 实施记录：知识库远程只读接入（2026-12-05）
+
+任务书 Step 9 验收标准逐项核验：
+
+| 验收项 | 状态 | 说明 |
+|---|---|---|---|
+| 知识浏览 | ✅ GET /api/knowledge（树形） | 目录树 + 笔记摘要（title/excerpt）；上限 VAULT_MAX_FILES=2000、深度 12、单文件 2MB（对齐 Rust 规范） |
+| 搜索 | ✅ GET /api/knowledge?q= | 关键词全文搜索（title/rel_path/body）；真实库 23 笔记、'表达' 6 命中 |
+| 详情 | ✅ GET /api/knowledge/{path} | frontmatter 解析（tags/sources/date）+ 正文；双链 [[...]] 原样保留 |
+| 关联链接 | ✅（只读形态） | 双链原文可见；结构化图谱依赖 Rust 侧索引，未复制（偏差记录） |
+| 知识图谱 | ⏸ 偏差：本轮不实施 | Rust knowledge_graph 索引逻辑不复制；图谱经桌面端可用，远程图谱待后续增量 |
+| AI 检索 | ⏸ 偏差：本轮不实施 | 检索三档（fast/deep）依赖 Rust 侧 embedding/索引；远程 AI 检索经对话任务间接可用（submit_task） |
+| Markdown/YAML/双链兼容 | ✅ | 只读解析不重写文件；frontmatter 降级策略（解析失败仍可读正文） |
+| 不经 Syncthing 同步数据库/运行状态 | ✅ | 知识库只读层直读中央文件；无写入路径 |
+
+### 实现细节
+
+- engine/omnidesk_engine/gateway_kb.py（新增，~180 行）：边界规范对齐 knowledge_vault.rs（扩展名/深度/排除目录/大小上限/symlink 跳过/resolved 前缀校验）；标准库 frontmatter 解析（tags 数组 + 标量）；树/详情/搜索三函数。
+- web_gateway.py：+2 路由（knowledge-browse/knowledge-note）、PathConfig.knowledge_root 配置项（服务器侧固定，远程不可传）、未配置 501 NOT_CONFIGURED。
+- 笔记路径路由支持多级子目录；段级 unquote 一次 + vault_read 内 '..' 段拒绝 + resolved 前缀校验，双重编码（%252e%252e）实测被拦截。
+
+### 测试证据
+
+- python3 -m pytest tests/gateway/ -q → **74 passed**（+3：未配置 501、浏览/搜索/详情含双链、穿越含双编码）。
+- 真实数据验证：vault_browse（23 笔记，原文/方法/概念三目录）、vault_read（先想清楚再表达.md：tags 解析正确、双链保留）、vault_search（'表达' 6 命中）。

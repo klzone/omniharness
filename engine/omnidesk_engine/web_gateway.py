@@ -38,6 +38,9 @@ from urllib.parse import parse_qs, unquote, urlsplit
 
 from .contract import TERMINAL_STATES, EngineError, TaskState
 from .gateway_path_policy import PathDecision, check_input_file, check_workspace_path
+from .gateway_kb import KnowledgeVaultError, vault_browse, vault_read, vault_search
+from .gateway_kb import KnowledgeVaultError, vault_browse, vault_read, vault_search
+from .gateway_kb import KnowledgeVaultError, vault_browse, vault_read, vault_search
 from .gateway_worklog import WorkRecordError, list_work_records, read_work_record
 from .process_owner import (
     OwnerConflict,
@@ -83,6 +86,7 @@ class PathConfig:
     workspace_roots: tuple[str, ...]
     input_roots: tuple[str, ...]
     result_root: str
+    knowledge_root: str = ""
     reject_symlinks: bool = True
 
 
@@ -745,6 +749,8 @@ def resolve_route(segments: list[str]) -> Optional[_Route]:
         return _Route("task-records", frozenset({"GET"}))
     if segments == ["api", "work-records"]:
         return _Route("work-records", frozenset({"GET"}))
+    if segments == ["api", "knowledge"]:
+        return _Route("knowledge-browse", frozenset({"GET"}))
     if segments == ["api", "models"]:
         return _Route("models", frozenset({"GET"}))
     if segments == ["api", "events"]:
@@ -770,6 +776,9 @@ def resolve_route(segments: list[str]) -> Optional[_Route]:
         if not _valid_identifier(record_id):
             return None
         return _Route("work-record-detail", frozenset({"GET"}), {"record_id": record_id})
+    if len(segments) >= 3 and segments[0] == "api" and segments[1] == "knowledge":
+        # 笔记路径可含子目录；段内已 unquote，重组后交路径校验。
+        return _Route("knowledge-note", frozenset({"GET"}), {"note_path": "/".join(segments[2:])})
     if len(segments) == 4 and segments[0] == "api" and segments[1] == "sessions":
         session_id = segments[2]
         if not _valid_identifier(session_id):
@@ -999,6 +1008,14 @@ class GatewayRequestHandler(BaseHTTPRequestHandler):
             return
         if kind == "work-record-detail":
             self._read_work_record(route.args["record_id"])
+            return
+        if kind == "knowledge-browse":
+            self._knowledge_browse(query)
+            return
+        if kind == "knowledge-note":
+            # segments 已在 _handle 中统一 unquote 一次，这里不再二次解码，
+            # 避免 %252e 双重编码绕过 ".." 检查。
+            self._knowledge_note(route.args["note_path"])
             return
         if kind == "session-recover":
             self._recover_session(route.args, body)
@@ -1310,6 +1327,38 @@ class GatewayRequestHandler(BaseHTTPRequestHandler):
                 raise GatewayError(404, "NOT_FOUND", message)
             raise GatewayError(400, "invalid_argument", message)
         self._send_json(200, {"record": record})
+
+    def _knowledge_root(self) -> str:
+        root = self.app.config.paths.knowledge_root
+        if not root:
+            raise GatewayError(501, "NOT_CONFIGURED", "知识库根未配置")
+        return root
+
+    def _knowledge_browse(self, query: str) -> None:
+        values = parse_qs(query, keep_blank_values=True)
+        if values.get("q", [""])[0].strip():
+            keyword = values["q"][-1].strip()
+            try:
+                results = vault_search(self._knowledge_root(), keyword)
+            except KnowledgeVaultError as exc:
+                raise GatewayError(404, "NOT_FOUND", str(exc))
+            self._send_json(200, {"results": results})
+            return
+        try:
+            data = vault_browse(self._knowledge_root())
+        except KnowledgeVaultError as exc:
+            raise GatewayError(404, "NOT_FOUND", str(exc))
+        self._send_json(200, data)
+
+    def _knowledge_note(self, note_path: str) -> None:
+        try:
+            note = vault_read(self._knowledge_root(), note_path)
+        except KnowledgeVaultError as exc:
+            message = str(exc)
+            if "不存在" in message:
+                raise GatewayError(404, "NOT_FOUND", message)
+            raise GatewayError(400, "invalid_argument", message)
+        self._send_json(200, {"note": note})
 
     def _recover_session(self, args: Mapping[str, str], body: Mapping[str, Any]) -> None:
         params: dict[str, Any] = {"engine_session_id": args["session_id"]}
