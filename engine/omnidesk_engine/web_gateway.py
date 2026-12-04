@@ -1308,6 +1308,18 @@ class GatewayRequestHandler(BaseHTTPRequestHandler):
             seq = _nonnegative_int(raw_seq, "seq")
             cursors[task_id] = max(cursors.get(task_id, -1), seq)
 
+        # 原生 EventSource 重连：浏览器自动携带 Last-Event-ID 头。
+        # 事件流 id 与 after 游标同格式（<task_id>:<seq>）；Last-Event-ID 只补
+        # 单任务游标，多个任务仍以 after 参数为准（Last-Event-ID 优先级更高）。
+        last_event_id = self.headers.get("Last-Event-ID", "").strip()
+        if last_event_id and ":" in last_event_id:
+            raw_task_id, raw_seq = last_event_id.rsplit(":", 1)
+            if _valid_identifier(raw_task_id):
+                try:
+                    cursors[raw_task_id] = max(cursors.get(raw_task_id, -1), int(raw_seq))
+                except ValueError:
+                    pass
+
         adapter = self.app.service.adapter
         self._in_sse = True
         self.send_response(200)
@@ -1332,7 +1344,14 @@ class GatewayRequestHandler(BaseHTTPRequestHandler):
                     self.wfile.flush()
                     continue
                 payload = json.dumps(dict(value), ensure_ascii=False, default=str)
-                self.wfile.write(("data: " + payload + "\n\n").encode("utf-8"))
+                task_id = str(value.get("omni_task_id") or "")
+                seq = str(value.get("seq") or "")
+                event_id = task_id + ":" + seq if task_id and seq else ""
+                frame = ""
+                if event_id:
+                    frame += "id: " + event_id + "\n"
+                frame += "data: " + payload + "\n\n"
+                self.wfile.write(frame.encode("utf-8"))
                 self.wfile.flush()
         except (BrokenPipeError, ConnectionResetError):
             self.close_connection = True

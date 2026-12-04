@@ -456,10 +456,12 @@ class GatewayClient:
                 self.csrf = str(csrf_payload.get("csrf") or "")
         return status, payload, headers
 
-    def read_sse(self, path: str, *, limit: int, timeout: float = 4.0) -> list[dict[str, Any]]:
+    def read_sse(self, path: str, *, limit: int, timeout: float = 4.0, headers: Optional[Mapping[str, str]] = None) -> list[dict[str, Any]]:
         connection = http.client.HTTPConnection("127.0.0.1", self.harness.port, timeout=timeout)
-        headers = {"Accept": "text/event-stream", "Cookie": self.cookie or ""}
-        connection.request("GET", path, headers=headers)
+        request_headers = {"Accept": "text/event-stream", "Cookie": self.cookie or ""}
+        if headers:
+            request_headers.update(dict(headers))
+        connection.request("GET", path, headers=request_headers)
         response = connection.getresponse()
         assert response.status == 200, response.read()
         raw_socket = getattr(getattr(getattr(response, "fp", None), "raw", None), "_sock", None)

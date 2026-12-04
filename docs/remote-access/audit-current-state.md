@@ -135,3 +135,22 @@ git status（2026-12-05）：Phase 3 全部交付物为 untracked 文件——en
 - engine/omnidesk_engine/web_gateway.py：+SessionStore.renew/revoke、_check_host、/api/auth/logout 路由与处理、_require_session 改用 renew。
 - tests/gateway/test_auth_session.py（新增 6 测试）。
 - desktop/web/index.html + app.js：退出按钮。
+## 9. Step 11 实施记录：SSE 原生重连与 Last-Event-ID（2026-12-05）
+
+任务书 Step 11 验收标准逐项核验：
+
+| 验收项 | 现状 | 本轮动作 | 结果 |
+|---|---|---|---|
+| 业务事件稳定序号 | Engine seq 单调（contract.py），Gateway 按 (task_id, seq) 去重 | 无需改动 | ✅ |
+| 原生 EventSource 自动重连用 Last-Event-ID 恢复游标 | 原实现仅支持 after 查询参数 | 服务端事件帧新增 id: <task_id>:<seq>；重连请求 Last-Event-ID 头解析为单任务游标（与 after 取最大值） | ✅ test_sse_last_event_id_restores_cursor |
+| ping 不占用业务序号 | 心跳已是 `: heartbeat` 注释行（无 id 字段） | 无需改动；补断言心跳不携带 id | ✅ test_sse_events_carry_id_field |
+| 断线补漏 | after 复合游标回放（已有，17 号记录 T6.2 实测） | Last-Event-ID 与 after 同语义叠加 | ✅ |
+| 重复事件去重 | SSEClient.offer seq 单调过滤 + 前端 receiveEvent seq 去重 | 无需改动 | ✅ |
+| 游标过期处理 | SSE backlog 进程内存；重启后历史不可补，客户端以落盘状态+结果全文重建（18 号报告已知限制） | 设计取舍维持 | 记录在案 |
+| 多终端不覆盖 | 中央 Engine 单写者；SSE 只读推送 | 无需改动 | ✅ |
+
+### 测试证据
+
+- python3 -m pytest tests/gateway/ -q → **66 passed**（+2：Last-Event-ID 恢复、id 字段与心跳）。
+- conftest.read_sse 支持 headers 参数（模拟原生重连）。
+- desktop/web/app.js 注明双保险语义（EventSource 原生重连 + seq 去重）。

@@ -572,6 +572,8 @@
     var url = "/api/events" + (parts.length ? "?" + parts.join("&") : "");
     var source = new EventSource(url);
     state.es = source;
+    // 原生 EventSource 断线重连自动携带 Last-Event-ID；receiveEvent 已按
+    // seq 去重，服务端按 id 游标补漏，双保险。
     source.onopen = function () {
       state.eventErrors = 0;
       setConnection("实时连接", "connected");

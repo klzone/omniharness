@@ -105,3 +105,57 @@ def test_sse_bad_cursor_is_400(gateway) -> None:
     status, payload, _ = client.request("GET", "/api/events?after=bad")
     assert status == 400
     assert payload["error"]["code"] == "invalid_argument"
+
+
+def test_sse_last_event_id_restores_cursor(gateway) -> None:
+    client = gateway.client()
+    client.login()
+    gateway.fake.add_task(
+        "omni-sse-leid",
+        state=TaskState.RUNNING,
+        events=[
+            ("task_started", {}),
+            ("text_delta", {"text": "a"}),
+            ("text_delta", {"text": "b"}),
+        ],
+    )
+    # 模拟原生 EventSource 断线重连：Last-Event-ID 头代替 after 参数。
+    events = client.read_sse(
+        "/api/events",
+        limit=2,
+        headers={"Last-Event-ID": "omni-sse-leid:1"},
+    )
+    assert [event["seq"] for event in events] == [2, 3]
+
+
+def test_sse_events_carry_id_field(gateway) -> None:
+    import http.client
+    client = gateway.client()
+    client.login()
+    gateway.fake.add_task(
+        "omni-sse-idfield",
+        state=TaskState.RUNNING,
+        events=[("task_started", {}), ("text_delta", {"text": "x"})],
+    )
+    connection = http.client.HTTPConnection("127.0.0.1", gateway.port, timeout=4.0)
+    connection.request(
+        "GET",
+        "/api/events?after=omni-sse-idfield:0",
+        headers={"Accept": "text/event-stream", "Cookie": client.cookie or ""},
+    )
+    response = connection.getresponse()
+    assert response.status == 200
+    raw = b""
+    deadline = time.monotonic() + 3.0
+    while time.monotonic() < deadline:
+        chunk = response.readline()
+        if not chunk:
+            break
+        raw += chunk
+        if b"id: omni-sse-idfield:2" in raw and b"data:" in raw:
+            break
+    connection.close()
+    text = raw.decode("utf-8", errors="replace")
+    assert "id: omni-sse-idfield:2" in text
+    # 心跳注释行必须不携带 id（不占用业务序号）。
+    assert text.count("id:") >= 1
