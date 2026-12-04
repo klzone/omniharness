@@ -403,6 +403,20 @@ class SessionStore:
                 return None
             return dict(session)
 
+    def renew(self, session_id: str) -> Optional[dict[str, Any]]:
+        """滑动续期：每次校验通过后延长会话时效（Step 5 会话续期要求）。"""
+        with self._lock:
+            session = self._sessions.get(session_id)
+            if session is None or session["expires_at"] <= time.time():
+                self._sessions.pop(session_id, None)
+                return None
+            session["expires_at"] = time.time() + self._ttl
+            return dict(session)
+
+    def revoke(self, session_id: str) -> None:
+        with self._lock:
+            self._sessions.pop(session_id, None)
+
     def expire_all(self) -> None:
         with self._lock:
             self._sessions.clear()
@@ -714,6 +728,8 @@ def resolve_route(segments: list[str]) -> Optional[_Route]:
         return _Route("login", frozenset({"POST"}))
     if segments == ["api", "auth", "csrf"]:
         return _Route("csrf", frozenset({"GET"}))
+    if segments == ["api", "auth", "logout"]:
+        return _Route("logout", frozenset({"POST"}))
     if segments == ["api", "init"]:
         return _Route("init", frozenset({"POST"}))
     if segments == ["api", "tasks"]:
@@ -834,6 +850,7 @@ class GatewayRequestHandler(BaseHTTPRequestHandler):
     def _handle(self, method: str) -> None:
         self._in_sse = False
         try:
+            self._check_host()
             parsed = urlsplit(self.path)
             segments = [unquote(part) for part in parsed.path.split("/") if part]
 
@@ -917,6 +934,20 @@ class GatewayRequestHandler(BaseHTTPRequestHandler):
         kind = route.kind
         if kind == "login":
             self._login(body)
+            return
+        if kind == "logout":
+            session_id = str(getattr(self, "_session_id", "") or "")
+            if session_id:
+                self.app.sessions.revoke(session_id)
+            # 清除浏览器 Cookie：Max-Age=0 立即失效。
+            clear_cookie = self.app.config.auth.cookie_name + "=; Path=/; HttpOnly; SameSite=Strict; Max-Age=0"
+            if self.app.config.auth.cookie_secure:
+                clear_cookie += "; Secure"
+            self._send_json(
+                200,
+                {"ok": True},
+                headers={"Set-Cookie": clear_cookie},
+            )
             return
         if kind == "csrf":
             self._send_json(200, {"csrf": str((session or {}).get("csrf") or "")})
@@ -1022,9 +1053,10 @@ class GatewayRequestHandler(BaseHTTPRequestHandler):
         morsel = cookie.get(self.app.config.auth.cookie_name)
         if morsel is None or not morsel.value:
             raise GatewayError(401, "UNAUTHORIZED", "需要登录")
-        session = self.app.sessions.get(morsel.value)
+        session = self.app.sessions.renew(morsel.value)
         if session is None:
             raise GatewayError(401, "UNAUTHORIZED", "会话已失效，请重新登录")
+        self._session_id = morsel.value
         return session
 
     def _require_csrf(self, session: Mapping[str, Any]) -> None:
@@ -1045,6 +1077,21 @@ class GatewayRequestHandler(BaseHTTPRequestHandler):
             reconstructed = (parts.scheme + "://" + parts.netloc) if parts.scheme and parts.netloc else ""
             if not reconstructed or not origin_allowed(reconstructed, self.app.config.allowed_origins):
                 raise GatewayError(403, "ORIGIN_REJECTED", "来源不在白名单内")
+
+    def _check_host(self) -> None:
+        # DNS 重绑定防护：Host 必须是 loopback 地址、loopback 主机名或白名单内的
+        # tailscale serve 域名（与 Origin 白名单同源复用）。tailscale serve 反代
+        # 会带上 tailnet 域名作为 Host，因此白名单同时覆盖两种形态。
+        host_header = self.headers.get("Host")
+        if not host_header:
+            raise GatewayError(400, "INVALID_HOST", "缺少 Host 头")
+        hostname = (urlsplit("//" + host_header).hostname or "").lower()
+        if not hostname:
+            raise GatewayError(400, "INVALID_HOST", "Host 头无效")
+        if hostname in ("127.0.0.1", "localhost", "::1", "0:0:0:0:0:0:0:1"):
+            return
+        if not origin_allowed("https://" + hostname, self.app.config.allowed_origins):
+            raise GatewayError(403, "INVALID_HOST", "Host 不在白名单内")
 
     def _client_ip(self) -> str:
         # 不信任 X-Forwarded-For：tailscale serve 反代会覆写该头，

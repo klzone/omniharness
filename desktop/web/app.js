@@ -6,6 +6,7 @@
 
   var state = {
     csrf: null,
+    sessionId: null,
     initialized: false,
     appVisible: false,
     currentSession: null,
@@ -138,6 +139,15 @@
       if (!silent) showToast("初始化失败：" + error.message, "error");
       return false;
     }
+  }
+
+  async function logout() {
+    try {
+      await request("POST", "/api/auth/logout", {});
+    } catch (error) {
+      // 服务端会话已失效时同样按已退出处理。
+    }
+    showLogin("已退出登录");
   }
 
   async function loadModels() {
@@ -839,6 +849,7 @@
       var ok = await ensureEngine(false);
       if (ok) { await Promise.allSettled([loadModels(), loadSessions(), loadTasks()]); connectEvents(); }
     });
+    $("logout-button").addEventListener("click", logout);
     $("new-task-button").addEventListener("click", newTask);
     $("composer").addEventListener("submit", submitTask);
     $("prompt-input").addEventListener("keydown", function (event) {

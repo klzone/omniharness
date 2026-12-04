@@ -91,3 +91,47 @@ git status（2026-12-05）：Phase 3 全部交付物为 untracked 文件——en
 
 - 「Gemini Carbon High 审计报告」：仓库内无该名称文件。检索 'Carbon|Gemini' 命中的均为知识库内容词，非审计报告。最接近的对应物是 docs/architecture/remote-work/remote-security-assessment.md 与 docs/plans/omni-central/appendix/H-aa-security-audit.md。
 - 「Rev2 远程访问方案」：仓库内无 'Rev2' 命名文档。对应物为 docs/architecture/remote-work/implementation-roadmap.md（15 份专项文档的实施路线图）。
+## 7. Step 4 核验：AA 接入接口适配（2026-12-05 补充）
+
+任务书 Step 4 要求「实现 OmniDesk 对 AA 远程接入能力的适配层；接口与 OmniDesk 主入口一致；不新增第二套业务会话」。审计结论：
+
+| 核验项 | 证据 | 结果 |
+|---|---|---|
+| 远程接入链路已存在且经主入口 | Gateway 同进程直调 EngineService（engine/omnidesk_engine/web_gateway.py:442 GatewayEngineService 子类）；DSH 由 Engine 统一管理（process_owner 单实例台账） | ✅ 无需新增适配层 |
+| initialize 参数与桌面宿主一致 | engine_supervisor.rs:452 initialize_params() 与 web_gateway.py:1359 build_initialize_params() 字段逐一对应（protocol_version/cwd/engine_state_dir/result_dir/dsh 六项）；远程 body 不参与 | ✅ |
+| submit_task 缺省 intent 对齐桌面宿主 | web_gateway.py:1105-1108 缺省 material_writing（task_shell.rs:81 同值） | ✅ |
+| 不新增第二套业务会话 | Gateway 路由 1:1 映射 Engine 16 方法；无独立会话存储；AA 仅承载远程 Agent 基础设施（appendix L §5 认证隔离） | ✅ |
+| 单元测试 | tests/gateway/ 58 项全过（2026-12-05 复跑） | ✅ |
+| 不依赖人工 OAuth | Gateway 认证为 Token→Cookie；OAuth 仅属 AA 链路（Phase 2 已完成授权，非本轮依赖） | ✅ |
+
+**Step 4 结论：远程接入适配面在 Phase 3 已完成（Gateway 即适配层），无缺口。** AA v2.2.0/Connector/dsh-bridge-next 按架构决策原样复用，不重复开发。
+## 8. Step 5 实施记录：身份认证与会话管理补齐（2026-12-05）
+
+任务书 Step 5 验收标准逐项核验与补齐记录：
+
+| 验收项 | 现状 | 本轮动作 | 结果 |
+|---|---|---|---|
+| 登录 | POST /api/auth/login Token→Cookie（已有，17 号记录） | 无需改动 | ✅ |
+| 会话续期 | 原实现固定时效，不续期 | SessionStore.renew()：每次校验通过滑动续期到完整 TTL | ✅ test_session_sliding_renewal |
+| 过期 | 到期即删（已有） | 补测试：过期会话续期不得复活 | ✅ test_renewal_does_not_resurrect_expired_session |
+| 退出/撤销 | 原无退出端点 | 新增 POST /api/auth/logout（会话撤销 + Max-Age=0 清 Cookie）；expire_all 保留为全体撤销（Token 更换场景） | ✅ test_logout_revokes_session |
+| 权限校验 | 单用户产品，无用户体系（L §5）；所有路由需会话 + CSRF | 无需改动 | ✅ |
+| 禁止信任客户端身份标识 | _client_ip 仅 TCP 对端（18 号报告 R2 闭合）；身份只来自服务端会话表 | 无需改动 | ✅ |
+| JWT 签名/iss/aud/exp/nbf/JWKS | 不在 Gateway 实现范围——架构决策 §4：JWT 验证由 AA Server 承载（AA 红线：两套认证互不替代，Gateway 只认自己的 Token） | 偏差说明（见下） | 记录偏差 |
+| Host 校验 | 原无 Host 校验（DNS 重绑定风险） | 新增 _check_host()：所有请求 Host 必须为 loopback 或 Origin 白名单内域名；缺失 Host 400 | ✅ test_host_header_allowlist / test_host_tailnet_domain_allowed_via_origin_allowlist / test_missing_host_header_is_rejected |
+| CSRF 防护 | 非 GET 必须 X-Omni-CSRF（已有，hmac.compare_digest） | 无需改动 | ✅（12 项既有测试） |
+
+### 偏差说明（JWT）
+
+任务书 Step 5 写明「JWT 验证覆盖签名、iss、aud、exp、nbf 和 JWKS 轮换」。该要求对应 AA Server 的 JWT 认证面；按架构决策 §4 与 appendix L §5 红线（Gateway Token 与 AA JWT 互不替代），OmniDesk Gateway 不实现 JWT 验证，该验收项由 AA v2.2.0 既有实现承载（远程 Agent 链路）。在 OmniDesk 侧重复实现 JWT 会构成第二套认证体系，违反架构决策。此偏差已记录，待 Step 16 报告中向用户明示。
+
+### 测试证据
+
+- python3 -m pytest tests/gateway/ -q → **64 passed**（原 58 + 新增 6：logout/续期/过期不复活/Host 三态）。
+- desktop/web/app.js 退出按钮 + logout() 已接线，node --check 语法通过。
+
+### 变更文件
+
+- engine/omnidesk_engine/web_gateway.py：+SessionStore.renew/revoke、_check_host、/api/auth/logout 路由与处理、_require_session 改用 renew。
+- tests/gateway/test_auth_session.py（新增 6 测试）。
+- desktop/web/index.html + app.js：退出按钮。
