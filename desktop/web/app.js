@@ -13,6 +13,7 @@
     currentTask: null,
     sessions: [],
     tasks: [],
+    workRecords: [],
     models: [],
     statuses: {},
     transcripts: {},
@@ -122,6 +123,7 @@
     var ready = await ensureEngine(true);
     if (!ready) setConnection("引擎不可用", "offline");
     await Promise.allSettled([loadModels(), loadSessions(), loadTasks()]);
+    loadWorkRecords();
     if (ready) connectEvents();
   }
 
@@ -301,6 +303,60 @@
     var value = String(id || "");
     if (value.length <= 22) return value;
     return value.slice(0, 9) + "…" + value.slice(-7);
+  }
+
+  async function loadWorkRecords() {
+    try {
+      var data = await request("GET", "/api/work-records");
+      state.workRecords = Array.isArray(data.records) ? data.records : [];
+      renderWorkRecords();
+    } catch (error) {
+      // 工作记录只读列表加载失败不阻塞主流程。
+    }
+  }
+
+  function renderWorkRecords() {
+    var root = $("worklog-list");
+    if (!root) return;
+    root.textContent = "";
+    var records = state.workRecords.filter(function (r) { return r.id; });
+    if (!records.length) {
+      root.appendChild(el("div", "side-empty", "暂无工作记录"));
+      $("worklog-count").textContent = "0";
+      return;
+    }
+    records.forEach(function (record) {
+      var item = el("button", "side-item");
+      item.type = "button";
+      item.appendChild(el("span", "item-title", record.title || record.id));
+      item.appendChild(el("span", "item-meta", record.record_date || ""));
+      item.addEventListener("click", async function () {
+        try {
+          var data = await request("GET", "/api/work-records/" + encodeURIComponent(record.id));
+          showWorkRecord(data.record);
+        } catch (error) {
+          showToast("读取工作记录失败：" + error.message, "error");
+        }
+      });
+      root.appendChild(item);
+    });
+    $("worklog-count").textContent = String(records.length);
+  }
+
+  function showWorkRecord(record) {
+    var root = $("messages");
+    root.textContent = "";
+    var card = el("div", "worklog-card");
+    var head = el("div", "worklog-head");
+    head.appendChild(el("h2", null, record.title || record.id));
+    head.appendChild(el("span", "item-meta", (record.record_date || "") + " · " + (record.ai_analysis_status || "")));
+    card.appendChild(head);
+    var body = el("pre", "worklog-body", record.body || "");
+    card.appendChild(body);
+    root.appendChild(card);
+    var title = $("conversation-title");
+    title.textContent = record.title || record.id;
+    $("conversation-subtitle").textContent = "工作记录 · " + (record.record_date || "");
   }
 
   function updateHeader() {

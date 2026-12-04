@@ -154,3 +154,27 @@ git status（2026-12-05）：Phase 3 全部交付物为 untracked 文件——en
 - python3 -m pytest tests/gateway/ -q → **66 passed**（+2：Last-Event-ID 恢复、id 字段与心跳）。
 - conftest.read_sse 支持 headers 参数（模拟原生重连）。
 - desktop/web/app.js 注明双保险语义（EventSource 原生重连 + seq 去重）。
+## 10. Step 8 实施记录：工作记录远程只读接入（2026-12-05）
+
+任务书 Step 8 要求「记录列表、详情、创建、编辑、时间线和现有复盘能力；写入统一经过中央 Engine」。本轮实施范围与偏差：
+
+| 验收项 | 状态 | 说明 |
+|---|---|---|
+| 记录列表 | ✅ GET /api/work-records（只读） | 解析 work/工作记录/*.md frontmatter；真实数据 15 条解析零 broken |
+| 详情 | ✅ GET /api/work-records/{id} | id 形状校验 + resolved 路径纵深防御；404/400 错误信封 |
+| 创建/编辑 | ⏸ 偏差：本轮不实施 | Rust 侧原子写语义（临时文件+fsync+硬链接发布，防双写者）不复制；Python 侧写路径与桌面宿主并发写会产生双写者冲突。写能力需 Rust 侧只读 HTTP 服务或宿主 IPC 通道，属独立增量；已记录为剩余人工事项 |
+| 时间线/复盘 | ⏸ 偏差：本轮不实施 | revisions.jsonl 解析与复盘链路依赖 AI 分析命令（worklog_record_analyze），属写面/模型面，同上 |
+| 多终端一致 | ✅ | 中央单写者 + 只读 API |
+| 写入统一经过中央 Engine | ✅（现状语义） | 写仍由桌面宿主独占；远程只读不产生第二写者 |
+
+### 实现细节
+
+- engine/omnidesk_engine/gateway_worklog.py（新增，~200 行）：标准库 frontmatter 解析（serde_json::to_string 等价的 YAML 标量形式）、id 形状正则与 Rust assert_record_id 对齐、schema 校验、路径越界纵深防御。
+- web_gateway.py：+2 路由（work-records 列表 / work-record-detail）、_work_root()（工作区白名单第一根，与桌面 WORK_DIR 语义一致）、WorkRecordError→404/400 映射。
+- desktop/web/：工作记录侧栏列表 + 记录卡片展示（点开只读查看，标题/日期/状态/正文）。
+
+### 测试证据
+
+- python3 -m pytest tests/gateway/ -q → **71 passed**（+5：列表/404/坏 id 形状/frontmatter 兼容解析/只读无写函数断言）。
+- 真实数据验证：read_work_record('/Users/yvan/OmniDesk/work', 'wr-1794130801-92384-0') 解析成功（记录略）；穿越 id（../engine-state/...）被 id 形状校验拦截。
+- node --check app.js 通过。

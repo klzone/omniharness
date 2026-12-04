@@ -38,6 +38,7 @@ from urllib.parse import parse_qs, unquote, urlsplit
 
 from .contract import TERMINAL_STATES, EngineError, TaskState
 from .gateway_path_policy import PathDecision, check_input_file, check_workspace_path
+from .gateway_worklog import WorkRecordError, list_work_records, read_work_record
 from .process_owner import (
     OwnerConflict,
     claim_ownership,
@@ -742,6 +743,8 @@ def resolve_route(segments: list[str]) -> Optional[_Route]:
         return _Route("sessions", frozenset({"GET"}))
     if segments == ["api", "task-records"]:
         return _Route("task-records", frozenset({"GET"}))
+    if segments == ["api", "work-records"]:
+        return _Route("work-records", frozenset({"GET"}))
     if segments == ["api", "models"]:
         return _Route("models", frozenset({"GET"}))
     if segments == ["api", "events"]:
@@ -758,6 +761,15 @@ def resolve_route(segments: list[str]) -> Optional[_Route]:
         if action == "recover":
             return _Route("task-recover", frozenset({"POST"}), {"task_id": task_id})
         return None
+    if (
+        len(segments) == 3
+        and segments[0] == "api"
+        and segments[1] == "work-records"
+    ):
+        record_id = segments[2]
+        if not _valid_identifier(record_id):
+            return None
+        return _Route("work-record-detail", frozenset({"GET"}), {"record_id": record_id})
     if len(segments) == 4 and segments[0] == "api" and segments[1] == "sessions":
         session_id = segments[2]
         if not _valid_identifier(session_id):
@@ -981,6 +993,12 @@ class GatewayRequestHandler(BaseHTTPRequestHandler):
             return
         if kind == "sessions":
             self._list_sessions(query)
+            return
+        if kind == "work-records":
+            self._list_work_records()
+            return
+        if kind == "work-record-detail":
+            self._read_work_record(route.args["record_id"])
             return
         if kind == "session-recover":
             self._recover_session(route.args, body)
@@ -1271,6 +1289,27 @@ class GatewayRequestHandler(BaseHTTPRequestHandler):
                 raise GatewayError(400, "invalid_argument", "cwd 不能为空")
             params["cwd"] = self._require_workspace(cwd)
         self._send_json(200, self.app.service.request("omni.list_sessions", params))
+
+    def _work_root(self) -> str:
+        # 工作记录只读层的根 = 工作区白名单第一个根（与桌面宿主 WORK_DIR 语义一致）。
+        return self.app.config.paths.workspace_roots[0]
+
+    def _list_work_records(self) -> None:
+        try:
+            items = list_work_records(self._work_root())
+        except OSError as exc:
+            raise GatewayError(500, "INTERNAL_ERROR", "读取工作记录失败", {"os": str(exc)})
+        self._send_json(200, {"records": items})
+
+    def _read_work_record(self, record_id: str) -> None:
+        try:
+            record = read_work_record(self._work_root(), record_id)
+        except WorkRecordError as exc:
+            message = str(exc)
+            if "不存在" in message:
+                raise GatewayError(404, "NOT_FOUND", message)
+            raise GatewayError(400, "invalid_argument", message)
+        self._send_json(200, {"record": record})
 
     def _recover_session(self, args: Mapping[str, str], body: Mapping[str, Any]) -> None:
         params: dict[str, Any] = {"engine_session_id": args["session_id"]}
