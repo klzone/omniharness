@@ -1,0 +1,123 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>OmniDesk Web Gateway</title>
+  <link rel="stylesheet" href="/style.css">
+  <script src="/app.js" defer></script>
+</head>
+<body>
+  <div id="login-view" class="login-view">
+    <main class="login-card">
+      <span class="eyebrow">OmniDesk</span>
+      <h1>远程工作台</h1>
+      <p class="login-hint">输入服务器配置文件中的访问 Token。Token 只在本次登录时提交，不写入浏览器存储。</p>
+      <form id="login-form" class="login-form">
+        <label class="field">访问 Token
+          <input id="token-input" type="password" autocomplete="current-password" required autofocus>
+        </label>
+        <button class="primary" type="submit">进入</button>
+        <p id="login-error" class="error-text" role="alert"></p>
+      </form>
+    </main>
+  </div>
+
+  <div id="app-view" class="app-view" hidden>
+    <header class="topbar">
+      <span class="brand">OmniDesk</span>
+      <span class="topbar-divider"></span>
+      <span id="connection-state" class="status-pill"><span class="dot"></span><span id="connection-label">未连接</span></span>
+      <span class="spacer"></span>
+      <button id="init-button" class="ghost" type="button">初始化引擎</button>
+    </header>
+
+    <div class="layout">
+      <aside class="sidebar">
+        <div class="sidebar-head">
+          <span>工作区</span>
+          <button id="new-task-button" class="icon-button" type="button" title="新建任务" aria-label="新建任务">+</button>
+        </div>
+        <section class="side-section">
+          <h2>会话 <span id="session-count" class="count">0</span></h2>
+          <div id="sessions-list" class="side-list"></div>
+        </section>
+        <section class="side-section">
+          <h2>任务 <span id="task-count" class="count">0</span></h2>
+          <div id="tasks-list" class="side-list"></div>
+        </section>
+      </aside>
+
+      <main class="main-pane">
+        <section class="conversation">
+          <header class="conversation-head">
+            <div class="conversation-title">
+              <h1 id="conversation-title">新任务</h1>
+              <p id="conversation-subtitle">选择会话或直接发送消息</p>
+            </div>
+            <div class="conversation-actions">
+              <button id="recover-session-button" class="ghost" type="button" disabled>恢复会话</button>
+              <button id="fork-button" class="ghost" type="button" disabled>分支会话</button>
+            </div>
+          </header>
+
+          <div id="messages" class="messages"></div>
+
+          <form id="composer" class="composer">
+            <div class="composer-row">
+              <label class="field grow">工作目录
+                <input id="workspace-input" type="text" placeholder="/Users/.../workspace" autocomplete="off">
+              </label>
+              <label class="field">模型
+                <select id="model-select"><option value="">跟随会话</option></select>
+              </label>
+              <label class="field">思考档位
+                <select id="effort-select"><option value="">默认</option></select>
+              </label>
+            </div>
+            <textarea id="prompt-input" placeholder="输入消息，Enter 发送，Shift+Enter 换行"></textarea>
+            <div class="composer-foot">
+              <span id="composer-hint" class="hint"></span>
+              <button id="send-button" class="primary" type="submit">发送</button>
+            </div>
+          </form>
+        </section>
+
+        <aside class="inspector">
+          <section class="panel">
+            <h2>任务状态</h2>
+            <div id="task-status" class="empty-note">尚未选择任务</div>
+            <div class="button-row">
+              <button id="cancel-button" type="button" disabled>取消</button>
+              <button id="recover-task-button" type="button" disabled>恢复</button>
+            </div>
+          </section>
+
+          <section class="panel">
+            <div class="panel-head">
+              <h2>结果</h2>
+              <button id="load-result-button" class="quiet" type="button" disabled>读取全文</button>
+            </div>
+            <pre id="result-text" class="result-text">暂无结果</pre>
+          </section>
+
+          <section class="panel">
+            <h2>待处理</h2>
+            <div id="pending-list" class="empty-note">暂无审批或提问</div>
+          </section>
+
+          <section class="panel grow-panel">
+            <div class="panel-head">
+              <h2>事件</h2>
+              <span id="event-count" class="count">0</span>
+            </div>
+            <div id="event-log" class="event-log"></div>
+          </section>
+        </aside>
+      </main>
+    </div>
+  </div>
+
+  <div id="toast" class="toast" role="status" hidden></div>
+</body>
+</html>

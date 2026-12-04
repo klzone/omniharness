@@ -1,0 +1,93 @@
+# OmniDesk 远程访问专项审计——当前项目真实状态
+
+日期：2026-12-05。审计方式：当前 main 分支（f05c86206e）真实文件 + 运行态检查；全部结论附文件路径或命令输出。审计输入中提到的「Gemini Carbon High 审计报告」与「Rev2 远程访问方案」在仓库内无同名交付物，以 docs/architecture/remote-work/（15 份专项文档）与 docs/plans/omni-central/（omni-central 三轮规划）为对应替代来源，见 §6 输入映射。
+
+## 1. Phase 3 状态判定：已完成并通过验收
+
+判定依据（逐项核实）：
+
+| 检查项 | 证据 | 结果 |
+|---|---|---|
+| Step 1 接口清单 | docs/plans/omni-central/17-phase3-implementation-record.md §1（17 行清单） | ✅ |
+| Step 2 Gateway 后端 | engine/omnidesk_engine/web_gateway.py（1479 行）+ gateway_path_policy.py（141 行）；serve.py 等既有模块零修改 | ✅ |
+| Step 3 最小 Web UI | desktop/web/{index.html,app.js,style.css}；零构建链静态单页 | ✅ |
+| Step 4 安全边界实测 | 17 号文档 §Step 4：12 项真实进程实测全过（路径穿越/认证/CSRF/限流/单实例） | ✅ |
+| Step 5 E2E 远程测试 | 17 号文档 §Step 5：手机 tailnet 真实链路全流程走通（登录→会话→流式回复→SSE 421 事件→结果全文）；修复 3 缺陷 | ✅ |
+| Step 6 重启与断线恢复 | 17 号文档 §Step 6：4 项全过（进程重启/SSE 补漏/会话连续/双向单实例互斥） | ✅ |
+| Step 7 独立审核 | docs/plans/omni-central/18-phase3-acceptance-report.md：两轮审核（Bacon→Raman），最终结论通过 | ✅ |
+| 自动化测试复跑 | python3 -m pytest tests/gateway/ -q → **58 passed**（2026-12-05 实测 3.00s） | ✅ |
+| 生产实例运行态 | pgrep 命中 pid 22485（127.0.0.1:8787，HTTP 200）；配置 0600 | ✅ |
+
+**结论：Phase 3（Appendix L 契约 + Gateway + 最小 Web UI）已完成，验收通过。** 未提交 git 是工作区状态问题，不影响阶段完成判定。
+
+## 2. 关键事实：全部 Phase 3 改动尚未提交
+
+git status（2026-12-05）：Phase 3 全部交付物为 untracked 文件——engine/omnidesk_engine/web_gateway.py、gateway_path_policy.py、desktop/web/、tests/gateway/、scripts/gateway.sh、docs/plans/omni-central/、gateway-config.example.json。git log --all --grep='gateway' 无本仓库 Phase 3 提交。**这是今晚任务的第一个必做动作：Step 3 创建 feature/remote-workspace 分支时，需先把这些改动提交到该分支，main 分支保持 f05c86206e 不动。**
+
+## 3. 已完成、未完成、风险、可复用组件
+
+### 3.1 已完成（可直接复用）
+
+| 组件 | 位置 | 远程能力 |
+|---|---|---|
+| Web Gateway 后端 | engine/omnidesk_engine/web_gateway.py | 15 路由 + 2 认证基建路由；Token→Cookie 认证；CSRF/Origin/限流；SSE 复合游标补漏；loopback 强制 |
+| 路径安全 | engine/omnidesk_engine/gateway_path_policy.py | realpath 前缀匹配 + symlink 拒绝 |
+| 最小 Web UI | desktop/web/ | 登录/会话/任务/审批/提问/模型/SSE/结果文本 |
+| 契约/安全/SSE 测试 | tests/gateway/（8 文件 58 项） | 全部通过（复跑验证） |
+| 启停脚本 | scripts/gateway.sh | start/stop/status/restart 已实测 |
+| 中央 DSH 链路 | AA Server + Connector + dsh-bridge-next | Phase 2 验收 14/14；端到端 10s 回复实测 |
+| 生产配置 | ~/OmniDesk/app/config/gateway/gateway-config.json（0600） | 含模型路由 patch 注入（E2E 修复后） |
+| tailscale serve | tailnet HTTPS 域名 → 127.0.0.1:8787 | 手机端实测可达 |
+
+### 3.2 未完成（今晚 16 步任务的真实工作面）
+
+| 模块 | 现状 | 缺口 |
+|---|---|---|
+| AI 对话/任务执行 | Gateway 已支持远程对话+任务全生命周期 | 与统一入口的 UI 整合（Step 6/7） |
+| 工作记录 | 仅桌面 Tauri IPC（worklog_records.rs，lib.rs:3233/3703/3822） | 无远程通道；Python Engine 无 worklog 方法（K 审计 §3 已定性为 Rust 侧专属） |
+| 知识库 | 仅桌面 Tauri IPC（knowledge_vault.rs、wiki_writer.rs、knowledge_retrieval.rs 等） | 无远程通道；K 审计 §3 已定性为 Rust 侧专属 |
+| 任务管理（四象限/排期） | 仅桌面 Tauri IPC（task_store.rs） | 无远程通道 |
+| 多终端视口适配 | 手机端 E2E 已实测（模型选择器窄屏修复） | 平板/HarmonyOS 视口未系统测试（Step 6/14 范围） |
+| SSE | 复合游标 (task_id, seq) 补漏已实测 | Last-Event-ID 原生重连、ping 心跳不占业务序号（Step 11 明确要求） |
+| 同步边界 | Syncthing 架构文档齐备（docs/architecture/remote-work/） | 白名单边界检查与配置测试未落地（Step 12） |
+| 备份恢复 | scripts/backup-*.sh 已存在 | 隔离环境备份恢复验证未执行（Step 15） |
+
+### 3.3 风险
+
+| 风险 | 说明 | 处置 |
+|---|---|---|
+| 未提交改动丢失 | 全部 Phase 3 交付物 untracked | Step 3 立即建分支提交 |
+| worklog/知识库/任务管理远程化需 Rust 侧新增接口 | K 审计 §3：这些能力不经 Python Engine，属 Tauri IPC 专属 | Step 8/9/10 需评估「Rust 侧只读 HTTP」或「复用 web_api_adapter 直读中央数据」方案；今晚先完成只读接入，写操作按 K 审计建议「Phase 3+ 按需」 |
+| Tailscale daemon 当前未运行 | tailscale serve status 报 daemon not running（本机此刻；历史 E2E 已验证可用） | 属运行态波动，不阻塞代码实施；E2E 复测前需启动 |
+| .audit-repos/ 未忽略 | 4 个外部仓库快照在 git status 中 | 确认 .gitignore 是否需补（今晚任务范围外，仅记录） |
+
+## 4. 可直接复用的外部成果（不重复开发）
+
+| 成果 | 复用方式 |
+|---|---|
+| AA v2.2.0 Server（:8441） | 远程 Agent 基础设施继续承载远程 Agent 会话；与 Gateway 认证隔离（L §5 红线） |
+| Connector + dsh-bridge-next | 中央 DSH 常驻与 OAuth 凭据（Phase 2 成果） |
+| Syncthing 2.1.7 | 白名单 Markdown/附件同步（docs/architecture/remote-work/ 方案 A 结论） |
+| serve.py EngineService | Gateway 已同进程直调，零修改 |
+
+## 5. 今晚 16 步任务与 Phase 3 交付的衔接
+
+| 今晚任务 Step | 与 Phase 3 交付的关系 |
+|---|---|
+| Step 1（本报告） | 确认 Phase 3 已完成 + 摸清未完成面 |
+| Step 2 架构决策 | 09 号基线 + L 契约已定，今晚固化为 docs/remote-access/architecture-decision.md |
+| Step 3 分支 | feature/remote-workspace 承接全部未提交 Phase 3 交付物 + 今晚新改动；main 不动 |
+| Step 4 AA 适配 | Gateway 已同进程直调 Engine；Step 4 落实「接口与主入口一致、不新增第二套业务会话」的核验与补齐 |
+| Step 5 认证 | Gateway Token/Cookie/CSRF 已实现；今晚补 JWT/JWKS 验证面（针对 AA 侧认证接口的对接要求）与 Host 校验测试 |
+| Step 6 统一入口 | desktop/web/ 扩展为桌面/平板/手机三视口 |
+| Step 7–10 模块接入 | 对话/任务已有；工作记录/知识库/任务管理为真实增量工作 |
+| Step 11 SSE | 已有复合游标补漏；补 Last-Event-ID + ping 不占序号 |
+| Step 12–15 | 同步边界检查/安全审计/跨端自动化/备份恢复 |
+| Step 16 交付报告 | 逐模块状态 + 人工事项 + 启动/回滚方式 |
+
+## 6. 审计输入映射说明
+
+任务书输入来源中两个名称在仓库无精确同名物，对应关系如下（不影响审计结论，如实说明）：
+
+- 「Gemini Carbon High 审计报告」：仓库内无该名称文件。检索 'Carbon|Gemini' 命中的均为知识库内容词，非审计报告。最接近的对应物是 docs/architecture/remote-work/remote-security-assessment.md 与 docs/plans/omni-central/appendix/H-aa-security-audit.md。
+- 「Rev2 远程访问方案」：仓库内无 'Rev2' 命名文档。对应物为 docs/architecture/remote-work/implementation-roadmap.md（15 份专项文档的实施路线图）。
