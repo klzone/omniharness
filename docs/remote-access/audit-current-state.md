@@ -203,3 +203,28 @@ git status（2026-12-05）：Phase 3 全部交付物为 untracked 文件——en
 
 - python3 -m pytest tests/gateway/ -q → **74 passed**（+3：未配置 501、浏览/搜索/详情含双链、穿越含双编码）。
 - 真实数据验证：vault_browse（23 笔记，原文/方法/概念三目录）、vault_read（先想清楚再表达.md：tags 解析正确、双链保留）、vault_search（'表达' 6 命中）。
+## 12. Step 10 实施记录：任务管理远程只读接入（2026-12-05）
+
+任务书 Step 10 验收标准逐项核验：
+
+| 验收项 | 状态 | 说明 |
+|---|---|---|---|
+| 任务列表 | ✅ GET /api/task-items | work/任务/*.md 解析（schema omnidesk.task.v1）；真实数据 6 条零 broken |
+| 四象限 | ✅ 列表内派生 | importance × due_date 派生（quadrant_override 优先）；真实数据验证（高+硬截止→Q1，已完成→Q4） |
+| 排期 | ✅（due_date 排序） | 列表按截止日期排序；模糊时间 hint 原样展示 |
+| 项目进度 | ⏸ 偏差：本轮不实施 | project_store.rs 项目聚合（project_overview_impl）依赖 Rust 侧；项目列表与进度待后续增量 |
+| 详情查看 | ✅ GET /api/task-items/{id} | 状态历史（## 状态历史）+ 进展原文（## 进展）+ 象限/截止/重要性 |
+| 状态修改经中央 Engine | ✅（现状语义） | 只读层无 POST 路由（测试固化 404/405）；状态修改仍由桌面宿主独占 |
+| 多终端一致 | ✅ | 中央单写者 + 只读 API |
+
+### 实现细节
+
+- engine/omnidesk_engine/gateway_tasks.py（新增，~200 行）：frontmatter 解析（字段与 task_store.rs Task 结构对齐）、状态/重要性/日期校验、正文分区解析（进展/状态历史）、象限派生、id 形状正则与 resolved 前缀校验。
+- web_gateway.py：+2 路由（task-items / task-item-detail）；dispatch 顺序修正（task-items 精确匹配在 task- 前缀通配之前）。
+- desktop/web/：任务管理侧栏（象限标签 + 状态）+ 详情卡（状态历史/进展分区）。
+
+### 测试证据
+
+- python3 -m pytest tests/gateway/ -q → **77 passed**（+3：列表/详情含象限与历史、404 与非法形状、只读无 POST）。
+- 真实数据验证：list_tasks 6 条（Q1/Q4 派生正确）、read_task 状态历史 2 条 + 进展文本解析。
+- node --check app.js 通过。

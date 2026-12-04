@@ -28,3 +28,10 @@
   margin: 0;
   line-height: 1.7;
 }
+
+.worklog-section-title {
+  margin: 14px 0 6px;
+  font-size: 12px;
+  letter-spacing: 0.05em;
+  color: var(--muted, #8a8474);
+}

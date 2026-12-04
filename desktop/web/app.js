@@ -14,6 +14,7 @@
     sessions: [],
     tasks: [],
     workRecords: [],
+    taskItems: [],
     models: [],
     statuses: {},
     transcripts: {},
@@ -124,6 +125,7 @@
     if (!ready) setConnection("引擎不可用", "offline");
     await Promise.allSettled([loadModels(), loadSessions(), loadTasks()]);
     loadWorkRecords();
+    loadTaskItems();
     if (ready) connectEvents();
   }
 
@@ -303,6 +305,70 @@
     var value = String(id || "");
     if (value.length <= 22) return value;
     return value.slice(0, 9) + "…" + value.slice(-7);
+  }
+
+  async function loadTaskItems() {
+    try {
+      var data = await request("GET", "/api/task-items");
+      state.taskItems = Array.isArray(data.items) ? data.items : [];
+      renderTaskItems();
+    } catch (error) {
+      // 任务管理只读列表加载失败不阻塞主流程。
+    }
+  }
+
+  var QUADRANT_LABELS = { Q1: "紧急重要", Q2: "重要", Q3: "紧急", Q4: "其他" };
+
+  function renderTaskItems() {
+    var root = $("taskitem-list");
+    if (!root) return;
+    root.textContent = "";
+    if (!state.taskItems.length) {
+      root.appendChild(el("div", "side-empty", "暂无任务"));
+      $("taskitem-count").textContent = "0";
+      return;
+    }
+    state.taskItems.forEach(function (task) {
+      var item = el("button", "side-item");
+      item.type = "button";
+      item.appendChild(el("span", "item-title", task.title || task.id));
+      item.appendChild(el("span", "item-meta", (QUADRANT_LABELS[task.quadrant] || task.quadrant) + " · " + (task.state || "")));
+      item.addEventListener("click", async function () {
+        try {
+          var data = await request("GET", "/api/task-items/" + encodeURIComponent(task.id));
+          showTaskItem(data.task);
+        } catch (error) {
+          showToast("读取任务失败：" + error.message, "error");
+        }
+      });
+      root.appendChild(item);
+    });
+    $("taskitem-count").textContent = String(state.taskItems.length);
+  }
+
+  function showTaskItem(task) {
+    var root = $("messages");
+    root.textContent = "";
+    var card = el("div", "worklog-card");
+    var head = el("div", "worklog-head");
+    head.appendChild(el("h2", null, task.title || task.id));
+    head.appendChild(el("span", "item-meta",
+      (task.state || "") + " · " + (QUADRANT_LABELS[task.quadrant] || task.quadrant || "") +
+      (task.due_date ? " · 截止 " + task.due_date : "")));
+    card.appendChild(head);
+    if (task.history && task.history.length) {
+      card.appendChild(el("div", "worklog-section-title", "状态历史"));
+      var hist = el("pre", "worklog-body", task.history.join("\n"));
+      card.appendChild(hist);
+    }
+    if (task.progress_text) {
+      card.appendChild(el("div", "worklog-section-title", "进展"));
+      var prog = el("pre", "worklog-body", task.progress_text);
+      card.appendChild(prog);
+    }
+    root.appendChild(card);
+    $("conversation-title").textContent = task.title || task.id;
+    $("conversation-subtitle").textContent = "任务管理 · " + (task.state || "");
   }
 
   async function loadWorkRecords() {

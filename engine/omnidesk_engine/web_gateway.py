@@ -41,6 +41,7 @@ from .gateway_path_policy import PathDecision, check_input_file, check_workspace
 from .gateway_kb import KnowledgeVaultError, vault_browse, vault_read, vault_search
 from .gateway_kb import KnowledgeVaultError, vault_browse, vault_read, vault_search
 from .gateway_kb import KnowledgeVaultError, vault_browse, vault_read, vault_search
+from .gateway_tasks import TaskStoreError, list_tasks, read_task
 from .gateway_worklog import WorkRecordError, list_work_records, read_work_record
 from .process_owner import (
     OwnerConflict,
@@ -749,6 +750,8 @@ def resolve_route(segments: list[str]) -> Optional[_Route]:
         return _Route("task-records", frozenset({"GET"}))
     if segments == ["api", "work-records"]:
         return _Route("work-records", frozenset({"GET"}))
+    if segments == ["api", "task-items"]:
+        return _Route("task-items", frozenset({"GET"}))
     if segments == ["api", "knowledge"]:
         return _Route("knowledge-browse", frozenset({"GET"}))
     if segments == ["api", "models"]:
@@ -779,6 +782,11 @@ def resolve_route(segments: list[str]) -> Optional[_Route]:
     if len(segments) >= 3 and segments[0] == "api" and segments[1] == "knowledge":
         # 笔记路径可含子目录；段内已 unquote，重组后交路径校验。
         return _Route("knowledge-note", frozenset({"GET"}), {"note_path": "/".join(segments[2:])})
+    if len(segments) == 3 and segments[0] == "api" and segments[1] == "task-items":
+        task_id = segments[2]
+        if not _valid_identifier(task_id):
+            return None
+        return _Route("task-item-detail", frozenset({"GET"}), {"task_id": task_id})
     if len(segments) == 4 and segments[0] == "api" and segments[1] == "sessions":
         session_id = segments[2]
         if not _valid_identifier(session_id):
@@ -990,6 +998,12 @@ class GatewayRequestHandler(BaseHTTPRequestHandler):
             else:
                 params["limit"] = 100
             self._send_json(200, self.app.service.request("omni.list_task_records", params))
+            return
+        if kind == "task-items":
+            self._list_task_items()
+            return
+        if kind == "task-item-detail":
+            self._read_task_item(route.args["task_id"])
             return
         if kind.startswith("task-"):
             self._task_action(kind, route.args, body, query)
@@ -1359,6 +1373,20 @@ class GatewayRequestHandler(BaseHTTPRequestHandler):
                 raise GatewayError(404, "NOT_FOUND", message)
             raise GatewayError(400, "invalid_argument", message)
         self._send_json(200, {"note": note})
+
+    def _list_task_items(self) -> None:
+        data = list_tasks(self._work_root())
+        self._send_json(200, data)
+
+    def _read_task_item(self, task_id: str) -> None:
+        try:
+            task = read_task(self._work_root(), task_id)
+        except TaskStoreError as exc:
+            message = str(exc)
+            if "不存在" in message:
+                raise GatewayError(404, "NOT_FOUND", message)
+            raise GatewayError(400, "invalid_argument", message)
+        self._send_json(200, {"task": task})
 
     def _recover_session(self, args: Mapping[str, str], body: Mapping[str, Any]) -> None:
         params: dict[str, Any] = {"engine_session_id": args["session_id"]}
