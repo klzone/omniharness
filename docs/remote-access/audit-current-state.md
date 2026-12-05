@@ -357,20 +357,20 @@ tests/gateway/test_cf_access.py（本地生成 2048-bit RSA + 本地 Mock JWKS H
 
 ### 链路
 
-- Tunnel: omnidesk（id ad041223…），cloudflared 2026.12.0（brew），token 模式运行，QUIC 4 连接注册成功（lax/sjc）。
-- DNS: desk.yvanai.net.eu.org CNAME → <tunnel>.cfargotunnel.com（代理开启）。根域 yvanai.net.eu.org 是用户既有个人站（VPS），方案 A 选择子域隔离，互不干扰。
-- Access 应用: OmniDesk（self-hosted），destination=desk.yvanai.net.eu.org，策略 allow-me（单邮箱 Allow）。
+- Tunnel: omnidesk（id <tunnel-id>），cloudflared 2026.12.0（brew），token 模式运行，QUIC 4 连接注册成功（lax/sjc）。
+- DNS: desk.example.com CNAME → <tunnel>.cfargotunnel.com（代理开启）。根域 example.com 是用户既有个人站（VPS），方案 A 选择子域隔离，互不干扰。
+- Access 应用: OmniDesk（self-hosted），destination=desk.example.com，策略 allow-me（单邮箱 Allow）。
 - IdP: GitHub OAuth（One-time PIN 邮件投递不可达，换 GitHub 登录）。
 
 ### Gateway 配置（生产，0600）
 
-- allowed_origins += https://desk.yvanai.net.eu.org（自动并入也已实现于 load_config）。
-- cf_access: enabled=true, hostname=desk.yvanai.net.eu.org, team_domain=yvanai.cloudflareaccess.com, aud=（已写入，不记录于本文档）, allowed_emails=[用户 GitHub 主邮箱]。
+- allowed_origins += https://desk.example.com（自动并入也已实现于 load_config）。
+- cf_access: enabled=true, hostname=desk.example.com, team_domain=<team>.cloudflareaccess.com, aud=（已写入，不记录于本文档）, allowed_emails=[用户 GitHub 主邮箱]。
 - cookie_secure=true（CF 启用时的强制约束）。
 
 ### 公网通道行为（实测）
 
-- 未认证请求 → 302 跳转 yvanai.cloudflareaccess.com 登录页（不再直接暴露工作台）。
+- 未认证请求 → 302 跳转 <team>.cloudflareaccess.com 登录页（不再直接暴露工作台）。
 - GitHub 登录授权后 → CF 签发 JWT（含主邮箱）→ Gateway 验签+邮箱比对 → 自动创建绑定会话（SameSite=Lax Cookie）→ 免静态 Token 直进工作台。
 - 用户实测：工作台可见（工作区/会话/新任务/任务状态）。左侧知识库/工作记录栏首刷未出现——为浏览器缓存旧 app.js；已加 Cache-Control: no-cache 头防再发；用户强刷后确认出现（样式待后续迭代）。
 - 本地/`*.ts.net` 通道不受影响（静态 Token + SameSite=Strict）。
@@ -387,3 +387,46 @@ tests/gateway/test_cf_access.py（本地生成 2048-bit RSA + 本地 Mock JWKS H
 - 左侧栏样式迭代（用户不满意当前样式，后续任务）。
 - launchd 安装 cloudflared 常驻（当前 nohup 手动跑；用户批准后装）。
 - Access 会话续期实测（24h 后的自动换发体验）。
+
+## 18. 三轮审计收尾 + launchd 常驻 + pmset（2026-12-05）
+
+### 三轮审计 3 个漏点修复
+
+| 项 | 修复 | 验证 |
+|---|---|---|
+| 红线脱敏 | §17 文档中真实域名（desk.yvanai.net.eu.org/example.com）、Team 域（<team>.cloudflareaccess.com）、tunnel id（<tunnel-id>）全部替换为占位符 | rg 扫描 yvanai 残留 0 |
+| app.js 死代码 Bug | request() 401 分支读 payload.error.code：CF_ACCESS_REQUIRED → showCfExpired()（不再死路弹 Token 框）；showCfExpired 幂等（cf-refresh-button id 去重）；fetch catch 分支 isCfHost() 时引导刷新（302 跨域重定向进 catch 的路径） | node --check 通过；三路径逻辑审查 |
+| app.js 二进制污染 | inputSignature 的两个原始 NUL（0x00）字节 → 字面转义序列；git 恢复文本 diff | NUL remaining: 0；file 识别为文本 |
+| SessionStore 锁外写 | create() 增加 email/auth_source 参数（锁内构造）；CF 通道调用更新；删除 _sessions[] 锁外直写 | 92 项 Gateway 测试全过 |
+
+### launchd 常驻（用户批准）
+
+| 服务 | 方式 | 状态 |
+|---|---|---|
+| cloudflared | brew services 系统级 daemon（root，token-file 方式 + 远程管理 ingress，官方推荐形态；此前 nohup 用户级实例已自然退出无冲突） | 运行中（pid 54486）；远程配置已同步 desk → 8787，warp-routing disabled |
+| web-gateway | ~/Library/LaunchAgents/com.omnidesk.web-gateway.plist（用户级，KeepAlive + ThrottleInterval=15） | 运行中；kill 自愈实测通过（67558→67593 自动拉起，服务恢复 200） |
+
+服务家族现状：launchctl 里 omnidesk 全家桶 7 项（tailscaled/postgres/syncthing/aa-server/redis/dsh/web-gateway）+ cloudflared（系统级）全部常驻。
+
+### pmset 电源管理（核查结果：无需改动）
+
+- sleep = 0（主机不休眠；powerd 声明阻止）✅
+- displaysleep = 30（显示器 30 分钟休眠，不影响网络服务，符合「仅关显示器不休眠主机」要求）✅
+- autorestart = 1（断电自动重启）✅、womp = 1（网络唤醒）✅、tcpkeepalive = 1 ✅
+- disksleep = 10（磁盘空闲休眠，唤醒自动恢复，无影响）
+
+### 代理分流（v2rayN）
+
+- 本机运行 v2rayN（TUN 模式风险存在）。cloudflared 以 root daemon 跑，隧道健康（desk 302 正常跳 Access）——当前分流实际可达。
+- **待用户确认**：v2rayN 规则里是否有 `PROCESS-NAME,cloudflared,DIRECT`（或等效）；若无，建议加上以防 TUN 模式变更后套娃断流（今晚实测未断流，属预防项）。
+
+### 公网通道验证（收尾态）
+
+- https://desk.example.com（占位）→ 302 Access 登录 → GitHub OAuth → CF JWT → Gateway 验签 → 免 Token 进工作台 ✅（用户实测工作台可见）
+- 静态资源 no-cache 头已加（旧 app.js 缓存问题根治）
+
+### 用户侧待办
+
+1. 撤销一次性 API Token（My Profile → API Tokens）。
+2. v2rayN 确认 cloudflared DIRECT 规则（防 TUN 套娃）。
+3. 左侧栏样式迭代（下一轮）。

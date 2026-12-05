@@ -77,11 +77,20 @@
         body: body === undefined ? undefined : JSON.stringify(body)
       });
     } catch (error) {
+      if (isCfHost()) {
+        showCfExpired();
+        throw new ApiError(0, "CF_ACCESS_REQUIRED", "访问认证已过期");
+      }
       throw new ApiError(0, "NETWORK", "无法连接 Gateway，请检查服务是否运行");
     }
     var payload = null;
     try { payload = await response.json(); } catch (error) { payload = null; }
     if (response.status === 401) {
+      var errorCode = payload && payload.error ? payload.error.code : "";
+      if (errorCode === "CF_ACCESS_REQUIRED") {
+        showCfExpired();
+        throw new ApiError(401, "CF_ACCESS_REQUIRED", "访问认证已过期");
+      }
       showLogin("会话已失效，请重新输入 Token");
       throw new ApiError(401, "UNAUTHORIZED", "需要重新登录");
     }
@@ -119,12 +128,16 @@
     $("login-view").hidden = false;
     $("login-form").style.display = "none";
     $("login-error").textContent = "访问认证已过期，请刷新页面重新验证";
-    var refreshBtn = document.createElement("button");
-    refreshBtn.className = "primary";
-    refreshBtn.type = "button";
-    refreshBtn.textContent = "重新验证";
-    refreshBtn.addEventListener("click", function () { window.location.reload(); });
-    $("login-form").parentNode.appendChild(refreshBtn);
+    var parent = $("login-form").parentNode;
+    if (!document.getElementById("cf-refresh-button")) {
+      var refreshBtn = document.createElement("button");
+      refreshBtn.id = "cf-refresh-button";
+      refreshBtn.className = "primary";
+      refreshBtn.type = "button";
+      refreshBtn.textContent = "重新验证";
+      refreshBtn.addEventListener("click", function () { window.location.reload(); });
+      parent.appendChild(refreshBtn);
+    }
   }
 
   function showLogin(message) {
@@ -664,7 +677,7 @@
     if (!workspace) { showToast("请填写工作目录", "error"); return; }
     if (!prompt) { showToast("请输入消息", "error"); return; }
     // 幂等键：同一输入重发（弱网超时重试）复用；新输入换新（任务书任务 2）。
-    var inputSignature = workspace + " " + prompt + " " + (state.currentSession ? state.currentSession.engine_session_id : "");
+    var inputSignature = workspace + "\u0000" + prompt + "\u0000" + (state.currentSession ? state.currentSession.engine_session_id : "");
     if (!state.pendingIdem || state.pendingIdemSig !== inputSignature) {
       state.pendingIdem = "web-" + Date.now().toString(36) + "-" + Math.random().toString(36).slice(2, 12);
       state.pendingIdemSig = inputSignature;

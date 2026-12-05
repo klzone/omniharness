@@ -438,12 +438,20 @@ class SessionStore:
         self._lock = threading.Lock()
         self._sessions: dict[str, dict[str, Any]] = {}
 
-    def create(self, *, expires_in: Optional[int] = None) -> dict[str, Any]:
+    def create(
+        self,
+        *,
+        expires_in: Optional[int] = None,
+        email: str = "",
+        auth_source: str = "static_token",
+    ) -> dict[str, Any]:
         session_id = secrets.token_urlsafe(32)
         session = {
             "id": session_id,
             "csrf": secrets.token_urlsafe(24),
             "expires_at": time.time() + (self._ttl if expires_in is None else expires_in),
+            "email": email,
+            "auth_source": auth_source,
         }
         with self._lock:
             self._sessions[session_id] = session
@@ -1026,10 +1034,11 @@ class GatewayRequestHandler(BaseHTTPRequestHandler):
                 except GatewayError:
                     session = None
                 if session is None:
-                    session = self.app.sessions.create()
-                    session["email"] = str(cf_claims.get("email") or "")
-                    session["auth_source"] = "cf_access"
-                    self.app.sessions._sessions[session["id"]] = session
+                    # 元数据在 SessionStore.create 锁内构造（审计修正：不再锁外写私有字典）。
+                    session = self.app.sessions.create(
+                        email=str(cf_claims.get("email") or ""),
+                        auth_source="cf_access",
+                    )
                     self._session_id = session["id"]
                     self._cf_issue_cookie = session["id"]
                 if method != "GET":
