@@ -996,7 +996,13 @@ class GatewayRequestHandler(BaseHTTPRequestHandler):
 
             session = None
             hostname = (urlsplit("//" + (self.headers.get("Host") or "")).hostname or "").lower()
-            cf_channel = self.app.is_cf_host(hostname)
+            # 通道判定：CF JWT 头是 Access 边缘注入的可靠信号（cloudflared 默认把
+            # Host 覆写为 origin 地址，单靠 Host 判定会误入本地通道——已实测）。
+            # 外部无法伪造：Gateway 只监听 loopback，到达请求必经隧道或本机。
+            cf_jwt_present = bool(self.headers.get("Cf-Access-Jwt-Assertion", "").strip())
+            cf_channel = cf_jwt_present or self.app.is_cf_host(hostname)
+            if cf_jwt_present:
+                _log("CF channel: host=" + hostname + " jwt_present=True")
 
             if cf_channel:
                 # 公网通道（Cloudflare Access）：所有 /api/* 必须先过 CF JWT；
