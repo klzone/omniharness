@@ -295,3 +295,11 @@ git status（2026-12-05）：Phase 3 全部交付物为 untracked 文件——en
 - python3 -m pytest tests/gateway/ tests/verification/ -q → **365 passed**（83 Gateway + 10 同步边界 + 272 既有；新增 8 项审计回归）
 - 真实进程（pid 43588，重启加载修复后代码 + 补齐的生产配置）：login 200、kb 200（23 笔记/3 目录）、worklog 200（15 记录/0 broken）、task-items 200（6 任务）、Host 注入 403
 - node --check app.js 通过；style.css 315 行（278 基础 + 37 新增）
+
+## 15. 合入 main（2026-12-05，用户批准）
+
+- 合并提交：944fee44c9（--no-ff，feature/remote-workspace f2a6d5f08a → main）。
+- 合并后 main 复验：pytest 365 passed；node --check app.js 通过；生产 Gateway 200。
+- 已推送 origin/main（f05c86206e → 944fee44c9）。
+- feature/remote-workspace 分支保留（可追溯），未删除。
+- 生产 Gateway 进程运行的是修复后代码（本轮验证期间已重启加载），与 main 一致。
