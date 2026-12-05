@@ -570,6 +570,9 @@ class WebApiAdapter(TaskCoreBase):
         self._applied_effort: dict = {}
         # OD-MASK-160c：阻断词缓存，按词典文件 mtime/size 失效。
         self._blocklist_cache: Optional[tuple] = None
+        # 会话标题缓存（磁盘解析兜底）；只存 <session_id>: <title>。
+        self._session_title_cache: dict = {}
+        self._session_title_loaded = False
 
     # -- 构造便利方法 -------------------------------------------------------
     @classmethod
@@ -1585,6 +1588,7 @@ class WebApiAdapter(TaskCoreBase):
                 except EngineError as error:
                     session_mode = "degraded"
                     resume_note = "既有会话无法续接（已改为新建会话继续）：" + error.code.value
+        submit_started = time.monotonic()
 
         try:
             if session_id is None:
@@ -1603,6 +1607,13 @@ class WebApiAdapter(TaskCoreBase):
                 self._drop_follow(follow)
             self._settle_failed(record, error)
             raise
+        print(
+            "[OmniDesk][timing] submit pre-prompt setup: "
+            f"{round((time.monotonic() - submit_started) * 1000)}ms "
+            f"session={session_id} mode={session_mode}",
+            file=sys.stderr,
+            flush=True,
+        )
 
         with self._lock:
             record.engine_session_id = session_id
@@ -1772,6 +1783,7 @@ class WebApiAdapter(TaskCoreBase):
             request_id = "prompt-" + record.omni_task_id
             with self._lock:
                 record.prompt_request_id = request_id
+            prompt_started = time.monotonic()
             self._rpc(
                 "session/prompt",
                 {
@@ -1784,6 +1796,13 @@ class WebApiAdapter(TaskCoreBase):
                 },
                 self._session_timeout,
                 omni_task_id=record.omni_task_id,
+            )
+            print(
+                "[OmniDesk][timing] session/prompt rpc: "
+                f"{round((time.monotonic() - prompt_started) * 1000)}ms "
+                f"task={record.omni_task_id}",
+                file=sys.stderr,
+                flush=True,
             )
         except EngineError as error:
             self._settle_failed(record, error)
@@ -2042,6 +2061,12 @@ class WebApiAdapter(TaskCoreBase):
                         measure_ttfb = True
                 if measure_ttfb:
                     self._persist(record)
+                    print(
+                        "[OmniDesk][timing] ttfb: "
+                        f"{record.ttfb_seconds}s task={record.omni_task_id}",
+                        file=sys.stderr,
+                        flush=True,
+                    )
                 # 占位符可能被切在多个 delta 里：缓冲器只放行已完整的部分。
                 text = self._unmask_delta(record, raw)
                 if not text:
@@ -2959,6 +2984,8 @@ class WebApiAdapter(TaskCoreBase):
                     skipped += 1
                     continue
                 updated = item.get("updatedAt")
+                title = item.get("title")
+                running = item.get("running")
                 entries.append(
                     {
                         "sessionId": session_id,
@@ -2967,6 +2994,8 @@ class WebApiAdapter(TaskCoreBase):
                         "updatedAt": (float(updated) / 1000.0)
                         if isinstance(updated, (int, float))
                         else None,
+                        "title": title if isinstance(title, str) and title.strip() else None,
+                        "running": bool(running) if isinstance(running, bool) else False,
                     }
                 )
             raw_next = page.get("nextCursor")
@@ -2986,10 +3015,21 @@ class WebApiAdapter(TaskCoreBase):
             cursor = raw_next
             next_cursor = raw_next
         grouped: dict[str, list[dict[str, Any]]] = {}
+        self._load_title_cache()
         for entry in entries:
+            title = entry.get("title")
+            if not title:
+                title = self._session_title_cache.get(str(entry["sessionId"]))
+            if not title:
+                title = self._title_from_disk(str(entry["sessionId"]))
+                if title:
+                    self._session_title_cache[str(entry["sessionId"])] = title
+                    self._save_title_cache()
+            entry["title"] = title
             grouped.setdefault(str(entry["cwd"]), []).append(
                 {
                     "engine_session_id": entry["sessionId"],
+                    "title": entry.get("title"),
                     "workspace_label": workspace_label_for(str(entry["cwd"]), ordinal=0),
                     "workspace_token": workspace_token_for(str(entry["cwd"])),
                     "created_at": entry["updatedAt"],
@@ -3011,7 +3051,12 @@ class WebApiAdapter(TaskCoreBase):
                 session["workspace_token"] = token
                 # 只存不透明 token，绝不把路径交给界面自行拼装。
                 session.pop("cwd", None)
-            groups.append({"workspace_label": label, "workspace_token": token, "sessions": value})
+            groups.append({
+                "workspace_label": label,
+                "workspace_token": token,
+                "workspace_cwd": key,
+                "sessions": value,
+            })
         groups = tuple(groups)
         return SessionListing(
             groups=groups,
@@ -3021,6 +3066,120 @@ class WebApiAdapter(TaskCoreBase):
             note="只含会话元数据；列表可见不代表可恢复，重开结果以 follow 是否打开为准",
         )
 
+    # -- 会话标题兜底（DSH 版本不回 title 时从会话文件解析首条用户消息） -----
+
+    def _dsh_home(self) -> Optional[Path]:
+        env = self._env if self._env is not None else dict(os.environ)
+        raw = str(env.get("DSH_HOME") or "").strip()
+        return Path(raw) if raw else None
+
+    def _titles_cache_path(self) -> Optional[Path]:
+        if self._state_dir is None:
+            return None
+        return Path(self._state_dir) / "session-titles.json"
+
+    def _load_title_cache(self) -> None:
+        if self._session_title_loaded:
+            return
+        self._session_title_loaded = True
+        path = self._titles_cache_path()
+        if path is None or not path.is_file():
+            return
+        try:
+            data = json.loads(path.read_text(encoding="utf-8"))
+            if isinstance(data, dict):
+                self._session_title_cache.update(
+                    {str(k): str(v) for k, v in data.items() if isinstance(v, str)}
+                )
+        except (OSError, ValueError):
+            pass
+
+    def _save_title_cache(self) -> None:
+        path = self._titles_cache_path()
+        if path is None:
+            return
+        try:
+            path.parent.mkdir(parents=True, exist_ok=True)
+            tmp = path.with_suffix(".json.tmp")
+            tmp.write_text(
+                json.dumps(self._session_title_cache, ensure_ascii=False),
+                encoding="utf-8",
+            )
+            os.replace(tmp, path)
+        except OSError:
+            pass
+
+    def _title_from_disk(self, session_id: str) -> Optional[str]:
+        """从 DSH 会话文件解析标题：优先 session/title 事件，退回首条用户消息。
+
+        只读，解析失败返回 None；不缓存负结果（下次列表再试）。
+        """
+        home = self._dsh_home()
+        if home is None:
+            return None
+        zstd_bin = self._resolve_zstd()
+        if zstd_bin is None:
+            return None
+        sessions_root = home / "sessions"
+        if not sessions_root.is_dir():
+            return None
+        for group in sessions_root.iterdir():
+            target = group / session_id / "session.v4.jsonl.zstd"
+            if not target.is_file():
+                continue
+            try:
+                raw = subprocess.run(
+                    [zstd_bin, "-dc", str(target)],
+                    capture_output=True,
+                    timeout=20,
+                    check=False,
+                ).stdout.decode("utf-8", "replace")
+            except (OSError, subprocess.TimeoutExpired):
+                return None
+            titled = None
+            first_user = None
+            for line in raw.splitlines():
+                try:
+                    record = json.loads(line)
+                except ValueError:
+                    continue
+                record_type = str(record.get("type") or "")
+                data = record.get("data")
+                if record_type == "session/title" and isinstance(data, Mapping):
+                    text = data.get("title")
+                    if isinstance(text, str) and text.strip():
+                        titled = text.strip()
+                        break
+                if first_user is None and record_type == "user/message" and isinstance(data, Mapping):
+                    content = data.get("content")
+                    if isinstance(content, list):
+                        for chunk in content:
+                            if (
+                                isinstance(chunk, Mapping)
+                                and str(chunk.get("type")) == "text"
+                                and str(chunk.get("text") or "").strip()
+                            ):
+                                first_user = str(chunk["text"]).strip()[:40]
+                                break
+            title = titled or first_user
+            return title or None
+        return None
+
+    @staticmethod
+    def _resolve_zstd() -> Optional[str]:
+        """定位 zstd：PATH 优先，回退常见安装路径（launchd PATH 很窄）。"""
+        import shutil
+        found = shutil.which("zstd")
+        if found:
+            return found
+        for candidate in (
+            "/opt/homebrew/bin/zstd",
+            "/usr/local/bin/zstd",
+            "/usr/bin/zstd",
+        ):
+            if os.path.isfile(candidate) and os.access(candidate, os.X_OK):
+                return candidate
+        return None
     def recover_session(
         self,
         engine_session_id: str,

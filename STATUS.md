@@ -2006,3 +2006,13 @@ M desktop/src-tauri/src/model_settings.rs（阶段 A 并行改动，非本次）
 - **线上（exec fact）：** launchctl kickstart 重启 com.omnidesk.web-gateway 后 8787 返回 200 并实测通过；真实权威数据回读 broken=0（任务 6/随记 15/知识库 23）。
 - **测试残留清理（exec fact）：** 无头测试在真实 .trash 与知识库产生的测试文件已精确清除（按时间戳匹配，未触碰用户数据）。
 
+
+
+## 远程工作台体验修复：会话标题/工作区分组/响应速度/Markdown 渲染（2026-12-06）
+
+- **会话中文标题（file fact）：** DSH session/list 的 row.title 在 central profile 下为空。适配层 list_sessions 增加磁盘解析兜底：读 DSH_HOME 会话文件（zstd 命令行，路径解析修复 launchd PATH 缺 /opt/homebrew/bin 的问题），优先取 session/title 事件，退回首条用户消息前 40 字；结果缓存到 engine-state/session-titles.json。前端会话列表显示标题（无标题回退短 id）与「进行中」状态/更新时间。
+- **工作区分组（file fact）：** list_sessions 分组返回 workspace_cwd，前端分组头显示目录 basename（work / artifacts / …），替代「工作区 1 · 哈希」。路径不出现在会话条目里，只在分组头展示末段目录名。
+- **响应速度（script）：** 全链路打点显示提交→setup 33ms、session/prompt RPC 11ms、首字 2.7-3.1s、简单回复完成 3.6s。此前「30 秒+」是个别会话里模型连续跑了 10+ 次 bash/read 工具调用所致，链路本身无瓶颈。前端流式渲染改为 requestAnimationFrame 节流，避免逐 delta 全量重建 DOM。
+- **Markdown 渲染（file fact + script）：** app.js 内置零依赖渲染器（标题/粗斜体/删除线/行内代码/代码块/引用/列表/表格/链接/图片/分隔线），assistant 消息渲染为 Markdown（HTML 先转义防注入），user 消息保持纯文本；样式补进 style.css（md-h/md-code/md-pre/md-quote/md-table 等）。
+- **验证（script + exec fact）：** pytest tests/gateway/ 117 passed；node --check 通过；无头 Chromium 24/24 项 CRUD 闭环回归 PASS；真实对话实测首字 3.1s/完成 3.6s、assistant 消息 HTML 含 h3.md-h 与 strong 标签；launchctl 重启后线上生效；本轮测试残留已按时间戳清理。
+

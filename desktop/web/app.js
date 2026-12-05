@@ -34,6 +34,8 @@
     toastTimer: null
   };
 
+  var renderMessagesQueued = false;
+
   function $(id) { return document.getElementById(id); }
 
   function el(tag, className, text) {
@@ -299,13 +301,13 @@
       var sessions = Array.isArray(group.sessions) ? group.sessions : [];
       total += sessions.length;
       if (!sessions.length) return;
-      var label = el("div", "side-group-label", group.workspace_label || "工作区");
+      var label = el("div", "side-group-label", workspaceDisplayName(group));
       root.appendChild(label);
       sessions.forEach(function (session) {
         var item = el("button", "side-item");
         item.type = "button";
-        var title = el("span", "item-title", session.engine_session_id || "会话");
-        var meta = el("span", "item-meta", session.resume_status || "unverified");
+        var title = el("span", "item-title", sessionDisplayName(session));
+        var meta = el("span", "item-meta", session.running ? "进行中" : (session.updated_at ? formatSessionTime(session.updated_at) : ""));
         item.appendChild(title);
         item.appendChild(meta);
         if (state.currentSession && state.currentSession.engine_session_id === session.engine_session_id) {
@@ -331,6 +333,32 @@
     if (!total) root.appendChild(el("div", "side-empty", "暂无会话"));
     var sessionCount = $("session-count");
     if (sessionCount) sessionCount.textContent = String(total);
+  }
+
+  function sessionDisplayName(session) {
+    var title = session && typeof session.title === "string" ? session.title.trim() : "";
+    if (title) return title;
+    return "会话 " + shortId((session && session.engine_session_id) || "");
+  }
+
+  function workspaceDisplayName(group) {
+    var label = group && typeof group.workspace_label === "string" ? group.workspace_label : "";
+    var raw = group && typeof group.workspace_cwd === "string" ? group.workspace_cwd : "";
+    if (raw) {
+      var parts = raw.split("/").filter(Boolean);
+      if (parts.length) return parts[parts.length - 1];
+    }
+    return label || "工作区";
+  }
+
+  function formatSessionTime(epochSeconds) {
+    var date = new Date(epochSeconds * 1000);
+    var now = new Date();
+    var sameDay = date.toDateString() === now.toDateString();
+    var hh = String(date.getHours()).padStart(2, "0");
+    var mm = String(date.getMinutes()).padStart(2, "0");
+    if (sameDay) return hh + ":" + mm;
+    return (date.getMonth() + 1) + "月" + date.getDate() + "日 " + hh + ":" + mm;
   }
 
   function getSelectedWorkspace() {
@@ -764,10 +792,26 @@
     messages.forEach(function (message) {
       var row = el("div", "message " + (message.role || "system"));
       row.appendChild(el("div", "role", message.role === "user" ? "你" : (message.role === "assistant" ? "引擎" : "系统")));
-      row.appendChild(el("div", "body", message.text || ""));
+      var body = el("div", "body");
+      if (message.role === "assistant") {
+        body.classList.add("md-body");
+        body.innerHTML = renderMarkdown(message.text || "");
+      } else {
+        body.textContent = message.text || "";
+      }
+      row.appendChild(body);
       root.appendChild(row);
     });
     root.scrollTop = root.scrollHeight;
+  }
+
+  function scheduleRenderMessages() {
+    if (renderMessagesQueued) return;
+    renderMessagesQueued = true;
+    requestAnimationFrame(function () {
+      renderMessagesQueued = false;
+      renderMessages();
+    });
   }
 
   function appendMessage(taskId, role, text) {
@@ -1131,6 +1175,7 @@
     if (type.indexOf("task_") === 0 && type !== "task_started") {
       refreshStatus(true);
       setTimeout(loadTasks, 400);
+      setTimeout(loadSessions, 800);
       // 终态任务清理 SSE 游标（Gemini 审计：防历史游标无限累积拉起消费线程风暴）。
       setTimeout(function () {
         if (TERMINAL.has(statusLabel(state.statuses[taskId]))) {
@@ -1156,8 +1201,7 @@
       renderPending();
     }
     if (taskId === state.currentTask) {
-      renderMessages();
-      updateHeader();
+      scheduleRenderMessages();
     }
   }
 
@@ -1887,3 +1931,125 @@ function deleteWorkRecord(record) {
 
   boot();
 })();
+
+  // ---- 内联 Markdown 渲染（零依赖，覆盖常用语法；输出前先转义 HTML） ----
+
+  function escapeHtml(text) {
+    return text
+      .replace(/&/g, "&amp;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;")
+      .replace(/"/g, "&quot;");
+  }
+
+  function renderInlineMarkdown(text) {
+    var escaped = escapeHtml(text);
+    // 行内代码（先保护，避免内部被二次替换）
+    var codeParts = [];
+    escaped = escaped.replace(/\`([^\`]+)\`/g, function (_, code) {
+      codeParts.push("<code class=\"md-code\">" + code + "</code>");
+      return "\u0000CODE" + (codeParts.length - 1) + "\u0000";
+    });
+    // 图片先于链接
+    escaped = escaped.replace(/!\[([^\]]*)\]\(([^)\s]+)\)/g, function (_, alt, src) {
+      return '<img class="md-img" alt="' + alt + '" src="' + src + '">';
+    });
+    escaped = escaped.replace(/\[([^\]]+)\]\(([^)\s]+)\)/g, function (_, label, href) {
+      return '<a href="' + href + '" target="_blank" rel="noopener noreferrer">' + label + '</a>';
+    });
+    escaped = escaped.replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>");
+    escaped = escaped.replace(/(^|[^*])\*([^*\s][^*]*)\*/g, "$1<em>$2</em>");
+    escaped = escaped.replace(/~~([^~]+)~~/g, "<del>$1</del>");
+    escaped = escaped.replace(/\u0000CODE(\d+)\u0000/g, function (_, i) { return codeParts[Number(i)]; });
+    return escaped;
+  }
+
+  function renderMarkdown(text) {
+    var lines = String(text || "").split("\n");
+    var html = [];
+    var inCode = false;
+    var codeBuffer = [];
+    var listMode = null; // "ul" | "ol"
+    var tableBuffer = [];
+
+    function closeList() {
+      if (listMode) { html.push("</" + listMode + ">"); listMode = null; }
+    }
+    function closeTable() {
+      if (!tableBuffer.length) return;
+      var rows = tableBuffer.slice();
+      tableBuffer = [];
+      if (rows.length >= 2 && /^\s*\|?[\s:|-]+\|?\s*$/.test(rows[1])) {
+        var header = rows[0].replace(/^\s*\|/, "").replace(/\|\s*$/, "").split("|");
+        var bodyRows = rows.slice(2);
+        var out = '<div class="md-table-wrap"><table class="md-table"><thead><tr>';
+        header.forEach(function (cell) { out += "<th>" + renderInlineMarkdown(cell.trim()) + "</th>"; });
+        out += "</tr></thead><tbody>";
+        bodyRows.forEach(function (row) {
+          var cells = row.replace(/^\s*\|/, "").replace(/\|\s*$/, "").split("|");
+          out += "<tr>";
+          cells.forEach(function (cell) { out += "<td>" + renderInlineMarkdown(cell.trim()) + "</td>"; });
+          out += "</tr>";
+        });
+        out += "</tbody></table></div>";
+        html.push(out);
+      } else {
+        rows.forEach(function (row) { html.push("<p>" + renderInlineMarkdown(row) + "</p>"); });
+      }
+    }
+
+    for (var i = 0; i < lines.length; i++) {
+      var line = lines[i];
+      var fence = line.match(/^\`\`\`\s*(\S*)\s*$/);
+      if (fence) {
+        if (inCode) {
+          html.push('<pre class="md-pre"><code>' + escapeHtml(codeBuffer.join("\n")) + "</code></pre>");
+          codeBuffer = [];
+          inCode = false;
+        } else {
+          closeList(); closeTable();
+          inCode = true;
+        }
+        continue;
+      }
+      if (inCode) { codeBuffer.push(line); continue; }
+
+      if (/^\s*$/.test(line)) { closeList(); closeTable(); continue; }
+
+      var heading = line.match(/^(#{1,4})\s+(.*)$/);
+      if (heading) {
+        closeList(); closeTable();
+        var level = Math.min(heading[1].length + 1, 5);
+        html.push("<h" + level + ' class="md-h">' + renderInlineMarkdown(heading[2]) + "</h" + level + ">");
+        continue;
+      }
+      var hr = line.match(/^\s*([-*_])\s*\1\s*\1[\s\1]*$/);
+      if (hr) { closeList(); closeTable(); html.push('<hr class="md-hr">'); continue; }
+      var quote = line.match(/^>\s?(.*)$/);
+      if (quote) {
+        closeList(); closeTable();
+        html.push('<blockquote class="md-quote">' + renderInlineMarkdown(quote[1]) + "</blockquote>");
+        continue;
+      }
+      var ul = line.match(/^\s*[-*+]\s+(.*)$/);
+      var ol = line.match(/^\s*\d+\.\s+(.*)$/);
+      if (ul || ol) {
+        closeTable();
+        var mode = ul ? "ul" : "ol";
+        if (listMode !== mode) { closeList(); html.push("<" + mode + ' class="md-list">'); listMode = mode; }
+        html.push("<li>" + renderInlineMarkdown((ul ? ul[1] : ol[1])) + "</li>");
+        continue;
+      }
+      if (/^\s*\|.*\|\s*$/.test(line)) {
+        closeList();
+        tableBuffer.push(line);
+        continue;
+      }
+      closeList(); closeTable();
+      html.push("<p>" + renderInlineMarkdown(line) + "</p>");
+    }
+    if (inCode) html.push('<pre class="md-pre"><code>' + escapeHtml(codeBuffer.join("\n")) + "</code></pre>");
+    closeList(); closeTable();
+    return html.join("");
+  }
+
