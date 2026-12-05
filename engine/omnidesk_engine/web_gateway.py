@@ -40,6 +40,7 @@ from .contract import TERMINAL_STATES, EngineError, TaskState
 from .gateway_path_policy import PathDecision, check_input_file, check_workspace_path
 from .gateway_kb import KnowledgeVaultError, vault_browse, vault_read, vault_search
 from .gateway_tasks import TaskStoreError, list_tasks, read_task
+from .gateway_cf_access import CfAccessError, JwksCache, verify_rs256
 from .gateway_worklog import WorkRecordError, list_work_records, read_work_record
 from .process_owner import (
     OwnerConflict,
@@ -97,6 +98,17 @@ class AuthConfig:
 
 
 @dataclass(frozen=True)
+class CfAccessConfig:
+    enabled: bool = False
+    hostname: str = ""
+    team_domain: str = ""
+    aud: str = ""
+    allowed_emails: tuple[str, ...] = ()
+    jwks_cache_ttl_seconds: int = 21600
+    clock_skew_seconds: int = 60
+
+
+@dataclass(frozen=True)
 class GatewayConfig:
     path: str
     token: str
@@ -108,6 +120,7 @@ class GatewayConfig:
     allowed_origins: tuple[str, ...]
     requests_per_minute: int
     static_dir: str
+    cf_access: CfAccessConfig = field(default_factory=CfAccessConfig)
 
 
 def _string(value: Any, *, default: str = "") -> str:
@@ -232,6 +245,27 @@ def load_config(
     if not isinstance(rpm, int) or isinstance(rpm, bool) or rpm < 1:
         raise ConfigError("rate_limit.requests_per_minute 必须是正整数")
 
+    cf_data = data.get("cf_access") or {}
+    if not isinstance(cf_data, Mapping):
+        raise ConfigError("cf_access 必须是对象")
+    cf_enabled = _boolean(cf_data.get("enabled"), default=False)
+    cf_hostname = _string(cf_data.get("hostname")).strip()
+    cf_team = _string(cf_data.get("team_domain")).strip()
+    cf_aud = _string(cf_data.get("aud")).strip()
+    cf_emails_raw = cf_data.get("allowed_emails") or []
+    if not isinstance(cf_emails_raw, list) or any(not isinstance(e, str) for e in cf_emails_raw):
+        raise ConfigError("cf_access.allowed_emails 必须是字符串数组")
+    cf_emails = tuple(e.strip() for e in cf_emails_raw if e.strip())
+    if cf_enabled:
+        # 任务书防呆：启用时四项必填 + cookie_secure 必须开。
+        if not cf_hostname or not cf_team or not cf_aud or not cf_emails:
+            raise ConfigError("cf_access.enabled=true 时 hostname/team_domain/aud/allowed_emails 均必填")
+        if not cookie_secure:
+            raise ConfigError("cf_access.enabled=true 时 auth.cookie_secure 必须为 true")
+        # https://<hostname> 自动并入允许源。
+        auto_origin = "https://" + cf_hostname
+        if auto_origin not in origins:
+            origins = origins + (auto_origin,)
     static_dir = _path_from(data, "static_dir", base) or str(
         Path(__file__).resolve().parents[2] / "desktop" / "web"
     )
@@ -278,6 +312,15 @@ def load_config(
         allowed_origins=origins,
         requests_per_minute=rpm,
         static_dir=static_dir,
+        cf_access=CfAccessConfig(
+            enabled=cf_enabled,
+            hostname=cf_hostname,
+            team_domain=cf_team,
+            aud=cf_aud,
+            allowed_emails=cf_emails,
+            jwks_cache_ttl_seconds=int(cf_data.get("jwks_cache_ttl_seconds") or 21600),
+            clock_skew_seconds=int(cf_data.get("clock_skew_seconds") or 60),
+        ),
     )
 
 
@@ -704,6 +747,7 @@ class SSEClient:
             # 出现缺口且 _sent 已推进；close 让客户端凭 Last-Event-ID 重连补齐）。
             _log("SSE client queue full; closing slow client for " + task_id)
             self.close()
+            return  # 已关闭，不再更新 _sent
         if seq >= 0:
             with self._lock:
                 self._sent[task_id] = max(seq, self._sent.get(task_id, seq))
@@ -941,9 +985,59 @@ class GatewayRequestHandler(BaseHTTPRequestHandler):
                     )
 
             session = None
-            if route.kind == "login":
-                # login 本身是认证端点：必须读 body 中的 token；
-                # 已按 IP+login 分桶限流（5 req/min 收紧，见 load_config）。
+            hostname = (urlsplit("//" + (self.headers.get("Host") or "")).hostname or "").lower()
+            cf_channel = self.app.is_cf_host(hostname)
+
+            if cf_channel:
+                # 公网通道（Cloudflare Access）：所有 /api/* 必须先过 CF JWT；
+                # 缺失/验签失败一律 401 CF_ACCESS_REQUIRED——即使 login 带对
+                # 静态 Token 也不放行（消除公网扫描打静态登录桶的面）。
+                cf_jwt = self.headers.get("Cf-Access-Jwt-Assertion", "").strip()
+                cf_claims = None
+                if cf_jwt:
+                    jwks = self.app.cf_jwks()
+                    cf_cfg = self.app.config.cf_access
+                    if jwks is not None:
+                        try:
+                            cf_claims = verify_rs256(
+                                cf_jwt, jwks,
+                                team_domain=cf_cfg.team_domain,
+                                aud=cf_cfg.aud,
+                                allowed_emails=list(cf_cfg.allowed_emails),
+                                clock_skew_seconds=cf_cfg.clock_skew_seconds,
+                            )
+                        except CfAccessError:
+                            cf_claims = None
+                if cf_claims is None:
+                    raise GatewayError(401, "CF_ACCESS_REQUIRED", "需要 Cloudflare Access 认证")
+
+                if route.kind == "login":
+                    # 公网通道不接受静态 Token 登录（免二次输口令由自动换发承担）。
+                    raise GatewayError(401, "CF_ACCESS_REQUIRED", "公网通道无需静态 Token 登录")
+
+                # 无有效 Cookie 时自动创建绑定 CF 身份的本地会话（无感换发）；
+                # 已有会话时校验 email 一致并滑动续期。
+                try:
+                    session = self._require_session()
+                    if str(session.get("email") or "") != str(cf_claims.get("email") or ""):
+                        # 身份变更：撤销旧会话，强制新建。
+                        self.app.sessions.revoke(str(getattr(self, "_session_id", "") or ""))
+                        session = None
+                except GatewayError:
+                    session = None
+                if session is None:
+                    session = self.app.sessions.create()
+                    session["email"] = str(cf_claims.get("email") or "")
+                    session["auth_source"] = "cf_access"
+                    self.app.sessions._sessions[session["id"]] = session
+                    self._session_id = session["id"]
+                    self._cf_issue_cookie = session["id"]
+                if method != "GET":
+                    self._require_csrf(session)
+                if method == "POST":
+                    body = self._read_json_object()
+            elif route.kind == "login":
+                # 本地/备用通道：静态 Token 登录（限流 5/min）。
                 if method == "POST":
                     body = self._read_json_object()
             else:
@@ -1002,9 +1096,14 @@ class GatewayRequestHandler(BaseHTTPRequestHandler):
             clear_cookie = self.app.config.auth.cookie_name + "=; Path=/; HttpOnly; SameSite=Strict; Max-Age=0"
             if self.app.config.auth.cookie_secure:
                 clear_cookie += "; Secure"
+            payload: dict[str, Any] = {"ok": True}
+            # 公网通道：附带 Cloudflare 边缘登出地址，前端跳转一并退出。
+            hostname = (urlsplit("//" + (self.headers.get("Host") or "")).hostname or "").lower()
+            if self.app.is_cf_host(hostname):
+                payload["logout_url"] = "/cdn-cgi/access/logout"
             self._send_json(
                 200,
-                {"ok": True},
+                payload,
                 headers={"Set-Cookie": clear_cookie},
             )
             return
@@ -1108,12 +1207,12 @@ class GatewayRequestHandler(BaseHTTPRequestHandler):
             headers={"Set-Cookie": cookie},
         )
 
-    def _session_cookie(self, session_id: str) -> str:
+    def _session_cookie(self, session_id: str, *, same_site_lax: bool = False) -> str:
         parts = [
             self.app.config.auth.cookie_name + "=" + session_id,
             "Path=/",
             "HttpOnly",
-            "SameSite=Strict",
+            "SameSite=Lax" if same_site_lax else "SameSite=Strict",
             "Max-Age=" + str(self.app.config.auth.session_ttl_seconds),
         ]
         if self.app.config.auth.cookie_secure:
@@ -1242,6 +1341,14 @@ class GatewayRequestHandler(BaseHTTPRequestHandler):
             if not isinstance(value, str):
                 raise GatewayError(400, "invalid_argument", key + " 必须是字符串")
             params[key] = value
+        # 幂等键（任务书任务 2）：防弱网重复提交；Engine 侧已原生去重。
+        idem = body.get("idempotency_key")
+        if idem is not None:
+            if not isinstance(idem, str) or not idem.strip():
+                raise GatewayError(400, "invalid_argument", "idempotency_key 必须是非空字符串")
+            if len(idem) > 128:
+                raise GatewayError(400, "invalid_argument", "idempotency_key 长度不得超过 128")
+            params["idempotency_key"] = idem
         input_file = body.get("input_file")
         if input_file is not None:
             if not isinstance(input_file, str) or not input_file.strip():
@@ -1524,6 +1631,12 @@ class GatewayRequestHandler(BaseHTTPRequestHandler):
         body = json.dumps(dict(payload), ensure_ascii=False, default=str).encode("utf-8")
         self.send_response(status)
         self._security_headers()
+        # 公网通道自动换发：cf_issue_cookie 由 _handle 认证段设置。
+        issue = getattr(self, "_cf_issue_cookie", None)
+        if issue and "Set-Cookie" not in (headers or {}):
+            cookie = self._session_cookie(issue, same_site_lax=True)
+            self.send_header("Set-Cookie", cookie)
+            self._cf_issue_cookie = None
         self.send_header("Content-Type", "application/json; charset=utf-8")
         self.send_header("Cache-Control", "no-store")
         self.send_header("Content-Length", str(len(body)))
@@ -1605,6 +1718,19 @@ class GatewayApplication:
     limiter: SlidingWindowLimiter
     static: StaticFiles
     stop_event: threading.Event = field(default_factory=threading.Event)
+    jwks: Optional[JwksCache] = None
+
+    def cf_jwks(self) -> Optional[JwksCache]:
+        cf = self.config.cf_access
+        if not cf.enabled:
+            return None
+        if self.jwks is None:
+            self.jwks = JwksCache(cf.team_domain, cf.jwks_cache_ttl_seconds)
+        return self.jwks
+
+    def is_cf_host(self, hostname: str) -> bool:
+        cf = self.config.cf_access
+        return bool(cf.enabled and hostname and hostname.lower() == cf.hostname.lower())
 
     def path_decision_workspace(self, value: str) -> PathDecision:
         return check_workspace_path(

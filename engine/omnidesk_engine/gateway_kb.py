@@ -135,8 +135,13 @@ def vault_read(knowledge_root: str, rel_path: str) -> dict:
     if not parts or any(_is_excluded(part) for part in parts[:-1]) or _is_excluded(parts[-1]) and parts[-1].lower() not in VAULT_NOTE_EXTS and parts[-1].startswith("."):
         raise KnowledgeVaultError("路径包含不允许的目录")
     target = (root / rel_path)
-    if target.is_symlink():
-        raise KnowledgeVaultError("路径含 symlink，拒绝访问")
+    # 逐级检查：root 到 target 之间每一级（含最终文件）都不得是 symlink
+    # （防子目录软链指向 .trash 等排除目录的绕过）。
+    cursor = root
+    for part in parts:
+        cursor = cursor / part
+        if cursor.is_symlink():
+            raise KnowledgeVaultError("路径含 symlink，拒绝访问")
     resolved = target.resolve()
     # 同前缀兄弟目录穿越防护（Gemini 审计 P1）：用 os.path.commonpath 而非 startswith。
     import os

@@ -303,3 +303,52 @@ git status（2026-12-05）：Phase 3 全部交付物为 untracked 文件——en
 - 已推送 origin/main（f05c86206e → 944fee44c9）。
 - feature/remote-workspace 分支保留（可追溯），未删除。
 - 生产 Gateway 进程运行的是修复后代码（本轮验证期间已重启加载），与 main 一致。
+
+## 16. 二轮复核收尾 + Cloudflare Access 改造（2026-12-05 第三轮）
+
+任务书：二轮复核通过 + Cloudflare 免客户端接入。分支 feature/cf-access。
+
+### 任务 1（P3 两项）✅
+
+- gateway_kb.vault_read()：补齐 root→target 每一级中间父目录的 is_symlink() 检查（防子目录软链绕过）。
+- web_gateway.SSEClient.offer()：queue.Full → close() 后立即 return，不再更新已关闭实例的 _sent。
+
+### 任务 2（idempotency_key 防弱网重复提交）✅
+
+- _submit_task() 允许 idempotency_key（非空、≤128）并透传 Engine（web_api_adapter.py:1529 原生去重零改动）。
+- 前端 submitTask()：输入签名（workspace+prompt+session）不变时复用 key；发送成功后重置；防 5G 切换重复触发。
+
+### 任务 3（Cloudflare Access 双层认证，纯标准库）✅
+
+- gateway_cf_access.py（新增）：RS256 严格验签——alg 白名单（防 none/HS256 混淆）、kty=RSA、模数 ≥2048bit、RFC 8017 EMSA-PKCS1-v1_5 完整编码块 hmac.compare_digest 常量时间比对（免疫低指数伪造）；claims 校验 iss/aud（str|list）/exp/nbf（skew 60s）/email 精确命中。
+- JwksCache：内存 TTL 缓存（默认 6h）；未知 kid 每 kid 60s 冷却内单次刷新（防随机 kid 打爆端点）；首次拉取不受冷却限制；刷新失败保留旧缓存，绝不跳过验签。
+- 配置：auth.cf_access（默认关）；enabled=true 时 hostname/team_domain/aud/allowed_emails 必填 + cookie_secure 强制 true + https://hostname 自动并入 allowed_origins。
+- 双通道：公网 Host=cf.hostname 时所有 /api/* 必须带合法 CF JWT（login 带对静态 Token 也 401，消除公网扫描面）；无 Cookie 时自动创建绑定 email/auth_source=cf_access 的会话并下发 SameSite=Lax Cookie（免二次输 Token）；本地/`*.ts.net` 通道保持静态 Token + SameSite=Strict 完全不变。
+- logout：公网通道返回 logout_url=/cdn-cgi/access/logout，前端跳转一并清边缘会话。
+
+### 任务 4（前端自愈）✅
+
+- visibilitychange + online 事件：恢复可见/网络重连时静默 refreshStatus + loadTasks，SSE 已断即重连。
+- CF_ACCESS_REQUIRED 错误 → 提示「访问认证已过期」+ 一键刷新按钮（不弹静态 Token 框误导）。
+
+### 任务 5（部署运维指南）✅
+
+- docs/remote-access/cloudflare-tunnel-setup.md：cloudflared 最小配置（仅一条 ingress + 404 兜底，禁 WARP routing）、Access 单邮箱 Allow、/api/* Bypass Cache、一级子域注意、本机代理分流（PROCESS-NAME,cloudflared,DIRECT + argotunnel.com）、launchd 模板（ThrottleInterval=15）、pmset 防休眠、6 项联调验证清单。全程占位符。
+
+### 测试（8 用例全过）✅
+
+tests/gateway/test_cf_access.py（本地生成 2048-bit RSA + 本地 Mock JWKS HTTP 服务，零联网）：合法 JWT 自动换发（Set-Cookie Lax/Secure/HttpOnly + csrf）、篡改/错私钥 401、alg none/HS256 混淆 401、过期/未生效 401、错 iss/aud/邮箱 401、JWKS 轮换单次刷新 + 刷新失败保留缓存、双通道隔离（公网静态 Token 401 / 本地正常）、idempotency_key 两次提交同 id。
+
+修复过程中的三个自发现缺陷（均在本轮修复）：JwksCache 首拉被全局冷却误挡（monotonic 起点问题）、per-kid 冷却初值挡住新 kid 首刷、测试类属性跨用例污染（fixture 重置 + 预取断言前移）。
+
+### 红线遵守
+
+- rg 扫描确认：无真实域名/邮箱/Team/AUD/IP 入库（全部 desk.example.com / user@example.com 占位）。
+- 生产 gateway-config.json 未启用 cf_access（enabled:false 保持），待用户提供真实 team_domain/aud。
+- 未安装/修改任何 launchd；未读取生产密钥。
+
+### 验证汇总
+
+- python3 -m pytest tests/ -q → **374 passed**（全仓；含 9 项 CF 新用例 + 2 项 P3 回归）。
+- 生产进程冒烟：static 200、Host 注入 403、本地通道登录正常。
+- node --check app.js 通过。

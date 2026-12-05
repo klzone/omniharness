@@ -16,6 +16,8 @@
     workRecords: [],
     taskItems: [],
     kbNotes: [],
+    pendingIdem: null,
+    pendingIdemSig: null,
     models: [],
     statuses: {},
     transcripts: {},
@@ -104,6 +106,27 @@
     $("connection-state").className = "status-pill" + (kind ? " " + kind : "");
   }
 
+  function isCfHost() {
+    return /\.cloudflareaccess\.com|cf-access/i.test(window.location.hostname) === false && window.location.protocol === "https:" && window.location.hostname.indexOf("127.") !== 0 && window.location.hostname.indexOf("localhost") !== 0 && window.location.hostname.indexOf(".ts.net") === -1;
+  }
+
+  function showCfExpired() {
+    // Cloudflare Access 边缘会话过期：提示刷新重新走 Access 验证，
+    // 不弹静态 Token 输入框（公网通道不使用静态 Token）。
+    state.appVisible = false;
+    if (state.es) { state.es.close(); state.es = null; }
+    $("app-view").hidden = true;
+    $("login-view").hidden = false;
+    $("login-form").style.display = "none";
+    $("login-error").textContent = "访问认证已过期，请刷新页面重新验证";
+    var refreshBtn = document.createElement("button");
+    refreshBtn.className = "primary";
+    refreshBtn.type = "button";
+    refreshBtn.textContent = "重新验证";
+    refreshBtn.addEventListener("click", function () { window.location.reload(); });
+    $("login-form").parentNode.appendChild(refreshBtn);
+  }
+
   function showLogin(message) {
     state.appVisible = false;
     state.csrf = null;
@@ -148,10 +171,17 @@
   }
 
   async function logout() {
+    var logoutUrl = null;
     try {
-      await request("POST", "/api/auth/logout", {});
+      var data = await request("POST", "/api/auth/logout", {});
+      if (data && data.logout_url) logoutUrl = data.logout_url;
     } catch (error) {
       // 服务端会话已失效时同样按已退出处理。
+    }
+    if (logoutUrl) {
+      // 公网通道：跳转 Cloudflare Access 边缘登出，一并清除边缘会话。
+      window.location.assign(logoutUrl);
+      return;
     }
     showLogin("已退出登录");
   }
@@ -633,10 +663,17 @@
     var prompt = $("prompt-input").value.trim();
     if (!workspace) { showToast("请填写工作目录", "error"); return; }
     if (!prompt) { showToast("请输入消息", "error"); return; }
+    // 幂等键：同一输入重发（弱网超时重试）复用；新输入换新（任务书任务 2）。
+    var inputSignature = workspace + " " + prompt + " " + (state.currentSession ? state.currentSession.engine_session_id : "");
+    if (!state.pendingIdem || state.pendingIdemSig !== inputSignature) {
+      state.pendingIdem = "web-" + Date.now().toString(36) + "-" + Math.random().toString(36).slice(2, 12);
+      state.pendingIdemSig = inputSignature;
+    }
     var body = {
       workspace_dir: workspace,
       prompt_text: prompt,
-      intent: "chat"
+      intent: "chat",
+      idempotency_key: state.pendingIdem
     };
     if (state.currentSession) body.engine_session_id = state.currentSession.engine_session_id;
     if ($("model-select").value) body.model = $("model-select").value;
@@ -645,6 +682,8 @@
     button.disabled = true;
     try {
       var receipt = await request("POST", "/api/tasks", body);
+      state.pendingIdem = null;
+      state.pendingIdemSig = null;
       var taskId = receipt.omni_task_id;
       state.currentTask = taskId;
       state.cursors[taskId] = 0;
@@ -1097,6 +1136,29 @@
     setInterval(function () {
       if (state.appVisible) loadTasks();
     }, 30000);
+
+    // 锁屏唤醒/切后台回来/网络重连：静默刷新状态并重连 SSE（任务书任务 4）。
+    function resumeAfterBackground() {
+      if (!state.appVisible) return;
+      refreshStatus(true);
+      loadTasks();
+      if (!state.es || state.es.readyState === 2 /* EventSource.CLOSED */) {
+        state.eventErrors = 0;
+        connectEvents();
+      }
+    }
+    document.addEventListener("visibilitychange", function () {
+      if (document.visibilityState === "visible") resumeAfterBackground();
+    });
+    window.addEventListener("online", resumeAfterBackground);
+  }
+
+  function handleCfRequired(error) {
+    if (error && error.code === "CF_ACCESS_REQUIRED") {
+      showCfExpired();
+      return true;
+    }
+    return false;
   }
 
   async function boot() {
