@@ -127,6 +127,8 @@
     // Cloudflare Access 边缘会话过期：提示刷新重新走 Access 验证，
     // 不弹静态 Token 输入框（公网通道不使用静态 Token）。
     state.appVisible = false;
+    state.csrf = null;
+    state.initialized = false;
     if (state.es) { state.es.close(); state.es = null; }
     $("app-view").hidden = true;
     $("login-view").hidden = false;
@@ -1339,7 +1341,11 @@
       var data = await request("GET", "/api/auth/csrf");
       await enterApp(data.csrf);
     } catch (error) {
-      if (error.status !== 401) showLogin("无法确认登录状态：" + error.message);
+      if (error.status === 401 && isCfHost()) {
+        showCfExpired();
+      } else if (error.status !== 401) {
+        showLogin("无法确认登录状态：" + error.message);
+      }
     }
   }
 
