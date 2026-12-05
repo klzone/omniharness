@@ -1,0 +1,1115 @@
+(function () {
+  "use strict";
+
+  var CURSOR_KEY = "omnidesk.sse.cursors.v1";
+  var TERMINAL = new Set(["succeeded", "failed", "cancelled", "interrupted", "unknown"]);
+
+  var state = {
+    csrf: null,
+    sessionId: null,
+    initialized: false,
+    appVisible: false,
+    currentSession: null,
+    currentTask: null,
+    sessions: [],
+    tasks: [],
+    workRecords: [],
+    taskItems: [],
+    kbNotes: [],
+    models: [],
+    statuses: {},
+    transcripts: {},
+    resultTexts: {},
+    pending: new Map(),
+    events: [],
+    cursors: loadCursors(),
+    es: null,
+    eventErrors: 0,
+    toastTimer: null
+  };
+
+  function $(id) { return document.getElementById(id); }
+
+  function el(tag, className, text) {
+    var node = document.createElement(tag);
+    if (className) node.className = className;
+    if (text !== undefined && text !== null) node.textContent = String(text);
+    return node;
+  }
+
+  function loadCursors() {
+    try {
+      var value = JSON.parse(localStorage.getItem(CURSOR_KEY) || "{}");
+      return value && typeof value === "object" ? value : {};
+    } catch (error) {
+      return {};
+    }
+  }
+
+  function saveCursors() {
+    try {
+      localStorage.setItem(CURSOR_KEY, JSON.stringify(state.cursors));
+    } catch (error) {
+      // localStorage 不可用时只影响断线补漏，不影响当前订阅。
+    }
+  }
+
+  function ApiError(status, code, message, detail) {
+    this.status = status;
+    this.code = code || "";
+    this.message = message || ("HTTP " + status);
+    this.detail = detail || {};
+  }
+  ApiError.prototype = Object.create(Error.prototype);
+
+  async function request(method, path, body) {
+    var headers = { "Accept": "application/json" };
+    if (body !== undefined) headers["Content-Type"] = "application/json";
+    if (method !== "GET" && state.csrf) headers["X-Omni-CSRF"] = state.csrf;
+    var response;
+    try {
+      response = await fetch(path, {
+        method: method,
+        headers: headers,
+        credentials: "same-origin",
+        body: body === undefined ? undefined : JSON.stringify(body)
+      });
+    } catch (error) {
+      throw new ApiError(0, "NETWORK", "无法连接 Gateway，请检查服务是否运行");
+    }
+    var payload = null;
+    try { payload = await response.json(); } catch (error) { payload = null; }
+    if (response.status === 401) {
+      showLogin("会话已失效，请重新输入 Token");
+      throw new ApiError(401, "UNAUTHORIZED", "需要重新登录");
+    }
+    if (!response.ok) {
+      var err = payload && payload.error ? payload.error : {};
+      throw new ApiError(response.status, err.code, err.message || ("HTTP " + response.status), err.detail);
+    }
+    return payload || {};
+  }
+
+  function showToast(message, kind) {
+    var node = $("toast");
+    node.textContent = message;
+    node.className = "toast" + (kind === "error" ? " error" : "");
+    node.hidden = false;
+    if (state.toastTimer) clearTimeout(state.toastTimer);
+    state.toastTimer = setTimeout(function () { node.hidden = true; }, 4200);
+  }
+
+  function setConnection(label, kind) {
+    $("connection-label").textContent = label;
+    $("connection-state").className = "status-pill" + (kind ? " " + kind : "");
+  }
+
+  function showLogin(message) {
+    state.appVisible = false;
+    state.csrf = null;
+    state.initialized = false;
+    if (state.es) { state.es.close(); state.es = null; }
+    $("app-view").hidden = true;
+    $("login-view").hidden = false;
+    $("login-error").textContent = message || "";
+    $("token-input").focus();
+  }
+
+  async function enterApp(csrf) {
+    state.csrf = csrf;
+    state.appVisible = true;
+    $("login-view").hidden = true;
+    $("app-view").hidden = false;
+    $("login-error").textContent = "";
+    setConnection("连接中", "working");
+    var ready = await ensureEngine(true);
+    if (!ready) setConnection("引擎不可用", "offline");
+    await Promise.allSettled([loadModels(), loadSessions(), loadTasks()]);
+    loadWorkRecords();
+    loadTaskItems();
+    loadKnowledge();
+    if (ready) connectEvents();
+  }
+
+  async function ensureEngine(silent) {
+    setConnection("初始化引擎", "working");
+    try {
+      var result = await request("POST", "/api/init", {});
+      state.initialized = true;
+      setConnection("引擎就绪", "connected");
+      if (!silent) showToast("引擎已初始化");
+      return true;
+    } catch (error) {
+      state.initialized = false;
+      setConnection("引擎不可用", "offline");
+      if (!silent) showToast("初始化失败：" + error.message, "error");
+      return false;
+    }
+  }
+
+  async function logout() {
+    try {
+      await request("POST", "/api/auth/logout", {});
+    } catch (error) {
+      // 服务端会话已失效时同样按已退出处理。
+    }
+    showLogin("已退出登录");
+  }
+
+  async function loadModels() {
+    try {
+      var data = await request("GET", "/api/models");
+      state.models = Array.isArray(data.models) ? data.models : [];
+      populateModels();
+    } catch (error) {
+      if (error.status !== 401) $("model-select").disabled = true;
+    }
+  }
+
+  function populateModels() {
+    var select = $("model-select");
+    select.textContent = "";
+    var follow = el("option", null, "跟随会话");
+    follow.value = "";
+    select.appendChild(follow);
+    state.models.forEach(function (model) {
+      if (!model || !model.id) return;
+      var option = el("option", null, (model.provider_name || model.provider || "") + " · " + (model.name || model.id));
+      option.value = model.id;
+      select.appendChild(option);
+    });
+    select.disabled = false;
+    populateEfforts();
+  }
+
+  function populateEfforts() {
+    var select = $("effort-select");
+    select.textContent = "";
+    var none = el("option", null, "默认");
+    none.value = "";
+    select.appendChild(none);
+    var model = state.models.find(function (item) { return item.id === $("model-select").value; });
+    if (!model || !Array.isArray(model.efforts)) return;
+    model.efforts.forEach(function (effort) {
+      if (!effort || !effort.id) return;
+      var option = el("option", null, effort.name || effort.id);
+      option.value = effort.id;
+      select.appendChild(option);
+    });
+  }
+
+  async function loadSessions() {
+    try {
+      var data = await request("GET", "/api/sessions");
+      state.sessions = Array.isArray(data.groups) ? data.groups : [];
+      renderSessions();
+    } catch (error) {
+      if (error.status !== 401) showToast("读取会话失败：" + error.message, "error");
+    }
+  }
+
+  function renderSessions() {
+    var root = $("sessions-list");
+    root.textContent = "";
+    var total = 0;
+    state.sessions.forEach(function (group) {
+      var sessions = Array.isArray(group.sessions) ? group.sessions : [];
+      total += sessions.length;
+      if (!sessions.length) return;
+      var label = el("div", "side-group-label", group.workspace_label || "工作区");
+      root.appendChild(label);
+      sessions.forEach(function (session) {
+        var item = el("button", "side-item");
+        item.type = "button";
+        var title = el("span", "item-title", session.engine_session_id || "会话");
+        var meta = el("span", "item-meta", session.resume_status || "unverified");
+        item.appendChild(title);
+        item.appendChild(meta);
+        if (state.currentSession && state.currentSession.engine_session_id === session.engine_session_id) {
+          item.classList.add("active");
+        }
+        item.addEventListener("click", function () {
+          state.currentSession = session;
+          state.currentTask = null;
+          updateHeader();
+          renderSessions();
+          renderTasks();
+          renderMessages();
+          renderStatus();
+          renderResult();
+          renderPending();
+          $("recover-session-button").disabled = false;
+          recoverSession();
+        });
+        root.appendChild(item);
+      });
+    });
+    if (!total) root.appendChild(el("div", "side-empty", "暂无会话"));
+    $("session-count").textContent = String(total);
+  }
+
+  async function recoverSession() {
+    var session = state.currentSession;
+    if (!session) return;
+    var body = {};
+    if (session.workspace_token) {
+      body.workspace_token = session.workspace_token;
+    } else {
+      var workspace = $("workspace-input").value.trim();
+      if (workspace) body.cwd = workspace;
+    }
+    try {
+      var result = await request(
+        "POST",
+        "/api/sessions/" + encodeURIComponent(session.engine_session_id) + "/recover",
+        body
+      );
+      if (result.workspace_label) session.workspace_label = result.workspace_label;
+      session.resume_status = "resumed";
+      renderSessions();
+      updateHeader();
+      showToast("会话已恢复");
+    } catch (error) {
+      showToast("恢复会话失败：" + error.message, "error");
+    }
+  }
+
+  async function loadTasks() {
+    try {
+      var data = await request("GET", "/api/task-records?limit=100");
+      state.tasks = Array.isArray(data.records) ? data.records : [];
+      renderTasks();
+      $("task-count").textContent = String(state.tasks.length);
+    } catch (error) {
+      if (error.status !== 401) return;
+    }
+  }
+
+  function renderTasks() {
+    var root = $("tasks-list");
+    root.textContent = "";
+    if (!state.tasks.length) {
+      root.appendChild(el("div", "side-empty", "暂无任务"));
+      return;
+    }
+    state.tasks.forEach(function (task) {
+      var item = el("button", "side-item");
+      item.type = "button";
+      item.appendChild(el("span", "item-title", shortId(task.omni_task_id)));
+      item.appendChild(el("span", "item-meta", task.state || "unknown"));
+      if (task.omni_task_id === state.currentTask) item.classList.add("active");
+      item.addEventListener("click", function () { selectTask(task.omni_task_id); });
+      root.appendChild(item);
+    });
+  }
+
+  function shortId(id) {
+    var value = String(id || "");
+    if (value.length <= 22) return value;
+    return value.slice(0, 9) + "…" + value.slice(-7);
+  }
+
+  async function loadKnowledge() {
+    try {
+      var data = await request("GET", "/api/knowledge");
+      state.kbNotes = [];
+      collectNotes(data.tree, "");
+      renderKnowledge(state.kbNotes);
+    } catch (error) {
+      // 未配置知识库根（501）时静默隐藏，不阻塞主流程。
+      if (error.status !== 501) showToast("知识库加载失败：" + error.message, "error");
+    }
+  }
+
+  function collectNotes(node, prefix) {
+    if (!node) return;
+    var notes = Array.isArray(node.notes) ? node.notes : [];
+    notes.forEach(function (n) { n.rel_path = n.rel_path || (prefix ? prefix + "/" + n.path : n.path); });
+    state.kbNotes = state.kbNotes.concat(notes);
+    var dirs = node.dirs || {};
+    Object.keys(dirs).forEach(function (name) {
+      collectNotes(dirs[name], prefix ? prefix + "/" + name : name);
+    });
+  }
+
+  function renderKnowledge(notes) {
+    var root = $("kb-list");
+    if (!root) return;
+    root.textContent = "";
+    $("kb-count").textContent = String(notes.length);
+    if (!notes.length) {
+      root.appendChild(el("div", "side-empty", "知识库为空"));
+      return;
+    }
+    notes.forEach(function (note) {
+      var item = el("button", "side-item");
+      item.type = "button";
+      item.appendChild(el("span", "item-title", note.title || note.rel_path));
+      item.appendChild(el("span", "item-meta", note.excerpt ? note.excerpt.slice(0, 30) : note.rel_path));
+      item.addEventListener("click", async function () {
+        try {
+          var data = await request("GET", "/api/knowledge/" + encodeURIComponent(note.rel_path));
+          showKnowledgeNote(data.note);
+        } catch (error) {
+          showToast("读取笔记失败：" + error.message, "error");
+        }
+      });
+      root.appendChild(item);
+    });
+  }
+
+  function showKnowledgeNote(note) {
+    var root = $("messages");
+    root.textContent = "";
+    var card = el("div", "worklog-card");
+    var head = el("div", "worklog-head");
+    head.appendChild(el("h2", null, note.title || note.path));
+    var metaBits = [];
+    var meta = note.meta || {};
+    if (meta.tags && meta.tags.length) metaBits.push(meta.tags.join(" / "));
+    if (meta.date) metaBits.push(meta.date);
+    head.appendChild(el("span", "item-meta", metaBits.join(" · ") || note.path));
+    card.appendChild(head);
+    var body = el("pre", "worklog-body", note.body || "");
+    card.appendChild(body);
+    root.appendChild(card);
+    $("conversation-title").textContent = note.title || note.path;
+    $("conversation-subtitle").textContent = "知识库 · " + note.path;
+  }
+
+  async function searchKnowledge(keyword) {
+    try {
+      var data = await request("GET", "/api/knowledge?q=" + encodeURIComponent(keyword));
+      renderKnowledge(Array.isArray(data.results) ? data.results : []);
+    } catch (error) {
+      showToast("搜索失败：" + error.message, "error");
+    }
+  }
+
+  async function loadTaskItems() {
+    try {
+      var data = await request("GET", "/api/task-items");
+      state.taskItems = Array.isArray(data.items) ? data.items : [];
+      renderTaskItems();
+    } catch (error) {
+      // 任务管理只读列表加载失败不阻塞主流程。
+    }
+  }
+
+  var QUADRANT_LABELS = { Q1: "紧急重要", Q2: "重要", Q3: "紧急", Q4: "其他" };
+
+  function renderTaskItems() {
+    var root = $("taskitem-list");
+    if (!root) return;
+    root.textContent = "";
+    if (!state.taskItems.length) {
+      root.appendChild(el("div", "side-empty", "暂无任务"));
+      $("taskitem-count").textContent = "0";
+      return;
+    }
+    state.taskItems.forEach(function (task) {
+      var item = el("button", "side-item");
+      item.type = "button";
+      item.appendChild(el("span", "item-title", task.title || task.id));
+      item.appendChild(el("span", "item-meta", (QUADRANT_LABELS[task.quadrant] || task.quadrant) + " · " + (task.state || "")));
+      item.addEventListener("click", async function () {
+        try {
+          var data = await request("GET", "/api/task-items/" + encodeURIComponent(task.id));
+          showTaskItem(data.task);
+        } catch (error) {
+          showToast("读取任务失败：" + error.message, "error");
+        }
+      });
+      root.appendChild(item);
+    });
+    $("taskitem-count").textContent = String(state.taskItems.length);
+  }
+
+  function showTaskItem(task) {
+    var root = $("messages");
+    root.textContent = "";
+    var card = el("div", "worklog-card");
+    var head = el("div", "worklog-head");
+    head.appendChild(el("h2", null, task.title || task.id));
+    head.appendChild(el("span", "item-meta",
+      (task.state || "") + " · " + (QUADRANT_LABELS[task.quadrant] || task.quadrant || "") +
+      (task.due_date ? " · 截止 " + task.due_date : "")));
+    card.appendChild(head);
+    if (task.history && task.history.length) {
+      card.appendChild(el("div", "worklog-section-title", "状态历史"));
+      var hist = el("pre", "worklog-body", task.history.join("\n"));
+      card.appendChild(hist);
+    }
+    if (task.progress_text) {
+      card.appendChild(el("div", "worklog-section-title", "进展"));
+      var prog = el("pre", "worklog-body", task.progress_text);
+      card.appendChild(prog);
+    }
+    root.appendChild(card);
+    $("conversation-title").textContent = task.title || task.id;
+    $("conversation-subtitle").textContent = "任务管理 · " + (task.state || "");
+  }
+
+  async function loadWorkRecords() {
+    try {
+      var data = await request("GET", "/api/work-records");
+      state.workRecords = Array.isArray(data.records) ? data.records : [];
+      renderWorkRecords();
+    } catch (error) {
+      // 工作记录只读列表加载失败不阻塞主流程。
+    }
+  }
+
+  function renderWorkRecords() {
+    var root = $("worklog-list");
+    if (!root) return;
+    root.textContent = "";
+    var records = state.workRecords.filter(function (r) { return r.id; });
+    if (!records.length) {
+      root.appendChild(el("div", "side-empty", "暂无工作记录"));
+      $("worklog-count").textContent = "0";
+      return;
+    }
+    records.forEach(function (record) {
+      var item = el("button", "side-item");
+      item.type = "button";
+      item.appendChild(el("span", "item-title", record.title || record.id));
+      item.appendChild(el("span", "item-meta", record.record_date || ""));
+      item.addEventListener("click", async function () {
+        try {
+          var data = await request("GET", "/api/work-records/" + encodeURIComponent(record.id));
+          showWorkRecord(data.record);
+        } catch (error) {
+          showToast("读取工作记录失败：" + error.message, "error");
+        }
+      });
+      root.appendChild(item);
+    });
+    $("worklog-count").textContent = String(records.length);
+  }
+
+  function showWorkRecord(record) {
+    var root = $("messages");
+    root.textContent = "";
+    var card = el("div", "worklog-card");
+    var head = el("div", "worklog-head");
+    head.appendChild(el("h2", null, record.title || record.id));
+    head.appendChild(el("span", "item-meta", (record.record_date || "") + " · " + (record.ai_analysis_status || "")));
+    card.appendChild(head);
+    var body = el("pre", "worklog-body", record.body || "");
+    card.appendChild(body);
+    root.appendChild(card);
+    var title = $("conversation-title");
+    title.textContent = record.title || record.id;
+    $("conversation-subtitle").textContent = "工作记录 · " + (record.record_date || "");
+  }
+
+  function updateHeader() {
+    var title = $("conversation-title");
+    var subtitle = $("conversation-subtitle");
+    if (state.currentTask) {
+      title.textContent = "任务 " + shortId(state.currentTask);
+      var status = state.statuses[state.currentTask];
+      subtitle.textContent = status ? (status.status + " · seq " + status.last_event_seq) : "等待状态";
+    } else if (state.currentSession) {
+      title.textContent = "会话 " + shortId(state.currentSession.engine_session_id);
+      subtitle.textContent = (state.currentSession.workspace_label || "工作区") + " · " + (state.currentSession.resume_status || "unverified");
+    } else {
+      title.textContent = "新任务";
+      subtitle.textContent = "选择会话或直接发送消息";
+    }
+    $("recover-session-button").disabled = !state.currentSession;
+    $("fork-button").disabled = !state.currentSession || !state.statuses[state.currentTask || ""] ||
+      state.statuses[state.currentTask || ""].engine_turn_end_seq === null ||
+      state.statuses[state.currentTask || ""].engine_turn_end_seq === undefined;
+  }
+
+  async function selectTask(id) {
+    state.currentTask = id;
+    renderTasks();
+    updateHeader();
+    renderMessages();
+    renderStatus();
+    renderPending();
+    renderEventLog();
+    renderResult();
+    $("load-result-button").disabled = false;
+    await refreshStatus(true);
+    var current = state.statuses[id];
+    if (current && TERMINAL.has(current.status) && !state.resultTexts[id]) {
+      await loadResultText(true);
+    }
+  }
+
+  async function refreshStatus(silent) {
+    var id = state.currentTask;
+    if (!id) return;
+    try {
+      var status = await request("GET", "/api/tasks/" + encodeURIComponent(id) + "/status");
+      state.statuses[id] = status;
+      renderStatus();
+      updateHeader();
+      var ref = state.tasks.find(function (task) { return task.omni_task_id === id; });
+      if (ref) ref.state = status.status;
+      renderTasks();
+    } catch (error) {
+      if (!silent && error.status !== 401) showToast("读取状态失败：" + error.message, "error");
+    }
+  }
+
+  function renderStatus() {
+    var root = $("task-status");
+    root.textContent = "";
+    var status = state.statuses[state.currentTask];
+    if (!status) {
+      root.className = "empty-note";
+      root.textContent = state.currentTask ? "等待任务状态" : "尚未选择任务";
+      $("cancel-button").disabled = true;
+      $("recover-task-button").disabled = true;
+      return;
+    }
+    root.className = "";
+    var grid = el("div", "status-grid");
+    appendStatusRow(grid, "状态", status.status, "status-state " + (status.status || ""));
+    appendStatusRow(grid, "事件序号", status.last_event_seq);
+    appendStatusRow(grid, "输出字节", status.partial_output_size);
+    appendStatusRow(grid, "待审批", status.pending_approvals);
+    appendStatusRow(grid, "会话", status.engine_session_id || "—");
+    appendStatusRow(grid, "分支切点", status.engine_turn_end_seq === null || status.engine_turn_end_seq === undefined ? "—" : status.engine_turn_end_seq);
+    if (status.note) appendStatusRow(grid, "说明", status.note);
+    root.appendChild(grid);
+    var terminal = TERMINAL.has(status.status);
+    $("cancel-button").disabled = terminal;
+    $("recover-task-button").disabled = !terminal;
+    updateHeader();
+  }
+
+  function appendStatusRow(grid, label, value, cls) {
+    grid.appendChild(el("span", null, label));
+    grid.appendChild(el("span", cls || null, value === undefined || value === null ? "—" : value));
+  }
+
+  function renderMessages() {
+    var root = $("messages");
+    root.textContent = "";
+    var id = state.currentTask;
+    if (!id) {
+      root.appendChild(el("div", "empty-note", "从左侧选择会话或新建任务。"));
+      return;
+    }
+    var messages = state.transcripts[id] || [];
+    if (!messages.length && state.resultTexts[id]) {
+      messages = [{ role: "assistant", text: state.resultTexts[id] }];
+    }
+    if (!messages.length) {
+      root.appendChild(el("div", "empty-note", "尚无本地事件。任务结束后可点击“读取全文”。"));
+      return;
+    }
+    messages.forEach(function (message) {
+      var row = el("div", "message " + (message.role || "system"));
+      row.appendChild(el("div", "role", message.role === "user" ? "你" : (message.role === "assistant" ? "引擎" : "系统")));
+      row.appendChild(el("div", "body", message.text || ""));
+      root.appendChild(row);
+    });
+    root.scrollTop = root.scrollHeight;
+  }
+
+  function appendMessage(taskId, role, text) {
+    if (!taskId || text === undefined || text === null) return;
+    var list = state.transcripts[taskId] || [];
+    var last = list[list.length - 1];
+    if (role === "assistant" && last && last.role === "assistant") {
+      last.text += String(text);
+    } else {
+      list.push({ role: role, text: String(text) });
+    }
+    state.transcripts[taskId] = list;
+    if (taskId === state.currentTask) renderMessages();
+  }
+
+  async function submitTask(event) {
+    event.preventDefault();
+    var workspace = $("workspace-input").value.trim();
+    var prompt = $("prompt-input").value.trim();
+    if (!workspace) { showToast("请填写工作目录", "error"); return; }
+    if (!prompt) { showToast("请输入消息", "error"); return; }
+    var body = {
+      workspace_dir: workspace,
+      prompt_text: prompt,
+      intent: "chat"
+    };
+    if (state.currentSession) body.engine_session_id = state.currentSession.engine_session_id;
+    if ($("model-select").value) body.model = $("model-select").value;
+    if ($("effort-select").value) body.reasoning_effort = $("effort-select").value;
+    var button = $("send-button");
+    button.disabled = true;
+    try {
+      var receipt = await request("POST", "/api/tasks", body);
+      var taskId = receipt.omni_task_id;
+      state.currentTask = taskId;
+      state.cursors[taskId] = 0;
+      saveCursors();
+      appendMessage(taskId, "user", prompt);
+      state.transcripts[taskId] = state.transcripts[taskId] || [];
+      state.tasks.unshift({
+        omni_task_id: taskId,
+        state: receipt.status || "queued",
+        intent: body.intent,
+        engine_session_id: receipt.engine_session_id || null
+      });
+      if (receipt.engine_session_id) {
+        if (!state.currentSession || state.currentSession.engine_session_id !== receipt.engine_session_id) {
+          state.currentSession = {
+            engine_session_id: receipt.engine_session_id,
+            workspace_label: "本会话",
+            resume_status: receipt.session_mode || "new"
+          };
+        }
+      }
+      $("prompt-input").value = "";
+      renderTasks();
+      renderSessions();
+      updateHeader();
+      renderMessages();
+      renderStatus();
+      updateHeader();
+      showToast("任务已提交：" + shortId(taskId));
+      setTimeout(function () { refreshStatus(true); }, 350);
+      setTimeout(loadSessions, 800);
+      if (!state.es) connectEvents();
+    } catch (error) {
+      showToast("提交失败：" + error.message, "error");
+    } finally {
+      button.disabled = false;
+    }
+  }
+
+  async function cancelTask() {
+    if (!state.currentTask) return;
+    try {
+      await request("POST", "/api/tasks/" + encodeURIComponent(state.currentTask) + "/cancel", { timeout_seconds: 15 });
+      showToast("已请求取消");
+      refreshStatus(true);
+    } catch (error) {
+      showToast("取消失败：" + error.message, "error");
+    }
+  }
+
+  async function recoverTask() {
+    if (!state.currentTask) return;
+    try {
+      await request("POST", "/api/tasks/" + encodeURIComponent(state.currentTask) + "/recover", {});
+      showToast("任务已恢复");
+      refreshStatus(true);
+    } catch (error) {
+      showToast("恢复失败：" + error.message, "error");
+    }
+  }
+
+  async function forkSession() {
+    if (!state.currentSession) return;
+    var status = state.statuses[state.currentTask || ""];
+    var atSeq = status ? status.engine_turn_end_seq : null;
+    if (atSeq === null || atSeq === undefined) {
+      showToast("当前任务没有可用的分支切点", "error");
+      return;
+    }
+    try {
+      var result = await request(
+        "POST",
+        "/api/sessions/" + encodeURIComponent(state.currentSession.engine_session_id) + "/fork",
+        { at_seq: atSeq }
+      );
+      state.currentSession = {
+        engine_session_id: result.engine_session_id,
+        workspace_label: state.currentSession.workspace_label,
+        resume_status: "forked"
+      };
+      updateHeader();
+      renderSessions();
+      setTimeout(loadSessions, 500);
+      showToast("已建立分支会话：" + shortId(result.engine_session_id));
+    } catch (error) {
+      showToast("分支失败：" + error.message, "error");
+    }
+  }
+
+  async function loadResultText(silent) {
+    var taskId = state.currentTask;
+    if (!taskId) return;
+    var button = $("load-result-button");
+    button.disabled = true;
+    try {
+      var result = await request("GET", "/api/tasks/" + encodeURIComponent(taskId) + "/result-text");
+      state.resultTexts[taskId] = result.content || "";
+      if (taskId === state.currentTask) {
+        renderResult();
+        if (!(state.transcripts[taskId] || []).length) renderMessages();
+      }
+      if (!silent) showToast("已读取结果全文");
+    } catch (error) {
+      showToast("读取结果失败：" + error.message, "error");
+    } finally {
+      button.disabled = false;
+    }
+  }
+
+  function renderResult() {
+    var content = state.resultTexts[state.currentTask || ""];
+    $("result-text").textContent = content || "暂无结果";
+    $("load-result-button").disabled = !state.currentTask;
+  }
+
+  function connectEvents() {
+    if (!state.appVisible) return;
+    if (state.es) { state.es.close(); state.es = null; }
+    var parts = [];
+    Object.keys(state.cursors).forEach(function (taskId) {
+      var seq = Number(state.cursors[taskId]);
+      if (taskId && Number.isInteger(seq) && seq >= 0) {
+        parts.push("after=" + encodeURIComponent(taskId + ":" + seq));
+      }
+    });
+    var url = "/api/events" + (parts.length ? "?" + parts.join("&") : "");
+    var source = new EventSource(url);
+    state.es = source;
+    // 原生 EventSource 断线重连自动携带 Last-Event-ID；receiveEvent 已按
+    // seq 去重，服务端按 id 游标补漏，双保险。
+    source.onopen = function () {
+      state.eventErrors = 0;
+      setConnection("实时连接", "connected");
+    };
+    source.onmessage = function (message) {
+      var event;
+      try { event = JSON.parse(message.data); } catch (error) { return; }
+      receiveEvent(event);
+    };
+    source.onerror = function () {
+      source.close();
+      if (state.es === source) state.es = null;
+      setConnection("连接断开", "offline");
+      state.eventErrors += 1;
+      if (state.eventErrors >= 5) {
+        request("GET", "/api/auth/csrf").then(function (data) {
+          state.csrf = data.csrf;
+          state.eventErrors = 0;
+          setTimeout(connectEvents, 5000);
+        }).catch(function () {
+          showLogin("实时连接持续失败，请重新登录");
+        });
+        return;
+      }
+      setTimeout(connectEvents, 2500);
+    };
+  }
+
+  function receiveEvent(event) {
+    if (!event || !event.omni_task_id) return;
+    var taskId = event.omni_task_id;
+    var seq = Number(event.seq);
+    var previous = state.cursors[taskId];
+    if (seq >= 0 && previous !== undefined && seq <= previous) return;
+    state.events.push(event);
+    if (state.events.length > 400) state.events = state.events.slice(-400);
+    applyEvent(event);
+    if (seq >= 0) {
+      state.cursors[taskId] = seq;
+      saveCursors();
+    }
+    renderEventLog();
+  }
+
+
+  function statusLabel(status) {
+    return status && typeof status.status === "string" ? status.status : "";
+  }
+
+  function applyEvent(event) {
+    var taskId = event.omni_task_id;
+    var type = event.type || "";
+    var payload = event.payload || {};
+    if (type === "text_delta" && typeof payload.text === "string") {
+      appendMessage(taskId, "assistant", payload.text);
+    }
+    if (type === "task_started" && taskId === state.currentTask) {
+      refreshStatus(true);
+    }
+    if (type.indexOf("task_") === 0 && type !== "task_started") {
+      refreshStatus(true);
+      setTimeout(loadTasks, 400);
+      // 终态任务清理 SSE 游标（Gemini 审计：防历史游标无限累积拉起消费线程风暴）。
+      setTimeout(function () {
+        if (TERMINAL.has(statusLabel(state.statuses[taskId]))) {
+          delete state.cursors[taskId];
+          saveCursors();
+        }
+      }, 800);
+    }
+    if (type === "progress") {
+      if (payload.kind === "approval_request") {
+        state.pending.set(taskId + ":" + payload.approval_id, {
+          taskId: taskId, kind: "approval", id: payload.approval_id, payload: payload
+        });
+      } else if (payload.kind === "question_request") {
+        state.pending.set(taskId + ":" + payload.question_id, {
+          taskId: taskId, kind: "question", id: payload.question_id, payload: payload
+        });
+      } else if (payload.kind === "approval_decided" || payload.kind === "approval_cancelled") {
+        state.pending.delete(taskId + ":" + payload.approval_id);
+      } else if (payload.kind === "question_closed") {
+        state.pending.delete(taskId + ":" + payload.question_id);
+      }
+      renderPending();
+    }
+    if (taskId === state.currentTask) {
+      renderMessages();
+      updateHeader();
+    }
+  }
+
+  function renderEventLog() {
+    var root = $("event-log");
+    root.textContent = "";
+    var events = state.events;
+    if (state.currentTask) {
+      events = events.filter(function (event) { return event.omni_task_id === state.currentTask; });
+    }
+    events = events.slice(-60).reverse();
+    $("event-count").textContent = String(events.length);
+    if (!events.length) {
+      root.appendChild(el("div", "empty-note", "暂无事件"));
+      return;
+    }
+    events.forEach(function (event) {
+      var row = el("div", "event-row");
+      var meta = el("div", "event-meta");
+      meta.appendChild(el("span", null, shortId(event.omni_task_id)));
+      meta.appendChild(el("span", null, "#" + event.seq));
+      meta.appendChild(el("span", "event-type", event.type || "?"));
+      row.appendChild(meta);
+      row.appendChild(el("div", "event-summary", summarizeEvent(event)));
+      root.appendChild(row);
+    });
+  }
+
+  function summarizeEvent(event) {
+    var payload = event.payload || {};
+    if (event.type === "text_delta") {
+      var text = String(payload.text || "");
+      return text.length > 90 ? text.slice(0, 90) + "…" : text;
+    }
+    var kind = payload.kind || payload.event || "";
+    var bits = [];
+    if (kind) bits.push(kind);
+    if (payload.tool_name) bits.push(payload.tool_name);
+    if (payload.note) bits.push(payload.note);
+    if (!bits.length) {
+      try { return JSON.stringify(payload).slice(0, 120); } catch (error) { return ""; }
+    }
+    return bits.join(" · ").slice(0, 120);
+  }
+
+  function renderPending() {
+    var root = $("pending-list");
+    root.textContent = "";
+    var items = [];
+    state.pending.forEach(function (item) {
+      if (!state.currentTask || item.taskId === state.currentTask) items.push(item);
+    });
+    if (!items.length) {
+      root.className = "empty-note";
+      root.textContent = "暂无审批或提问";
+      return;
+    }
+    root.className = "";
+    items.forEach(function (item) {
+      if (item.kind === "approval") root.appendChild(buildApprovalCard(item));
+      else root.appendChild(buildQuestionCard(item));
+    });
+  }
+
+  function buildApprovalCard(item) {
+    var card = el("div", "pending-card");
+    card.appendChild(el("h3", null, "审批：" + (item.payload.tool_name || item.id)));
+    card.appendChild(el("p", null, item.payload.reason || "引擎请求执行工具"));
+    var choices = el("div", "choice");
+    var allow = el("button", "primary", "允许");
+    allow.type = "button";
+    allow.addEventListener("click", function () { respondApproval(item, true); });
+    var deny = el("button", "ghost", "拒绝");
+    deny.type = "button";
+    deny.addEventListener("click", function () { respondApproval(item, false); });
+    choices.appendChild(allow);
+    choices.appendChild(deny);
+    card.appendChild(choices);
+    return card;
+  }
+
+  async function respondApproval(item, allow) {
+    try {
+      await request("POST", "/api/approvals", {
+        omni_task_id: item.taskId,
+        approval_id: item.id,
+        allow: allow
+      });
+      state.pending.delete(item.taskId + ":" + item.id);
+      renderPending();
+      showToast(allow ? "已允许" : "已拒绝");
+    } catch (error) {
+      showToast("审批应答失败：" + error.message, "error");
+    }
+  }
+
+  function buildQuestionCard(item) {
+    var payload = item.payload;
+    var card = el("div", "pending-card");
+    card.appendChild(el("h3", null, "提问"));
+    if (payload.note) card.appendChild(el("p", null, payload.note));
+    var questions = Array.isArray(payload.questions) ? payload.questions : [];
+    questions.forEach(function (question, index) {
+      var block = el("div", "question-block");
+      block.appendChild(el("p", null, question.question || question.id || "问题"));
+      var options = Array.isArray(question.options) ? question.options : [];
+      var optionWrap = el("div", "question-options");
+      options.forEach(function (option) {
+        var row = el("label", "question-option");
+        var input = el("input");
+        input.type = question.multi_select ? "checkbox" : "radio";
+        input.name = "q-" + item.id + "-" + index;
+        input.value = String(option.label || option.id || "");
+        input.dataset.questionId = String(question.id || "");
+        row.appendChild(input);
+        row.appendChild(el("span", null, option.label || option.id || ""));
+        optionWrap.appendChild(row);
+      });
+      block.appendChild(optionWrap);
+      var custom = el("input", "question-custom");
+      custom.type = "text";
+      custom.placeholder = "其他回答";
+      custom.dataset.questionId = String(question.id || "");
+      block.appendChild(custom);
+      card.appendChild(block);
+    });
+    var submit = el("button", "primary", "提交答案");
+    submit.type = "button";
+    submit.addEventListener("click", function () { submitQuestion(item, card); });
+    card.appendChild(submit);
+    if (payload.answerable === false) {
+      submit.disabled = true;
+      card.appendChild(el("p", null, "题目超出可答限制；请取消任务后重试。"));
+    }
+    return card;
+  }
+
+  async function submitQuestion(item, card) {
+    var answers = [];
+    var blocks = card.querySelectorAll(".question-block");
+    blocks.forEach(function (block) {
+      var checked = block.querySelectorAll(".question-option input:checked");
+      var selected = [];
+      checked.forEach(function (input) { selected.push(input.value); });
+      var custom = block.querySelector(".question-custom");
+      var questionId = custom ? custom.dataset.questionId : "";
+      if (!questionId) return;
+      var answer = { id: questionId, selected: selected };
+      if (custom && custom.value.trim()) answer.custom = custom.value.trim();
+      answers.push(answer);
+    });
+    if (!answers.length) { showToast("没有可提交的答案", "error"); return; }
+    try {
+      await request("POST", "/api/questions", {
+        omni_task_id: item.taskId,
+        question_id: item.id,
+        answers: answers
+      });
+      state.pending.delete(item.taskId + ":" + item.id);
+      renderPending();
+      showToast("答案已提交");
+    } catch (error) {
+      showToast("提交答案失败：" + error.message, "error");
+    }
+  }
+
+  function newTask() {
+    state.currentTask = null;
+    state.currentSession = null;
+    updateHeader();
+    renderTasks();
+    renderSessions();
+    renderStatus();
+    renderMessages();
+    renderResult();
+    renderPending();
+    renderEventLog();
+    $("prompt-input").focus();
+  }
+
+  function bind() {
+    $("login-form").addEventListener("submit", async function (event) {
+      event.preventDefault();
+      var token = $("token-input").value.trim();
+      if (!token) { $("login-error").textContent = "请输入 Token"; return; }
+      $("login-error").textContent = "";
+      try {
+        await request("POST", "/api/auth/login", { token: token });
+        $("token-input").value = "";
+        var csrf = await request("GET", "/api/auth/csrf");
+        await enterApp(csrf.csrf);
+      } catch (error) {
+        $("login-error").textContent = error.message;
+      }
+    });
+
+    $("init-button").addEventListener("click", async function () {
+      var ok = await ensureEngine(false);
+      if (ok) { await Promise.allSettled([loadModels(), loadSessions(), loadTasks()]); connectEvents(); }
+    });
+    $("logout-button").addEventListener("click", logout);
+    var kbForm = $("kb-search-form");
+    if (kbForm) {
+      kbForm.addEventListener("submit", function (event) {
+        event.preventDefault();
+        var keyword = $("kb-search-input").value.trim();
+        if (keyword) searchKnowledge(keyword);
+      });
+    }
+    $("new-task-button").addEventListener("click", newTask);
+    $("composer").addEventListener("submit", submitTask);
+    $("prompt-input").addEventListener("keydown", function (event) {
+      if (event.key === "Enter" && !event.shiftKey && !event.isComposing) {
+        event.preventDefault();
+        $("composer").requestSubmit();
+      }
+    });
+    $("cancel-button").addEventListener("click", cancelTask);
+    $("recover-task-button").addEventListener("click", recoverTask);
+    $("recover-session-button").addEventListener("click", recoverSession);
+    $("fork-button").addEventListener("click", forkSession);
+    $("load-result-button").addEventListener("click", loadResultText);
+    $("model-select").addEventListener("change", populateEfforts);
+    window.addEventListener("beforeunload", function () {
+      if (state.es) state.es.close();
+    });
+
+    setInterval(function () {
+      if (state.appVisible && state.currentTask) refreshStatus(true);
+    }, 6000);
+    setInterval(function () {
+      if (state.appVisible) loadTasks();
+    }, 30000);
+  }
+
+  async function boot() {
+    bind();
+    renderMessages();
+    renderStatus();
+    try {
+      var data = await request("GET", "/api/auth/csrf");
+      await enterApp(data.csrf);
+    } catch (error) {
+      if (error.status !== 401) showLogin("无法确认登录状态：" + error.message);
+    }
+  }
+
+  boot();
+})();

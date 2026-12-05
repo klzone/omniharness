@@ -1,5 +1,8 @@
 # OS / Editor
 .DS_Store
+.audit-repos/
+# 个人阶段规划与实施记录（含本机路径与部署细节，不入公开仓库）
+docs/plans/
 Thumbs.db
 *.swp
 *~

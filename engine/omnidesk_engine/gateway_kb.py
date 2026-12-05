@@ -1,0 +1,179 @@
+"""知识库远程只读层（Phase 3 后增量，Step 9）。
+
+复用 desktop/src-tauri/src/knowledge_vault.rs 的边界规范：
+  * 根来自 Gateway 配置（paths.knowledge_root），服务器侧固定，远程不可传；
+  * 仅 .md/.markdown/.txt 文件；深度 ≤ 12；跳过隐藏目录与禁止目录；单文件 ≤ 2MB；
+  * 纯只读：浏览（树）、详情（frontmatter + 正文）、关键词搜索；
+  * 双链 [[...]] 原样保留在正文中，不做展开解析。
+
+知识图谱与 AI 检索依赖 Rust 侧构建的索引，本轮不复制索引逻辑；
+图谱数据结构（related_knowledge 链接、双链）在只读详情中原文可见。
+"""
+
+from __future__ import annotations
+
+import json
+import re
+from pathlib import Path
+from typing import Any, Optional
+
+VAULT_NOTE_EXTS = (".md", ".markdown", ".txt")
+VAULT_MAX_DEPTH = 12
+VAULT_MAX_FILES = 2000
+VAULT_MAX_NOTE_BYTES = 2 * 1024 * 1024
+VAULT_EXCLUDED_DIRS = {".trash", ".history", ".candidates", "node_modules", ".git", ".obsidian", "target", "dist"}
+
+# frontmatter 简易解析：本库卡片由 AI 生成，tags/sources/date 等字段按
+# YAML 行格式解析；解析失败不阻塞浏览（降级为无 frontmatter 的纯文本）。
+_FRONTMATTER_RE = re.compile(r"^---\s*\n(.*?)\n---\s*\n?", re.DOTALL)
+
+
+class KnowledgeVaultError(Exception):
+    """路径越界或文件不合法。"""
+
+
+def _is_excluded(name: str) -> bool:
+    return name in VAULT_EXCLUDED_DIRS or name.startswith(".")
+
+
+def _iter_notes(root: Path) -> list:
+    notes = []
+    root_resolved = root.resolve()
+
+    def walk(directory: Path, depth: int) -> None:
+        if depth > VAULT_MAX_DEPTH or len(notes) >= VAULT_MAX_FILES:
+            return
+        try:
+            entries = sorted(directory.iterdir())
+        except OSError:
+            return
+        for entry in entries:
+            if len(notes) >= VAULT_MAX_FILES:
+                return
+            name = entry.name
+            if entry.is_symlink():
+                continue
+            if entry.is_dir():
+                if not _is_excluded(name):
+                    walk(entry, depth + 1)
+                continue
+            if entry.suffix.lower() not in VAULT_NOTE_EXTS:
+                continue
+            try:
+                if entry.stat().st_size > VAULT_MAX_NOTE_BYTES:
+                    continue
+                resolved = entry.resolve()
+                if not str(resolved).startswith(str(root_resolved)):
+                    continue
+                rel = resolved.relative_to(root_resolved)
+                notes.append((str(rel), entry))
+            except (OSError, ValueError):
+                continue
+
+    walk(root, 0)
+    return notes
+
+
+def _parse_note(raw: str) -> dict:
+    match = _FRONTMATTER_RE.match(raw)
+    meta: dict = {}
+    if match:
+        for line in match.group(1).split("\n"):
+            key, sep, value = line.partition(":")
+            if not sep:
+                continue
+            key = key.strip()
+            value = value.strip()
+            if value.startswith("[") and value.endswith("]"):
+                inner = value[1:-1].strip()
+                meta[key] = [v.strip().strip("\"'") for v in inner.split(",") if v.strip()] if inner else []
+            else:
+                meta[key] = value.strip("\"'")
+        body = raw[match.end():]
+    else:
+        body = raw
+    return {"meta": meta, "body": body.strip()}
+
+
+def _note_summary(path: Path, rel: str = "") -> dict:
+    try:
+        raw = path.read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return {"path": rel or path.name, "rel_path": rel, "title": "", "excerpt": ""}
+    parsed = _parse_note(raw)
+    meta = parsed["meta"]
+    title = str(meta.get("title") or path.stem)
+    excerpt = parsed["body"][:120].replace("\n", " ")
+    return {"path": rel or path.name, "rel_path": rel, "title": title, "excerpt": excerpt}
+
+
+def vault_browse(knowledge_root: str) -> dict:
+    root = Path(knowledge_root)
+    if not root.is_dir():
+        raise KnowledgeVaultError("知识库根不存在：" + knowledge_root)
+    tree: dict = {}
+    count = 0
+    for rel, path in _iter_notes(root):
+        parts = rel.split("/")
+        node = tree
+        for part in parts[:-1]:
+            node = node.setdefault("dirs", {}).setdefault(part, {})
+        node.setdefault("notes", []).append(_note_summary(path, rel))
+        count += 1
+    return {"tree": tree, "total": count}
+
+
+def vault_read(knowledge_root: str, rel_path: str) -> dict:
+    root = Path(knowledge_root).resolve()
+    if not root.is_dir():
+        raise KnowledgeVaultError("知识库根不存在")
+    if rel_path.startswith("/") or ".." in rel_path.split("/"):
+        raise KnowledgeVaultError("路径不合法")
+    # 逐段检查：拒绝隐藏目录/排除目录（.trash/.history/.candidates 等）
+    # 与 symlink 段（Gemini 审计 P1：隐藏文件越权读取）。
+    parts = Path(rel_path).parts
+    if not parts or any(_is_excluded(part) for part in parts[:-1]) or _is_excluded(parts[-1]) and parts[-1].lower() not in VAULT_NOTE_EXTS and parts[-1].startswith("."):
+        raise KnowledgeVaultError("路径包含不允许的目录")
+    target = (root / rel_path)
+    if target.is_symlink():
+        raise KnowledgeVaultError("路径含 symlink，拒绝访问")
+    resolved = target.resolve()
+    # 同前缀兄弟目录穿越防护（Gemini 审计 P1）：用 os.path.commonpath 而非 startswith。
+    import os
+    if os.path.commonpath([str(root), str(resolved)]) != str(root):
+        raise KnowledgeVaultError("路径越界")
+    if resolved.suffix.lower() not in VAULT_NOTE_EXTS:
+        raise KnowledgeVaultError("仅支持 Markdown/文本文件")
+    if not resolved.is_file():
+        raise KnowledgeVaultError("笔记不存在")
+    if target.stat().st_size > VAULT_MAX_NOTE_BYTES:
+        raise KnowledgeVaultError("笔记过大")
+    raw = target.read_text(encoding="utf-8", errors="replace")
+    parsed = _parse_note(raw)
+    return {
+        "path": rel_path,
+        "meta": parsed["meta"],
+        "body": parsed["body"],
+        "title": str(parsed["meta"].get("title") or target.stem),
+    }
+
+
+def vault_search(knowledge_root: str, keyword: str, *, limit: int = 50) -> list:
+    keyword = keyword.strip().lower()
+    if not keyword:
+        return []
+    root = Path(knowledge_root)
+    if not root.is_dir():
+        raise KnowledgeVaultError("知识库根不存在")
+    results = []
+    for rel, path in _iter_notes(root):
+        if len(results) >= limit:
+            break
+        try:
+            raw = path.read_text(encoding="utf-8", errors="replace").lower()
+        except OSError:
+            continue
+        if keyword in raw or keyword in rel.lower():
+            summary = _note_summary(path, rel)
+            results.append(summary)
+    return results
