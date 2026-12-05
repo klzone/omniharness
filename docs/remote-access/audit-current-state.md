@@ -425,6 +425,12 @@ tests/gateway/test_cf_access.py（本地生成 2048-bit RSA + 本地 Mock JWKS H
 - https://desk.example.com（占位）→ 302 Access 登录 → GitHub OAuth → CF JWT → Gateway 验签 → 免 Token 进工作台 ✅（用户实测工作台可见）
 - 静态资源 no-cache 头已加（旧 app.js 缓存问题根治）
 
+### 关键根因记录：通道判定误路由（已修复，d4d72bb8）
+
+用户实测暴露主缺陷：cloudflared 转发时默认把 Host 覆写为 origin 地址（localhost:8787），Gateway 原以 Host 判定通道，导致所有经隧道的请求被误判为本地通道、弹出静态 Token 框——Access 认证虽成功但 Gateway 不认。
+
+修复：通道判定改为看 Cf-Access-Jwt-Assertion 头（Access 边缘注入；Gateway 仅监听 loopback，外部无法伪造该头直达）。前端 showLogin 的公网分流、CF 过期引导为配套修复（346a1765/152063d5）。实测日志：CF 通道识别、全部资源 200、免 Token 进工作台。
+
 ### 用户侧待办
 
 1. 撤销一次性 API Token（My Profile → API Tokens）。

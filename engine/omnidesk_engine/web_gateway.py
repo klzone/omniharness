@@ -1002,7 +1002,7 @@ class GatewayRequestHandler(BaseHTTPRequestHandler):
             cf_jwt_present = bool(self.headers.get("Cf-Access-Jwt-Assertion", "").strip())
             cf_channel = cf_jwt_present or self.app.is_cf_host(hostname)
             if cf_jwt_present:
-                _log("CF channel: host=" + hostname + " jwt_present=True")
+                _log("CF channel: host=" + hostname)
 
             if cf_channel:
                 # 公网通道（Cloudflare Access）：所有 /api/* 必须先过 CF JWT；
