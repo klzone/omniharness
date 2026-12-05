@@ -18,6 +18,10 @@
     kbNotes: [],
     pendingIdem: null,
     pendingIdemSig: null,
+    workspaces: [],
+    kbLoaded: false,
+    taskItemsLoaded: false,
+    worklogLoaded: false,
     models: [],
     statuses: {},
     transcripts: {},
@@ -161,6 +165,7 @@
     var ready = await ensureEngine(true);
     if (!ready) setConnection("引擎不可用", "offline");
     await Promise.allSettled([loadModels(), loadSessions(), loadTasks()]);
+    loadWorkspaces();
     loadWorkRecords();
     loadTaskItems();
     loadKnowledge();
@@ -210,25 +215,28 @@
   }
 
   function populateModels() {
-    var select = $("model-select");
-    select.textContent = "";
-    var follow = el("option", null, "跟随会话");
-    follow.value = "";
-    select.appendChild(follow);
-    state.models.forEach(function (model) {
-      if (!model || !model.id) return;
-      var option = el("option", null, (model.provider_name || model.provider || "") + " · " + (model.name || model.id));
-      option.value = model.id;
-      select.appendChild(option);
+    ["model-select", "model-select-mobile"].forEach(function (id) {
+      var select = $(id);
+      if (!select) return;
+      select.textContent = "";
+      var follow = el("option", null, "跟随会话");
+      follow.value = "";
+      select.appendChild(follow);
+      state.models.forEach(function (model) {
+        if (!model || !model.id) return;
+        var option = el("option", null, (model.provider_name || model.provider || "") + " · " + (model.name || model.id));
+        option.value = model.id;
+        select.appendChild(option);
+      });
+      select.disabled = false;
     });
-    select.disabled = false;
     populateEfforts();
   }
 
   function populateEfforts() {
     var select = $("effort-select");
     select.textContent = "";
-    var none = el("option", null, "默认");
+    var none = el("option", null, "推理强度");
     none.value = "";
     select.appendChild(none);
     var model = state.models.find(function (item) { return item.id === $("model-select").value; });
@@ -441,16 +449,20 @@
 
   var QUADRANT_LABELS = { Q1: "紧急重要", Q2: "重要", Q3: "紧急", Q4: "其他" };
 
+  var taskQuadrantFilter = "all";
+
   function renderTaskItems() {
     var root = $("taskitem-list");
     if (!root) return;
     root.textContent = "";
-    if (!state.taskItems.length) {
+    var filtered = taskQuadrantFilter === "all"
+      ? state.taskItems
+      : state.taskItems.filter(function (t) { return t.quadrant === taskQuadrantFilter && t.active !== false; });
+    if (!filtered.length) {
       root.appendChild(el("div", "side-empty", "暂无任务"));
-      $("taskitem-count").textContent = "0";
       return;
     }
-    state.taskItems.forEach(function (task) {
+    filtered.forEach(function (task) {
       var item = el("button", "side-item");
       item.type = "button";
       item.appendChild(el("span", "item-title", task.title || task.id));
@@ -459,40 +471,35 @@
         try {
           var data = await request("GET", "/api/task-items/" + encodeURIComponent(task.id));
           showTaskItem(data.task);
+          item.classList.add("active");
         } catch (error) {
           showToast("读取任务失败：" + error.message, "error");
         }
       });
       root.appendChild(item);
     });
-    $("taskitem-count").textContent = String(state.taskItems.length);
   }
 
   function showTaskItem(task) {
-    var root = $("messages");
+    var root = $("taskitem-detail");
+    if (!root) return;
     root.textContent = "";
-    var card = el("div", "worklog-card");
-    var head = el("div", "worklog-head");
-    head.appendChild(el("h2", null, task.title || task.id));
-    head.appendChild(el("span", "item-meta",
-      (task.state || "") + " · " + (QUADRANT_LABELS[task.quadrant] || task.quadrant || "") +
-      (task.due_date ? " · 截止 " + task.due_date : "")));
-    card.appendChild(head);
-    if (task.history && task.history.length) {
-      card.appendChild(el("div", "worklog-section-title", "状态历史"));
-      var hist = el("pre", "worklog-body", task.history.join("\n"));
-      card.appendChild(hist);
-    }
+    var card = el("div", "detail-card");
+    card.appendChild(el("h2", null, task.title || task.id));
+    card.appendChild(el("div", "d-meta",
+      (task.state || "") + " · " + (QUADRANT_LABELS[task.quadrant] || task.quadrant || "待评估") +
+      (task.due_date ? " · 截止 " + task.due_date : "") +
+      (task.importance ? " · 重要度 " + task.importance : "")));
     if (task.progress_text) {
-      card.appendChild(el("div", "worklog-section-title", "进展"));
-      var prog = el("pre", "worklog-body", task.progress_text);
-      card.appendChild(prog);
+      card.appendChild(el("div", "d-meta", "进展"));
+      card.appendChild(el("div", "d-body", task.progress_text));
+    }
+    if (task.history && task.history.length) {
+      card.appendChild(el("div", "d-meta", "状态历史"));
+      card.appendChild(el("div", "d-body", task.history.join("\n")));
     }
     root.appendChild(card);
-    $("conversation-title").textContent = task.title || task.id;
-    $("conversation-subtitle").textContent = "任务管理 · " + (task.state || "");
   }
-
   async function loadWorkRecords() {
     try {
       var data = await request("GET", "/api/work-records");
@@ -561,7 +568,6 @@
       title.textContent = "新任务";
       subtitle.textContent = "选择会话或直接发送消息";
     }
-    $("recover-session-button").disabled = !state.currentSession;
     $("fork-button").disabled = !state.currentSession || !state.statuses[state.currentTask || ""] ||
       state.statuses[state.currentTask || ""].engine_turn_end_seq === null ||
       state.statuses[state.currentTask || ""].engine_turn_end_seq === undefined;
@@ -612,7 +618,7 @@
       return;
     }
     root.className = "";
-    var grid = el("div", "status-grid");
+    var grid = el("div", "status-grid sunken-well");
     appendStatusRow(grid, "状态", status.status, "status-state " + (status.status || ""));
     appendStatusRow(grid, "事件序号", status.last_event_seq);
     appendStatusRow(grid, "输出字节", status.partial_output_size);
@@ -689,7 +695,8 @@
       idempotency_key: state.pendingIdem
     };
     if (state.currentSession) body.engine_session_id = state.currentSession.engine_session_id;
-    if ($("model-select").value) body.model = $("model-select").value;
+    var modelValue = $("model-select-mobile") && $("model-select-mobile").value ? $("model-select-mobile").value : $("model-select").value;
+    if (modelValue) body.model = modelValue;
     if ($("effort-select").value) body.reasoning_effort = $("effort-select").value;
     var button = $("send-button");
     button.disabled = true;
@@ -872,6 +879,134 @@
   }
 
 
+  // ================= OD-UI-900 交互（视图切换/抽屉/面板/详情） =================
+
+  var VIEWS = ["chat", "tasks", "kb", "notes"];
+
+  function switchView(view) {
+    if (VIEWS.indexOf(view) < 0) return;
+    VIEWS.forEach(function (v) {
+      var section = $("view-" + v);
+      if (section) section.classList.toggle("active", v === view);
+    });
+    document.querySelectorAll("[data-view]").forEach(function (btn) {
+      btn.classList.toggle("active", btn.dataset.view === view);
+    });
+    // 非对话视图收起详情面板与内联审批（它们只属于对话流）。
+    if (view !== "chat") {
+      var dp = $("detail-panel");
+      if (dp && !dp.hidden) toggleDetail();
+      closeDrawer();
+    }
+    // 数据懒加载：首次进入时拉取。
+    if (view === "kb" && !state.kbLoaded) { loadKnowledge(); state.kbLoaded = true; }
+    if (view === "tasks" && !state.taskItemsLoaded) { loadTaskItems(); state.taskItemsLoaded = true; }
+    if (view === "notes" && !state.worklogLoaded) { loadWorkRecords(); state.worklogLoaded = true; }
+    // 按需重渲染当前视图列表。
+    if (view === "tasks") renderTaskItems();
+    if (view === "kb") renderKnowledge(state.kbNotes);
+    if (view === "notes") renderWorkRecords();
+  }
+
+  function openDrawer() {
+    var panel = $("side-panel");
+    var mask = $("drawer-mask");
+    if (panel) panel.classList.add("open");
+    if (mask) mask.hidden = false;
+  }
+
+  function closeDrawer() {
+    var panel = $("side-panel");
+    var mask = $("drawer-mask");
+    if (panel) panel.classList.remove("open");
+    if (mask) mask.hidden = true;
+  }
+
+  function collapsePanel() {
+    var panel = $("side-panel");
+    var handle = $("panel-expand-button");
+    if (panel) panel.classList.add("collapsed");
+    if (handle) handle.hidden = false;
+  }
+
+  function expandPanel() {
+    var panel = $("side-panel");
+    var handle = $("panel-expand-button");
+    if (panel) panel.classList.remove("collapsed");
+    if (handle) handle.hidden = true;
+  }
+
+  function toggleDetail() {
+    var panel = $("detail-panel");
+    var btn = $("detail-toggle");
+    if (!panel || !btn) return;
+    var show = panel.hidden;
+    panel.hidden = !show;
+    btn.setAttribute("aria-expanded", show ? "true" : "false");
+    btn.textContent = show ? "运行详情 ▴" : "运行详情 ▾";
+  }
+
+  function syncWorkspaceSelects() {
+    var desktop = $("workspace-select");
+    var mobile = $("workspace-select-mobile");
+    if (!desktop || !mobile) return;
+    // 以变更者为源同步另一个（change 事件只有触发方携带新值；用 dataset 标记源）。
+    return;
+  }
+
+  function loadWorkspaces() {
+    // GET /api/bootstrap：白名单工作区（只读；未认证时静默，登录后 enterApp 会重调）。
+    request("GET", "/api/bootstrap").then(function (data) {
+      state.workspaces = Array.isArray(data.workspaces) ? data.workspaces : [];
+      populateWorkspaceSelects();
+    }).catch(function () {
+      // 失败回退：会话里的 workspace_label / 引擎默认。
+    });
+  }
+
+  function populateWorkspaceSelects() {
+    ["workspace-select", "workspace-select-mobile"].forEach(function (id) {
+      var select = $(id);
+      if (!select) return;
+      select.textContent = "";
+      state.workspaces.forEach(function (ws, index) {
+        var option = el("option", null, index === 0 ? "默认工作区" : (ws.name || ws.path));
+        option.value = ws.path || "";
+        select.appendChild(option);
+      });
+      if (!state.workspaces.length) {
+        var fallback = el("option", null, "默认工作区");
+        fallback.value = "";
+        select.appendChild(fallback);
+      }
+      select.value = state.workspaces[0] ? (state.workspaces[0].path || "") : "";
+    });
+  }
+
+  // 软键盘：聚焦输入框时标记 body.kb-open（隐藏底部导航坞），失焦恢复。
+  document.addEventListener("focusin", function (event) {
+    if (event.target && event.target.id === "prompt-input") {
+      document.body.classList.add("kb-open");
+      setTimeout(scrollBottomSafe, 320);
+    }
+  });
+  document.addEventListener("focusout", function (event) {
+    if (event.target && event.target.id === "prompt-input") {
+      document.body.classList.remove("kb-open");
+    }
+  });
+  function scrollBottomSafe() {
+    var root = $("messages");
+    if (root) root.scrollTop = root.scrollHeight;
+  }
+
+  // visualViewport 高度同步（软键盘压缩可视区时更新 --vvh）。
+  if (window.visualViewport) {
+    window.visualViewport.addEventListener("resize", function () {
+      document.documentElement.style.setProperty("--vvh", window.visualViewport.height + "px");
+    });
+  }
+
   function statusLabel(status) {
     return status && typeof status.status === "string" ? status.status : "";
   }
@@ -933,13 +1068,7 @@
       return;
     }
     events.forEach(function (event) {
-      var row = el("div", "event-row");
-      var meta = el("div", "event-meta");
-      meta.appendChild(el("span", null, shortId(event.omni_task_id)));
-      meta.appendChild(el("span", null, "#" + event.seq));
-      meta.appendChild(el("span", "event-type", event.type || "?"));
-      row.appendChild(meta);
-      row.appendChild(el("div", "event-summary", summarizeEvent(event)));
+      var row = el("div", null, "#" + event.seq + " " + (event.type || "?") + " · " + summarizeEvent(event));
       root.appendChild(row);
     });
   }
@@ -963,17 +1092,17 @@
 
   function renderPending() {
     var root = $("pending-list");
+    if (!root) return;
     root.textContent = "";
     var items = [];
     state.pending.forEach(function (item) {
       if (!state.currentTask || item.taskId === state.currentTask) items.push(item);
     });
     if (!items.length) {
-      root.className = "empty-note";
-      root.textContent = "暂无审批或提问";
+      root.hidden = true;
       return;
     }
-    root.className = "";
+    root.hidden = false;
     items.forEach(function (item) {
       if (item.kind === "approval") root.appendChild(buildApprovalCard(item));
       else root.appendChild(buildQuestionCard(item));
@@ -982,18 +1111,18 @@
 
   function buildApprovalCard(item) {
     var card = el("div", "pending-card");
-    card.appendChild(el("h3", null, "审批：" + (item.payload.tool_name || item.id)));
-    card.appendChild(el("p", null, item.payload.reason || "引擎请求执行工具"));
-    var choices = el("div", "choice");
-    var allow = el("button", "primary", "允许");
-    allow.type = "button";
-    allow.addEventListener("click", function () { respondApproval(item, true); });
-    var deny = el("button", "ghost", "拒绝");
+    card.appendChild(el("span", "p-title", "待确认操作"));
+    card.appendChild(el("span", "p-desc", (item.payload.tool_name ? item.payload.tool_name + " · " : "") + (item.payload.reason || "引擎请求执行工具")));
+    var actions = el("div", "pending-actions");
+    var deny = el("button", "deny", "暂不");
     deny.type = "button";
     deny.addEventListener("click", function () { respondApproval(item, false); });
-    choices.appendChild(allow);
-    choices.appendChild(deny);
-    card.appendChild(choices);
+    var allow = el("button", "allow", "允许执行");
+    allow.type = "button";
+    allow.addEventListener("click", function () { respondApproval(item, true); });
+    actions.appendChild(deny);
+    actions.appendChild(allow);
+    card.appendChild(actions);
     return card;
   }
 
@@ -1015,7 +1144,7 @@
   function buildQuestionCard(item) {
     var payload = item.payload;
     var card = el("div", "pending-card");
-    card.appendChild(el("h3", null, "提问"));
+    card.appendChild(el("span", "p-title", "引擎提问"));
     if (payload.note) card.appendChild(el("p", null, payload.note));
     var questions = Array.isArray(payload.questions) ? payload.questions : [];
     questions.forEach(function (question, index) {
@@ -1126,6 +1255,31 @@
       });
     }
     $("new-task-button").addEventListener("click", newTask);
+    $("panel-new-button").addEventListener("click", newTask);
+    $("panel-collapse-button").addEventListener("click", collapsePanel);
+    $("panel-expand-button").addEventListener("click", expandPanel);
+    $("drawer-button").addEventListener("click", openDrawer);
+    $("drawer-mask").addEventListener("click", closeDrawer);
+    $("detail-toggle").addEventListener("click", toggleDetail);
+    $("goto-tasks-button").addEventListener("click", function () { switchView("tasks"); });
+    document.querySelectorAll("#task-quadrant-filter .chip").forEach(function (chip) {
+      chip.addEventListener("click", function () {
+        taskQuadrantFilter = chip.dataset.q || "all";
+        document.querySelectorAll("#task-quadrant-filter .chip").forEach(function (c) {
+          c.classList.toggle("active", c === chip);
+        });
+        renderTaskItems();
+      });
+    });
+    // 视图切换（顶栏 + 移动轨道 + 底部导航坞三组共享 data-view）
+    document.querySelectorAll("[data-view]").forEach(function (btn) {
+      btn.addEventListener("click", function () { switchView(btn.dataset.view); });
+    });
+    // 工作区双 select 同步
+    ["workspace-select", "workspace-select-mobile"].forEach(function (id) {
+      var sel = $(id);
+      if (sel) sel.addEventListener("change", syncWorkspaceSelects);
+    });
     $("composer").addEventListener("submit", submitTask);
     $("prompt-input").addEventListener("keydown", function (event) {
       if (event.key === "Enter" && !event.shiftKey && !event.isComposing) {
@@ -1135,10 +1289,14 @@
     });
     $("cancel-button").addEventListener("click", cancelTask);
     $("recover-task-button").addEventListener("click", recoverTask);
-    $("recover-session-button").addEventListener("click", recoverSession);
     $("fork-button").addEventListener("click", forkSession);
     $("load-result-button").addEventListener("click", loadResultText);
     $("model-select").addEventListener("change", populateEfforts);
+    var mobileModel = $("model-select-mobile");
+    if (mobileModel) mobileModel.addEventListener("change", function () {
+      $("model-select").value = mobileModel.value;
+      populateEfforts();
+    });
     window.addEventListener("beforeunload", function () {
       if (state.es) state.es.close();
     });
@@ -1176,8 +1334,7 @@
 
   async function boot() {
     bind();
-    renderMessages();
-    renderStatus();
+    loadWorkspaces();
     try {
       var data = await request("GET", "/api/auth/csrf");
       await enterApp(data.csrf);

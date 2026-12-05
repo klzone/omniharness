@@ -60,11 +60,16 @@ def _generate_rsa_keypair(bits: int = 2048):
             if is_probable_prime(p):
                 return p
 
-    p = gen_prime(bits // 2)
-    q = gen_prime(bits // 2)
-    while q == p:
+    while True:
+        p = gen_prime(bits // 2)
         q = gen_prime(bits // 2)
-    n = p * q
+        if q == p:
+            continue
+        n = p * q
+        # 强制模数足位：两个 1023~1024 位素数乘积可能是 2047 位，
+        # 验签端按 n >= 2048 bit 严格检查，这里重抽直到达标。
+        if n.bit_length() >= bits:
+            break
     phi = (p - 1) * (q - 1)
     e = 65537
     d = pow(e, -1, phi)

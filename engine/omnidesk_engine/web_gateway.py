@@ -804,6 +804,8 @@ def resolve_route(segments: list[str]) -> Optional[_Route]:
         return _Route("csrf", frozenset({"GET"}))
     if segments == ["api", "auth", "logout"]:
         return _Route("logout", frozenset({"POST"}))
+    if segments == ["api", "bootstrap"]:
+        return _Route("bootstrap", frozenset({"GET"}))
     if segments == ["api", "init"]:
         return _Route("init", frozenset({"POST"}))
     if segments == ["api", "tasks"]:
@@ -1155,6 +1157,9 @@ class GatewayRequestHandler(BaseHTTPRequestHandler):
         if kind == "sessions":
             self._list_sessions(query)
             return
+        if kind == "bootstrap":
+            self._bootstrap()
+            return
         if kind == "work-records":
             self._list_work_records()
             return
@@ -1469,6 +1474,17 @@ class GatewayRequestHandler(BaseHTTPRequestHandler):
                 raise GatewayError(400, "invalid_argument", "cwd 不能为空")
             params["cwd"] = self._require_workspace(cwd)
         self._send_json(200, self.app.service.request("omni.list_sessions", params))
+
+    def _bootstrap(self) -> None:
+        cfg = self.app.config
+        workspaces = [
+            {"name": Path(p).name or p, "path": p}
+            for p in cfg.paths.workspace_roots
+        ]
+        self._send_json(200, {
+            "workspaces": workspaces,
+            "engine_initialized": self.app.service.initialized,
+        })
 
     def _work_root(self) -> str:
         # 工作记录只读层的根 = 工作区白名单第一个根（与桌面宿主 WORK_DIR 语义一致）。

@@ -293,7 +293,7 @@ def test_static_ui_is_served(gateway) -> None:
     client = gateway.client()
     status, body, headers = client.request("GET", "/")
     assert status == 200
-    assert "OmniDesk Web Gateway" in body
+    assert "OmniDesk" in body and "<title>" in body
     assert "script-src 'self'" in headers["content-security-policy"]
     status, body, headers = client.request("GET", "/app.js")
     assert status == 200

@@ -2,138 +2,220 @@
 <html lang="zh-CN">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>OmniDesk Web Gateway</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>OmniDesk 远程工作台</title>
   <link rel="stylesheet" href="/style.css">
   <script src="/app.js" defer></script>
 </head>
 <body>
+  <!-- 登录视图（OD-UI-900 新拟物） -->
   <div id="login-view" class="login-view">
     <main class="login-card">
+      <div class="login-logo-slot"><span class="login-logo">O</span></div>
       <span class="eyebrow">OmniDesk</span>
       <h1>远程工作台</h1>
       <p class="login-hint">输入服务器配置文件中的访问 Token。Token 只在本次登录时提交，不写入浏览器存储。</p>
       <form id="login-form" class="login-form">
-        <label class="field">访问 Token
+        <label class="field sunken">访问 Token
           <input id="token-input" type="password" autocomplete="current-password" required autofocus>
         </label>
-        <button class="primary" type="submit">进入</button>
+        <button class="btn-accent" type="submit">进入</button>
         <p id="login-error" class="error-text" role="alert"></p>
       </form>
     </main>
   </div>
 
+  <!-- 应用视图 -->
   <div id="app-view" class="app-view" hidden>
+
+    <!-- ============ 顶栏（≥768px 显示完整版；<768px 显示移动版） ============ -->
     <header class="topbar">
-      <span class="brand">OmniDesk</span>
-      <span class="topbar-divider"></span>
-      <span id="connection-state" class="status-pill"><span class="dot"></span><span id="connection-label">未连接</span></span>
-      <span class="spacer"></span>
-      <button id="init-button" class="ghost" type="button">初始化引擎</button>
-      <button id="logout-button" class="ghost" type="button">退出</button>
+      <!-- 移动端左：抽屉按钮 -->
+      <button id="drawer-button" class="round-btn mobile-only" type="button" aria-label="会话历史">
+        <span class="drawer-icon"><i></i><i></i><i></i></span>
+      </button>
+
+      <div class="brand-block">
+        <span class="brand-icon-slot"><span class="brand-icon">O</span></span>
+        <span class="brand">OmniDesk</span>
+        <span id="connection-state" class="status-pill"><span class="dot"></span><span id="connection-label">未连接</span></span>
+      </div>
+
+      <!-- 平板/桌面：四段切换轨道 -->
+      <nav id="view-switcher" class="segment-track desktop-only" aria-label="视图切换">
+        <button class="segment active" data-view="chat" type="button">对话</button>
+        <button class="segment" data-view="tasks" type="button">任务</button>
+        <button class="segment" data-view="kb" type="button">知识库</button>
+        <button class="segment" data-view="notes" type="button">随记</button>
+      </nav>
+
+      <div class="topbar-right">
+        <div id="workspace-capsule" class="capsule sunken-capsule" title="工作区">
+          <span class="capsule-label">工作区</span>
+          <select id="workspace-select" class="capsule-select"><option value="">默认工作区</option></select>
+        </div>
+        <div class="capsule sunken-capsule" title="模型">
+          <select id="model-select" class="capsule-select bare"><option value="">跟随会话</option></select>
+        </div>
+        <button id="init-button" class="ghost hidden-init" type="button">初始化引擎</button>
+        <button id="logout-button" class="round-btn" type="button" aria-label="退出登录">⏻</button>
+      </div>
+
+      <!-- 移动端右：新建会话 -->
+      <button id="new-task-button" class="round-btn accent mobile-only" type="button" aria-label="新建会话">+</button>
     </header>
 
-    <div class="layout">
-      <aside class="sidebar">
-        <div class="sidebar-head">
-          <span>工作区</span>
-          <button id="new-task-button" class="icon-button" type="button" title="新建任务" aria-label="新建任务">+</button>
-        </div>
-        <section class="side-section">
-          <h2>会话 <span id="session-count" class="count">0</span></h2>
-          <div id="sessions-list" class="side-list"></div>
-        </section>
-        <section class="side-section">
-          <h2>任务 <span id="task-count" class="count">0</span></h2>
-          <div id="tasks-list" class="side-list"></div>
-        </section>
-        <section class="side-section">
-          <h2>任务管理 <span id="taskitem-count" class="count">0</span></h2>
-          <div id="taskitem-list" class="side-list"></div>
-        </section>
-        <section class="side-section">
-          <h2>知识库 <span id="kb-count" class="count">0</span></h2>
-          <form id="kb-search-form" class="kb-search">
-            <input id="kb-search-input" type="search" placeholder="搜索知识库" autocomplete="off">
-          </form>
-          <div id="kb-list" class="side-list"></div>
-        </section>
-        <section class="side-section">
-          <h2>工作记录 <span id="worklog-count" class="count">0</span></h2>
-          <div id="worklog-list" class="side-list"></div>
-        </section>
-      </aside>
+    <!-- 移动端四段切换（第二行，<768px 显示） -->
+    <nav id="view-switcher-mobile" class="segment-track mobile-track mobile-only" aria-label="视图切换">
+      <button class="segment active" data-view="chat" type="button">对话</button>
+      <button class="segment" data-view="tasks" type="button">任务</button>
+      <button class="segment" data-view="kb" type="button">知识库</button>
+      <button class="segment" data-view="notes" type="button">随记</button>
+    </nav>
 
-      <main class="main-pane">
-        <section class="conversation">
+    <div class="layout">
+
+      <!-- ============ 左侧可收起栏（平板/桌面） + 移动抽屉 ============ -->
+      <div id="drawer-mask" class="drawer-mask" hidden></div>
+      <aside id="side-panel" class="side-panel pj-panel">
+        <div class="panel-head">
+          <span class="mini-icon-slot">🗂</span>
+          <span class="panel-title">最近会话</span>
+          <button id="panel-new-button" class="round-btn sm accent" type="button" aria-label="新建会话">+</button>
+          <button id="panel-collapse-button" class="round-btn sm desktop-only" type="button" aria-label="收起左栏">&lt;</button>
+        </div>
+        <div id="sessions-list" class="side-list"></div>
+        <div class="panel-divider"></div>
+        <div class="panel-head sub">
+          <span class="panel-title">重点任务</span>
+          <button id="goto-tasks-button" class="quiet" type="button">全部 ›</button>
+        </div>
+        <div id="priority-tasks" class="side-list compact"></div>
+      </aside>
+      <button id="panel-expand-button" class="panel-expand-handle" type="button" aria-label="展开左栏" hidden>&gt;</button>
+
+      <!-- ============ 主画布 ============ -->
+      <main class="main-pane pj-panel">
+
+        <!-- ======== 对话视图 ======== -->
+        <section id="view-chat" class="view chat-view active">
           <header class="conversation-head">
             <div class="conversation-title">
               <h1 id="conversation-title">新任务</h1>
               <p id="conversation-subtitle">选择会话或直接发送消息</p>
             </div>
             <div class="conversation-actions">
-              <button id="recover-session-button" class="ghost" type="button" disabled>恢复会话</button>
-              <button id="fork-button" class="ghost" type="button" disabled>分支会话</button>
+              <button id="fork-button" class="ghost sm" type="button" disabled>分支会话</button>
+              <button id="detail-toggle" class="ghost sm" type="button">运行详情 ▾</button>
             </div>
           </header>
 
           <div id="messages" class="messages"></div>
 
-          <form id="composer" class="composer">
-            <div class="composer-row">
-              <label class="field grow">工作目录
-                <input id="workspace-input" type="text" placeholder="/Users/.../workspace" autocomplete="off">
-              </label>
-              <label class="field">模型
-                <select id="model-select"><option value="">跟随会话</option></select>
-              </label>
-              <label class="field">思考档位
-                <select id="effort-select"><option value="">默认</option></select>
-              </label>
+          <!-- 运行详情折叠面板（任务状态/取消恢复/结果全文/事件流） -->
+          <div id="detail-panel" class="detail-panel" hidden>
+            <div class="detail-grid">
+              <section class="detail-block">
+                <h3>任务状态</h3>
+                <div id="task-status" class="empty-note">尚未选择任务</div>
+                <div class="button-row">
+                  <button id="cancel-button" type="button" disabled>取消任务</button>
+                  <button id="recover-task-button" type="button" disabled>恢复任务</button>
+                </div>
+              </section>
+              <section class="detail-block">
+                <h3>结果全文</h3>
+                <button id="load-result-button" class="quiet" type="button" disabled>读取全文</button>
+                <pre id="result-text" class="result-text sunken-well">暂无结果</pre>
+              </section>
+              <section class="detail-block">
+                <h3>事件流 <span id="event-count" class="count">0</span></h3>
+                <div id="event-log" class="event-log sunken-well"></div>
+              </section>
             </div>
-            <textarea id="prompt-input" placeholder="输入消息，Enter 发送，Shift+Enter 换行"></textarea>
+          </div>
+
+          <!-- 内联审批/提问（对话流底部，替代原右侧栏） -->
+          <div id="pending-list" class="pending-inline" hidden></div>
+
+          <!-- 双层输入器 -->
+          <form id="composer" class="composer tray">
+            <textarea id="prompt-input" class="sunken-input" placeholder="输入消息，Enter 发送，Shift+Enter 换行" rows="2"></textarea>
             <div class="composer-foot">
-              <span id="composer-hint" class="hint"></span>
-              <button id="send-button" class="primary" type="submit">发送</button>
+              <div class="composer-left">
+                <div class="capsule sunken-capsule mobile-workspace" title="工作区">
+                  <select id="workspace-select-mobile" class="capsule-select bare"><option value="">默认工作区</option></select>
+                </div>
+                <div class="capsule sunken-capsule" title="模型">
+                  <select id="model-select-mobile" class="capsule-select bare"><option value="">跟随会话</option></select>
+                </div>
+                <div class="capsule sunken-capsule" title="推理强度">
+                  <select id="effort-select" class="capsule-select bare"><option value="">推理强度</option></select>
+                </div>
+                <span id="composer-hint" class="hint"></span>
+              </div>
+              <button id="send-button" class="send-fab" type="submit" aria-label="发送">↑</button>
             </div>
           </form>
         </section>
 
-        <aside class="inspector">
-          <section class="panel">
-            <h2>任务状态</h2>
-            <div id="task-status" class="empty-note">尚未选择任务</div>
-            <div class="button-row">
-              <button id="cancel-button" type="button" disabled>取消</button>
-              <button id="recover-task-button" type="button" disabled>恢复</button>
+        <!-- ======== 任务视图 ======== -->
+        <section id="view-tasks" class="view tasks-view">
+          <header class="view-head">
+            <h1>任务管理</h1>
+            <div id="task-quadrant-filter" class="quadrant-filter">
+              <button class="chip active" data-q="all" type="button">全部</button>
+              <button class="chip" data-q="Q1" type="button">紧急重要</button>
+              <button class="chip" data-q="Q2" type="button">重要不紧急</button>
+              <button class="chip" data-q="Q3" type="button">紧急不重要</button>
+              <button class="chip" data-q="Q4" type="button">其他</button>
             </div>
-          </section>
+          </header>
+          <div class="list-detail-body">
+            <div id="taskitem-list" class="item-list"></div>
+            <div id="taskitem-detail" class="item-detail"></div>
+          </div>
+        </section>
 
-          <section class="panel">
-            <div class="panel-head">
-              <h2>结果</h2>
-              <button id="load-result-button" class="quiet" type="button" disabled>读取全文</button>
-            </div>
-            <pre id="result-text" class="result-text">暂无结果</pre>
-          </section>
+        <!-- ======== 知识库视图 ======== -->
+        <section id="view-kb" class="view kb-view">
+          <header class="view-head">
+            <h1>知识库</h1>
+            <form id="kb-search-form" class="kb-search sunken-input inline">
+              <input id="kb-search-input" type="search" placeholder="搜索知识库…" autocomplete="off">
+            </form>
+          </header>
+          <div class="list-detail-body">
+            <div id="kb-list" class="item-list"></div>
+            <div id="kb-detail" class="item-detail"></div>
+          </div>
+        </section>
 
-          <section class="panel">
-            <h2>待处理</h2>
-            <div id="pending-list" class="empty-note">暂无审批或提问</div>
-          </section>
+        <!-- ======== 随记视图（工作记录） ======== -->
+        <section id="view-notes" class="view notes-view">
+          <header class="view-head">
+            <h1>随记</h1>
+            <span class="view-meta"><span id="worklog-count" class="count">0</span> 条记录</span>
+          </header>
+          <div class="list-detail-body">
+            <div id="worklog-list" class="item-list"></div>
+            <div id="worklog-detail" class="item-detail"></div>
+          </div>
+        </section>
 
-          <section class="panel grow-panel">
-            <div class="panel-head">
-              <h2>事件</h2>
-              <span id="event-count" class="count">0</span>
-            </div>
-            <div id="event-log" class="event-log"></div>
-          </section>
-        </aside>
       </main>
     </div>
+
+    <!-- ============ 移动端底部导航坞 ============ -->
+    <nav id="bottom-nav" class="bottom-nav mobile-only" aria-label="主导航">
+      <button class="tab active" data-view="chat" type="button"><span class="tab-icon">💬</span><span class="tab-label">对话</span></button>
+      <button class="tab" data-view="tasks" type="button"><span class="tab-icon">✓</span><span class="tab-label">任务</span></button>
+      <button class="tab" data-view="kb" type="button"><span class="tab-icon">📚</span><span class="tab-label">知识库</span></button>
+      <button class="tab" data-view="notes" type="button"><span class="tab-icon">✎</span><span class="tab-label">随记</span></button>
+    </nav>
   </div>
 
   <div id="toast" class="toast" role="status" hidden></div>
 </body>
 </html>
+
