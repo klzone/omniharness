@@ -4,8 +4,8 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>OmniDesk 远程工作台</title>
-  <link rel="stylesheet" href="/style.css?v=20261205c">
-  <script src="/app.js?v=20261205c" defer></script>
+  <link rel="stylesheet" href="/style.css?v=20261205d">
+  <script src="/app.js?v=20261205d" defer></script>
 </head>
 <body>
   <!-- 启动过渡视图：等待 /api/auth/csrf 确认身份，避免公网通道闪现或误停在 Token 表单 -->
@@ -180,6 +180,7 @@
               <button class="chip" data-q="Q3" type="button">紧急不重要</button>
               <button class="chip" data-q="Q4" type="button">其他</button>
             </div>
+            <button id="task-new-button" class="round-btn accent" type="button" aria-label="新建任务">+</button>
           </header>
           <div class="list-detail-body">
             <div id="taskitem-list" class="item-list"></div>
@@ -194,6 +195,7 @@
             <form id="kb-search-form" class="kb-search sunken-input inline">
               <input id="kb-search-input" type="search" placeholder="搜索知识库…" autocomplete="off">
             </form>
+            <button id="kb-new-button" class="round-btn accent" type="button" aria-label="新建笔记">+</button>
           </header>
           <div class="list-detail-body">
             <div id="kb-list" class="item-list"></div>
@@ -206,6 +208,7 @@
           <header class="view-head">
             <h1>随记</h1>
             <span class="view-meta"><span id="worklog-count" class="count">0</span> 条记录</span>
+            <button id="note-new-button" class="round-btn accent" type="button" aria-label="记一条">+</button>
           </header>
           <div class="list-detail-body">
             <div id="worklog-list" class="item-list"></div>
@@ -226,6 +229,11 @@
   </div>
 
   <div id="toast" class="toast" role="status" hidden></div>
+
+  <!-- 新拟物弹窗（任务/随记/知识库共用容器） -->
+  <div id="od-modal-mask" class="od-modal-mask" hidden>
+    <div id="od-modal" class="od-modal" role="dialog" aria-modal="true"></div>
+  </div>
 </body>
 </html>
 

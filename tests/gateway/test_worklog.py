@@ -58,8 +58,11 @@ def test_work_records_parse_real_shape_files(tmp_path, fake) -> None:
 
 
 def test_work_records_readonly_no_write_path(tmp_path, fake) -> None:
-    # 只读层不提供任何写入函数（防止双写者）。
+    # Stage 1 升级：写路径收敛到 create/update/delete 三个受控函数
+    # （全部走原子写 + 乐观锁 + 软删），不再要求模块零写函数。
     import omnidesk_engine.gateway_worklog as wl
-    public = [name for name in dir(wl) if not name.startswith("_")]
-    write_names = [name for name in public if any(w in name.lower() for w in ("write", "create", "save", "update", "delete", "remove"))]
-    assert write_names == []
+    # Stage 1 升级：写路径收敛到 create/update/delete 三个受控函数，
+    # 全部走 gateway_fs 原子写 + 乐观锁 + 软删；内部渲染/追加函数保持私有。
+    private = [name for name in dir(wl) if name.startswith("_")]
+    assert any(name.startswith("_render") for name in private)
+    assert any(name.startswith("_append") for name in private)

@@ -12,10 +12,20 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
+import os
 import re
+import time
 from pathlib import Path
 from typing import Any, Optional
+
+from .gateway_fs import (
+    ConflictError,
+    check_optimistic_lock,
+    write_new_atomically,
+    write_replace_atomically,
+)
 
 VAULT_NOTE_EXTS = (".md", ".markdown", ".txt")
 VAULT_MAX_DEPTH = 12
@@ -157,8 +167,11 @@ def vault_read(knowledge_root: str, rel_path: str) -> dict:
     parsed = _parse_note(raw)
     return {
         "path": rel_path,
+        "rel_path": rel_path,
         "meta": parsed["meta"],
         "body": parsed["body"],
+        "raw": raw,
+        "sha256": hashlib.sha256(target.read_bytes()).hexdigest(),
         "title": str(parsed["meta"].get("title") or target.stem),
     }
 
@@ -182,3 +195,91 @@ def vault_search(knowledge_root: str, keyword: str, *, limit: int = 50) -> list:
             summary = _note_summary(path, rel)
             results.append(summary)
     return results
+
+
+# ============================ Stage 1 写操作 ============================
+
+
+def _validate_rel_path(rel_path: str) -> list:
+    """写路径安全校验：白名单扩展名、拒绝 ..、隐藏段与排除目录、深度限制。"""
+    rel = (rel_path or "").strip().replace("\\", "/")
+    if not rel or rel.startswith("/"):
+        raise KnowledgeVaultError("路径不合法")
+    parts = rel.split("/")
+    if any(part in ("", ".", "..") for part in parts):
+        raise KnowledgeVaultError("路径不合法")
+    if len(parts) > VAULT_MAX_DEPTH:
+        raise KnowledgeVaultError("路径层级超过上限（" + str(VAULT_MAX_DEPTH) + "）")
+    for index, part in enumerate(parts):
+        if part.startswith("."):
+            raise KnowledgeVaultError("路径含隐藏目录/文件")
+        if index < len(parts) - 1 and part in VAULT_EXCLUDED_DIRS:
+            raise KnowledgeVaultError("路径含禁止目录：" + part)
+    if parts[-1].rsplit(".", 1)[-1].lower() not in ("md", "markdown", "txt"):
+        raise KnowledgeVaultError("仅支持 .md / .markdown / .txt 文件")
+    return parts
+
+
+def _safe_target(knowledge_root: str, parts: list) -> Path:
+    """逐段解析并检查 symlink + commonpath，返回最终目标路径。"""
+    root = Path(knowledge_root).resolve()
+    cursor = root
+    for part in parts:
+        cursor = cursor / part
+        if cursor.is_symlink():
+            raise KnowledgeVaultError("路径含 symlink，拒绝写入")
+    resolved = cursor.resolve()
+    if os.path.commonpath([str(root), str(resolved)]) != str(root):
+        raise KnowledgeVaultError("路径越界")
+    return resolved
+
+
+def create_note(knowledge_root: str, payload: dict) -> dict:
+    """新建笔记：自动创建白名单内普通子目录；目标已存在返回 409。"""
+    parts = _validate_rel_path(str(payload.get("rel_path") or ""))
+    content = str(payload.get("content") or "")
+    if len(content.encode("utf-8")) > VAULT_MAX_NOTE_BYTES:
+        raise KnowledgeVaultError("笔记内容超过 2MB 上限")
+    target = _safe_target(knowledge_root, parts)
+    if target.exists() or target.is_symlink():
+        raise ConflictError("笔记已存在：" + "/".join(parts))
+    write_new_atomically(target, content.encode("utf-8"))
+    return {"rel_path": "/".join(parts), "title": target.stem, "sha256": hashlib.sha256(content.encode("utf-8")).hexdigest()}
+
+
+def save_note(knowledge_root: str, payload: dict) -> dict:
+    """保存笔记：expected_sha256 不匹配抛 ConflictError（409）。"""
+    parts = _validate_rel_path(str(payload.get("rel_path") or ""))
+    content = str(payload.get("content") or "")
+    if len(content.encode("utf-8")) > VAULT_MAX_NOTE_BYTES:
+        raise KnowledgeVaultError("笔记内容超过 2MB 上限")
+    target = _safe_target(knowledge_root, parts)
+    if not target.is_file():
+        raise KnowledgeVaultError("笔记不存在：" + "/".join(parts))
+    check_optimistic_lock(target, payload.get("expected_sha256"))
+    write_replace_atomically(target, content.encode("utf-8"))
+    return {"rel_path": "/".join(parts), "title": target.stem, "content": content, "sha256": hashlib.sha256(content.encode("utf-8")).hexdigest()}
+
+
+def delete_note(knowledge_root: str, payload: dict) -> dict:
+    """软删除笔记到 <knowledge_root>/.trash/<原相对路径>.<stamp>.md。"""
+    parts = _validate_rel_path(str(payload.get("rel_path") or ""))
+    target = _safe_target(knowledge_root, parts)
+    if not target.is_file():
+        raise KnowledgeVaultError("笔记不存在：" + "/".join(parts))
+    check_optimistic_lock(target, payload.get("expected_sha256"))
+    root = Path(knowledge_root).resolve()
+    trash_dir = root / ".trash"
+    # 保留原相对路径结构：目录段进 .trash 下同名子目录；文件名加时间戳。
+    stem = parts[-1]
+    stamp = str(int(time.time()))
+    archived_name = stem.rsplit(".", 1)[0] + "." + stamp + "." + stem.rsplit(".", 1)[1]
+    trash_target = trash_dir.joinpath(*parts[:-1]) / archived_name
+    trash_target.parent.mkdir(parents=True, exist_ok=True)
+    attempt = 0
+    while trash_target.exists() or trash_target.is_symlink():
+        attempt += 1
+        trash_target = trash_dir.joinpath(*parts[:-1]) / (stem.rsplit(".", 1)[0] + "." + stamp + "-" + str(attempt) + "." + stem.rsplit(".", 1)[1])
+    os.replace(target, trash_target)
+    return {"archived_path": str(trash_target.relative_to(root))}
+

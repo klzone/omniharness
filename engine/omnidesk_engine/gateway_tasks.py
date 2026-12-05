@@ -15,13 +15,26 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
+import os
 import re
+import time
 from pathlib import Path
 from typing import Any, Optional
 
+from .gateway_fs import (
+    ConflictError,
+    TargetExistsError,
+    check_optimistic_lock,
+    soft_delete_to_trash,
+    write_new_atomically,
+    write_replace_atomically,
+)
+
 TASKS_DIR = "任务"
 TASK_SCHEMA = "omnidesk.task.v1"
+_WRITE_SEQ = [0]
 
 _ID_RE = re.compile(r"^t-[0-9]{10}-[0-9]+-[0-9]+$")
 _DATE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
@@ -88,8 +101,8 @@ def parse_task(raw: str) -> dict:
             current_list = None
         fields[key] = parsed
     task = dict(fields)
-    # 正文分区：## 进展 / ## 状态历史 / ## 优先级调整
-    sections: dict = {"progress": "", "history": [], "adjustments": []}
+    # 正文分区：## 进展 / ## 状态历史 / ## 调整记录（兼容旧名 ## 优先级调整）
+    sections: dict = {"progress_entries": [], "history": [], "adjustment_lines": []}
     current_section = ""
     history_lines = []
     for line in body.split("\n"):
@@ -106,13 +119,37 @@ def parse_task(raw: str) -> dict:
             continue
         if current_section == "history" and line.strip().startswith("- "):
             history_lines.append(line.strip()[2:])
-        elif current_section == "progress":
-            sections["progress"] += line + "\n"
+        elif current_section == "progress" and line.strip().startswith("- "):
+            item = line.strip()[2:]
+            at, sep, text = item.partition("|")
+            if sep:
+                sections["progress_entries"].append({"at": at.strip(), "text": text.strip()})
+            else:
+                sections["progress_entries"].append({"at": "", "text": at.strip()})
     sections["history"] = history_lines
-    sections["progress"] = sections["progress"].strip("\n")
-    task["progress_text"] = sections["progress"]
+    task["progress_text"] = "\n".join(
+        (e["at"] + " | " + e["text"]) if e.get("at") else str(e["text"])
+        for e in sections["progress_entries"]
+    )
     task["history"] = sections["history"]
+    sections["adjustment_lines"] = collect_adjustment_lines(body)
+    task["_progress_entries"] = sections["progress_entries"]
+    task["_adjustment_lines"] = sections["adjustment_lines"]
     return task
+
+
+def collect_adjustment_lines(body: str) -> list:
+    """从正文提取「## 调整记录」（兼容旧名 ## 优先级调整）的条目行。"""
+    lines: list = []
+    section = ""
+    for line in body.split("\n"):
+        if line.startswith("## "):
+            name = line[3:].strip()
+            section = name if name in ("调整记录", "优先级调整") else ""
+            continue
+        if section and line.strip().startswith("- "):
+            lines.append(line.strip()[2:])
+    return lines
 
 
 def _validate(task: dict) -> None:
@@ -242,4 +279,278 @@ def read_task(work_root: str, task_id: str) -> dict:
     task["quadrant"] = derive_quadrant(task)
     task["active"] = task.get("state") not in ("已完成", "已取消", "已搁置")
     task["id"] = task_id
+    task["sha256"] = file_sha256(str(resolved))
     return task
+
+
+# ============================ Stage 1 写操作 ============================
+
+_ALLOWED_NEXT = {
+    "待确认": ("待开始", "已取消"),
+    "待开始": ("进行中", "已取消", "暂停"),
+    "进行中": ("已完成", "已取消", "暂停"),
+    "暂停": ("进行中", "已取消"),
+}
+_MAX_TITLE_CHARS = 200
+_MAX_PROGRESS_CHARS = 2000
+
+
+def _utc_iso8601(now):
+    return time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(now))
+
+
+def _yaml_scalar(value):
+    """与 Rust yaml_scalar 一致：serde_json::to_string 的 JSON 双引号标量。"""
+    return json.dumps(value, ensure_ascii=False)
+
+
+def _next_write_seq():
+    _WRITE_SEQ[0] += 1
+    return _WRITE_SEQ[0]
+
+
+def _new_file_id(prefix, now):
+    """与 Rust new_file_id 同构：<prefix>-<秒>-<pid>-<序号>。"""
+    return prefix + "-" + str(int(now)) + "-" + str(os.getpid()) + "-" + str(_next_write_seq())
+
+
+def _render_front_line(key, value):
+    if value is None:
+        return key + ": null"
+    if isinstance(value, bool):
+        return key + ": " + ("true" if value else "false")
+    if isinstance(value, list):
+        if not value:
+            return key + ": []"
+        lines = [key + ":"]
+        for item in value:
+            if isinstance(item, dict):
+                first = True
+                for ik, iv in item.items():
+                    prefix = "  - " if first else "    "
+                    first = False
+                    lines.append(prefix + ik + ": " + _render_scalar_any(iv))
+            else:
+                lines.append("  - " + _render_scalar_any(item))
+        return "\n".join(lines)
+    if isinstance(value, dict):
+        lines = [key + ":"]
+        for ik, iv in value.items():
+            lines.append("  - " + ik + ": " + _render_scalar_any(iv))
+        return "\n".join(lines)
+    return key + ": " + _render_scalar_any(value)
+
+
+def _render_scalar_any(value):
+    if value is None:
+        return "null"
+    if isinstance(value, bool):
+        return "true" if value else "false"
+    if isinstance(value, (int, float)):
+        return str(value)
+    return _yaml_scalar(str(value))
+
+
+def _render_task(task):
+    """按 task_store.rs::render_task 字节级格式渲染任务文件。
+
+    frontmatter 逐字段写出（含桌面扩展字段，读取阶段已原样保留）；
+    正文三段分区：进展 / 状态历史 / 调整记录。
+    """
+    fm_lines = []
+    for key, value in task.items():
+        if key in ("quadrant", "active", "progress_text", "history",
+                   "_progress_entries", "_adjustment_lines", "progress", "adjustments"):
+            continue
+        fm_lines.append(_render_front_line(key, value))
+    fm = "\n".join(fm_lines) + "\n"
+    out = "---\n" + fm + "---\n\n## 进展\n\n"
+    for entry in task.get("_progress_entries", []):
+        out += "- " + entry["at"] + " | " + entry["text"] + "\n"
+    out += "\n## 状态历史\n\n"
+    for line in task.get("history", []):
+        out += "- " + line + "\n"
+    out += "\n## 调整记录\n\n"
+    for line in task.get("_adjustment_lines", []):
+        out += "- " + line + "\n"
+    return out
+
+
+def file_sha256(path):
+    return hashlib.sha256(Path(path).read_bytes()).hexdigest()
+
+
+def create_task(work_root, payload):
+    """新建任务（对齐 task_store.rs::create_task 的字段与默认值）。"""
+    title = str(payload.get("title") or "").strip()
+    if not title:
+        raise TaskStoreError("任务标题不能为空")
+    if len(title) > _MAX_TITLE_CHARS:
+        raise TaskStoreError("任务标题过长（最多 " + str(_MAX_TITLE_CHARS) + " 字）")
+    importance = payload.get("importance")
+    if importance is None:
+        importance = "待评估"
+    importance = str(importance).strip()
+    if importance not in _IMPORTANCE:
+        raise TaskStoreError("重要性不认识：" + importance)
+    due_date = payload.get("due_date")
+    if due_date is not None:
+        due_date = str(due_date).strip() or None
+    if due_date is not None and not _DATE_RE.match(due_date):
+        raise TaskStoreError("截止日期形状不正确（应为 YYYY-MM-DD）")
+    category = payload.get("category")
+    if category is not None:
+        category = str(category).strip() or None
+    quadrant_override = payload.get("quadrant_override")
+    if quadrant_override is not None:
+        quadrant_override = str(quadrant_override).strip() or None
+    if quadrant_override is not None and quadrant_override not in ("Q1", "Q2", "Q3", "Q4"):
+        raise TaskStoreError("象限指定不认识：" + quadrant_override)
+    now = time.time()
+    task_id = _new_file_id("t", now)
+    created_at = _utc_iso8601(now)
+    task = {
+        "schema": TASK_SCHEMA,
+        "id": task_id,
+        "title": title,
+        "state": "待开始",
+        "created_at": created_at,
+        "updated_at": created_at,
+        "source_record_id": None,
+        "source_quote": None,
+        "linked_record_ids": [],
+        "category": category,
+        "due_date": due_date,
+        "hint": None,
+        "importance": importance,
+        "importance_source": None,
+        "importance_reason": None,
+        "due_kind": "hard",
+        "depends_on": [],
+        "estimated_minutes": None,
+        "parent_id": None,
+        "quadrant_override": quadrant_override,
+        "related_knowledge": [],
+        "_progress_entries": [],
+        "history": [],
+        "_adjustment_lines": [],
+    }
+    target = tasks_root(work_root) / (task_id + ".md")
+    try:
+        write_new_atomically(target, _render_task(task).encode("utf-8"))
+    except TargetExistsError:
+        raise TaskStoreError("任务编号冲突，请重试")
+    task["quadrant"] = derive_quadrant(task)
+    task["active"] = True
+    return task
+
+
+def update_task(work_root, task_id, payload, *, expected_sha256=None):
+    """编辑任务属性；未知/扩展字段原样保留（零静默覆盖）。"""
+    path = _task_file(work_root, task_id)
+    current = parse_task(path.read_text(encoding="utf-8"))
+    check_optimistic_lock(path, expected_sha256)
+    title = payload.get("title")
+    if title is not None:
+        title = str(title).strip()
+        if not title:
+            raise TaskStoreError("任务标题不能为空")
+        if len(title) > _MAX_TITLE_CHARS:
+            raise TaskStoreError("任务标题过长（最多 " + str(_MAX_TITLE_CHARS) + " 字）")
+        current["title"] = title
+    if "category" in payload:
+        category = payload.get("category")
+        current["category"] = (str(category).strip() or None) if category is not None else None
+    if "due_date" in payload:
+        due_date = payload.get("due_date")
+        due_date = (str(due_date).strip() or None) if due_date is not None else None
+        if due_date is not None and not _DATE_RE.match(due_date):
+            raise TaskStoreError("截止日期形状不正确（应为 YYYY-MM-DD）")
+        current["due_date"] = due_date
+    if "quadrant_override" in payload:
+        quadrant = payload.get("quadrant_override")
+        quadrant = (str(quadrant).strip() or None) if quadrant is not None else None
+        if quadrant is not None and quadrant not in ("Q1", "Q2", "Q3", "Q4"):
+            raise TaskStoreError("象限指定不认识：" + quadrant)
+        current["quadrant_override"] = quadrant
+    _bump_updated_at(current)
+    return _persist_task(path, current)
+
+
+def transition_task(work_root, task_id, to_state, *, note=None, expected_sha256=None):
+    """状态流转：白名单校验 + 状态历史追加（对齐 allowed_next）。"""
+    path = _task_file(work_root, task_id)
+    current = parse_task(path.read_text(encoding="utf-8"))
+    check_optimistic_lock(path, expected_sha256)
+    from_state = current.get("state")
+    allowed = _ALLOWED_NEXT.get(from_state, ())
+    if to_state not in _STATES:
+        raise TaskStoreError("任务状态不认识：" + str(to_state))
+    if to_state not in allowed:
+        raise TaskStoreError(
+            "非法状态迁移：" + str(from_state) + " → " + str(to_state)
+            + "；允许的下一步：" + ("、".join(allowed) if allowed else "无（终态）")
+        )
+    clean_note = (str(note).strip() if note else "") or None
+    line = _utc_iso8601(time.time()) + " | " + str(from_state) + " → " + to_state
+    if clean_note:
+        line += " | " + clean_note
+    history = list(current.get("history") or [])
+    history.append(line)
+    current["history"] = history
+    current["state"] = to_state
+    _bump_updated_at(current)
+    return _persist_task(path, current)
+
+
+def append_task_progress(work_root, task_id, text, *, expected_sha256=None):
+    """追加进展条目；既有条目原样保留。"""
+    path = _task_file(work_root, task_id)
+    current = parse_task(path.read_text(encoding="utf-8"))
+    check_optimistic_lock(path, expected_sha256)
+    text = str(text or "").strip()
+    if not text:
+        raise TaskStoreError("进展内容不能为空")
+    if len(text) > _MAX_PROGRESS_CHARS:
+        raise TaskStoreError("进展内容过长（最多 " + str(_MAX_PROGRESS_CHARS) + " 字）")
+    entries = list(current.get("_progress_entries") or [])
+    entries.append({"at": _utc_iso8601(time.time()), "text": text})
+    current["_progress_entries"] = entries
+    _bump_updated_at(current)
+    return _persist_task(path, current)
+
+
+def delete_task(work_root, task_id, *, expected_sha256=None):
+    """软删除任务文件到 .trash/任务/。"""
+    path = _task_file(work_root, task_id)
+    check_optimistic_lock(path, expected_sha256)
+    trash = Path(work_root) / ".trash" / TASKS_DIR
+    archived = soft_delete_to_trash(path, trash, task_id)
+    return str(archived)
+
+
+def _task_file(work_root, task_id):
+    if not _ID_RE.match(task_id):
+        raise TaskStoreError("任务 id 形状不合法")
+    path = tasks_root(work_root) / (task_id + ".md")
+    resolved = path.resolve()
+    root_resolved = tasks_root(work_root).resolve()
+    if os.path.commonpath([str(root_resolved), str(resolved)]) != str(root_resolved):
+        raise TaskStoreError("任务路径越界")
+    if not resolved.is_file():
+        raise TaskStoreError("任务不存在：" + task_id)
+    return resolved
+
+
+def _bump_updated_at(task):
+    task["updated_at"] = _utc_iso8601(time.time())
+
+
+def _persist_task(path, task):
+    write_replace_atomically(path, _render_task(task).encode("utf-8"))
+    fresh = parse_task(path.read_text(encoding="utf-8"))
+    _validate(fresh)
+    fresh["quadrant"] = derive_quadrant(fresh)
+    fresh["active"] = fresh.get("state") not in ("已完成", "已取消", "已搁置")
+    return fresh
+

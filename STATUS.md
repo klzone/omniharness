@@ -1995,3 +1995,14 @@ M desktop/src-tauri/src/model_settings.rs（阶段 A 并行改动，非本次）
 - **取舍：** 最近更新新增 `wiki_recent_updates`，因为 `wiki_history_list` 只接受单页路径、无法列出全库台账；整合失败未降级为审核拒绝数，直接只读 `.history/consolidation-*.json`。
 - **验证（script）：** tsc 0；npm run build 0；knowledgeHub/Retrieval/Graph/WikiView 50 tests passed；cargo test --lib 1558 passed / 2 ignored；verify_ui_801 62/62；audit 80/80、consolidation 124/124、retrieval 50/50、wiki_writer 76/76、wiki_types 97/97、source_registry 51/51、atom_extract 52/52、knowledge_sync 48/48、staging 14/14、hardening 77/77 全过。
 - **未验证：** 真实 Tauri 窗口中的点击流、批量确认弹窗实际可读性与窄窗布局；未 commit、未 push。
+
+
+## Stage 1 远程三大模块完整增删改闭环（2026-12-05）
+
+- **交付（file fact）：** 新增 engine/omnidesk_engine/gateway_fs.py（原子写：临时文件+fsync+硬链接发布/os.replace、SHA-256 乐观锁、软删入 .trash）；gateway_tasks.py/gateway_worklog.py/gateway_kb.py 各扩展写层（create/update/transition/progress/delete），web_gateway.py 新增 10 条 POST 写路由（task-items-create/update/transition/progress/delete、work-records-create/update/delete、knowledge-create/save/delete）。
+- **格式对齐（file fact）：** 任务渲染按 task_store.rs::render_task 字段顺序（schema/id/title/state/created_at/updated_at/…/related_knowledge），扩展字段（source_record_id/优先级调整条目等）读取保留、写入原样回放；状态机对齐 allowed_next（待确认→待开始/已取消 等）；随记 YAML 标量 json.dumps(ensure_ascii=False)、id wr-<秒>-<pid>-<序号>、更新追加 <id>/revisions.jsonl（at/changed_fields/old_body_sha256/note）；知识库白名单扩展名/深度≤12/2MB/拒绝 ..、隐藏段、symlink。
+- **前端（file fact）：** desktop/web 三视图新增新建按钮 + 新拟物弹窗（手机端底部抽屉）、任务详情状态胶囊/进展追加/编辑/删除（二次确认）、知识库阅读/编辑双态（raw 全文编辑保真）、随记编辑/删除；?v=20261205d；零新增依赖。
+- **验证（script）：** pytest tests/gateway/ 117 passed（含新增 test_tasks_write 9 / test_worklog_write 5 / test_kb_write 6 / test_write_routes_http 5）；node --check 通过；HTML 无重复 ID；无头 Chromium 实测 390x844 与 1280x800 双视口 24/24 PASS（新建→刷新可见→编辑→状态流转→追加进展→删除进回收站 全闭环，登录走真实 gateway 8787）。
+- **线上（exec fact）：** launchctl kickstart 重启 com.omnidesk.web-gateway 后 8787 返回 200 并实测通过；真实权威数据回读 broken=0（任务 6/随记 15/知识库 23）。
+- **测试残留清理（exec fact）：** 无头测试在真实 .trash 与知识库产生的测试文件已精确清除（按时间戳匹配，未触碰用户数据）。
+

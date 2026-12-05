@@ -460,9 +460,32 @@
   }
 
   function showKnowledgeNote(note) {
-    var root = $("messages");
+    var root = $("kb-detail");
+    if (!root) return;
     root.textContent = "";
-    var card = el("div", "worklog-card");
+    var card = el("div", "detail-card");
+    var actions = el("div", "detail-actions");
+    var editBtn = el("button", "accent", "编辑");
+    editBtn.type = "button";
+    editBtn.addEventListener("click", function () { enterKbEditMode(note); });
+    var deleteBtn = el("button", "danger", "删除");
+    deleteBtn.type = "button";
+    deleteBtn.addEventListener("click", function () {
+      confirmDialog("把笔记「" + (note.title || note.path) + "」移入回收站？", async function () {
+        try {
+          await request("POST", "/api/knowledge-delete", {
+            rel_path: note.rel_path || note.path,
+            expected_sha256: note.sha256
+          });
+          showToast("已移入回收站");
+          root.textContent = "";
+          state.kbLoaded = false;
+          await loadKnowledge();
+        } catch (error) { handleWriteError(error); }
+      });
+    });
+    actions.appendChild(editBtn); actions.appendChild(deleteBtn);
+    card.appendChild(actions);
     var head = el("div", "worklog-head");
     head.appendChild(el("h2", null, note.title || note.path));
     var metaBits = [];
@@ -474,8 +497,6 @@
     var body = el("pre", "worklog-body", note.body || "");
     card.appendChild(body);
     root.appendChild(card);
-    $("conversation-title").textContent = note.title || note.path;
-    $("conversation-subtitle").textContent = "知识库 · " + note.path;
   }
 
   async function searchKnowledge(keyword) {
@@ -535,11 +556,40 @@
     if (!root) return;
     root.textContent = "";
     var card = el("div", "detail-card");
+    var actions = el("div", "detail-actions");
+    var editBtn = el("button", "accent", "编辑");
+    editBtn.type = "button";
+    editBtn.addEventListener("click", function () { openTaskEditModal(task); });
+    var deleteBtn = el("button", "danger", "删除");
+    deleteBtn.type = "button";
+    deleteBtn.addEventListener("click", function () { deleteTaskItem(task); });
+    actions.appendChild(editBtn); actions.appendChild(deleteBtn);
+    card.appendChild(actions);
     card.appendChild(el("h2", null, task.title || task.id));
     card.appendChild(el("div", "d-meta",
       (task.state || "") + " · " + (QUADRANT_LABELS[task.quadrant] || task.quadrant || "待评估") +
       (task.due_date ? " · 截止 " + task.due_date : "") +
       (task.importance ? " · 重要度 " + task.importance : "")));
+    var nextStates = TASK_STATES_NEXT[task.state] || [];
+    if (nextStates.length) {
+      var stateRow = el("div", "state-pills");
+      nextStates.forEach(function (next) {
+        var pill = el("button", "od-pill", next);
+        pill.type = "button";
+        pill.addEventListener("click", function () { transitionTaskItem(task.id, next, task.sha256); });
+        stateRow.appendChild(pill);
+      });
+      card.appendChild(stateRow);
+    }
+    var progressRow = el("div", "progress-row");
+    var progressInput = el("input");
+    progressInput.placeholder = "追加进展…";
+    progressRow.appendChild(progressInput);
+    var progressBtn = el("button", null, "追加");
+    progressBtn.type = "button";
+    progressBtn.addEventListener("click", function () { submitTaskProgress(task.id, progressInput, task.sha256); });
+    progressRow.appendChild(progressBtn);
+    card.appendChild(progressRow);
     if (task.progress_text) {
       card.appendChild(el("div", "d-meta", "进展"));
       card.appendChild(el("div", "d-body", task.progress_text));
@@ -589,9 +639,19 @@
   }
 
   function showWorkRecord(record) {
-    var root = $("messages");
+    var root = $("worklog-detail");
+    if (!root) return;
     root.textContent = "";
-    var card = el("div", "worklog-card");
+    var card = el("div", "detail-card");
+    var actions = el("div", "detail-actions");
+    var editBtn = el("button", "accent", "编辑");
+    editBtn.type = "button";
+    editBtn.addEventListener("click", function () { openNoteEditModal(record); });
+    var deleteBtn = el("button", "danger", "删除");
+    deleteBtn.type = "button";
+    deleteBtn.addEventListener("click", function () { deleteWorkRecord(record); });
+    actions.appendChild(editBtn); actions.appendChild(deleteBtn);
+    card.appendChild(actions);
     var head = el("div", "worklog-head");
     head.appendChild(el("h2", null, record.title || record.id));
     head.appendChild(el("span", "item-meta", (record.record_date || "") + " · " + (record.ai_analysis_status || "")));
@@ -599,9 +659,6 @@
     var body = el("pre", "worklog-body", record.body || "");
     card.appendChild(body);
     root.appendChild(card);
-    var title = $("conversation-title");
-    title.textContent = record.title || record.id;
-    $("conversation-subtitle").textContent = "工作记录 · " + (record.record_date || "");
   }
 
   function updateHeader() {
@@ -1307,6 +1364,12 @@
       var keyword = input ? input.value.trim() : "";
       if (keyword) searchKnowledge(keyword);
     });
+    on("task-new-button", "click", openTaskCreateModal);
+    on("kb-new-button", "click", openKbCreateModal);
+    on("note-new-button", "click", openNoteCreateModal);
+    on("od-modal-mask", "click", function (event) {
+      if (event.target === event.currentTarget) closeModal();
+    });
     on("new-task-button", "click", newTask);
     on("panel-new-button", "click", newTask);
     on("panel-collapse-button", "click", collapsePanel);
@@ -1401,6 +1464,426 @@
       }
     }
   }
+
+/* ==================== Stage 1 写操作（任务/随记/知识库） ==================== */
+
+var TASK_STATES_NEXT = {
+  "待确认": ["待开始", "已取消"],
+  "待开始": ["进行中", "已取消", "暂停"],
+  "进行中": ["已完成", "已取消", "暂停"],
+  "暂停": ["进行中", "已取消"],
+  "已完成": [],
+  "已取消": []
+};
+
+function openModal(build) {
+  var mask = $("od-modal-mask");
+  var modal = $("od-modal");
+  if (!mask || !modal) return;
+  modal.textContent = "";
+  build(modal);
+  mask.hidden = false;
+  var firstInput = modal.querySelector("input, textarea, select, button");
+  if (firstInput) firstInput.focus();
+}
+
+function closeModal() {
+  var mask = $("od-modal-mask");
+  if (mask) mask.hidden = true;
+}
+
+function fieldRow(label, inputNode) {
+  var labelNode = el("label", "field");
+  labelNode.append(document.createTextNode(label));
+  labelNode.appendChild(inputNode);
+  return labelNode;
+}
+
+function textInput(id, placeholder, type) {
+  var input = el("input");
+  input.id = id; input.type = type || "text";
+  if (placeholder) input.placeholder = placeholder;
+  return input;
+}
+
+function pillRow(options, selected, onPick) {
+  var row = el("div", "od-pill-row");
+  var current = selected;
+  row.getValue = function () { return current; };
+  options.forEach(function (option) {
+    var pill = el("button", "od-pill" + (option === current ? " active" : ""), option);
+    pill.type = "button";
+    pill.addEventListener("click", function () {
+      current = option;
+      row.querySelectorAll(".od-pill").forEach(function (p) { p.classList.remove("active"); });
+      pill.classList.add("active");
+      if (onPick) onPick(option);
+    });
+    row.appendChild(pill);
+  });
+  return row;
+}
+
+function confirmDialog(message, onConfirm) {
+  openModal(function (modal) {
+    modal.appendChild(el("h2", null, "二次确认"));
+    modal.appendChild(el("p", null, message));
+    var actions = el("div", "od-modal-actions");
+    var cancel = el("button", null, "取消");
+    cancel.type = "button";
+    cancel.addEventListener("click", closeModal);
+    var confirm = el("button", "danger", "确认");
+    confirm.type = "button";
+    confirm.addEventListener("click", function () { closeModal(); onConfirm(); });
+    actions.appendChild(cancel); actions.appendChild(confirm);
+    modal.appendChild(actions);
+  });
+}
+
+function handleWriteError(error) {
+  if (error && error.status === 409) {
+    showToast("文件已在其他端更新，请刷新后重试", "error");
+    return;
+  }
+  showToast((error && error.message) ? error.message : "操作失败", "error");
+}
+
+/* ---------- 任务 ---------- */
+
+async function openTaskCreateModal() {
+  openModal(function (modal) {
+    modal.appendChild(el("h2", null, "新建任务"));
+    var form = el("div", "od-form");
+    var titleInput = textInput("od-task-title", "任务标题");
+    form.appendChild(fieldRow("标题", titleInput));
+    var importanceRow = pillRow(["高", "中", "低", "待评估"], "待评估");
+    form.appendChild(fieldRow("重要程度", importanceRow));
+    var dueInput = textInput("od-task-due", "", "date");
+    form.appendChild(fieldRow("截止日期（可选）", dueInput));
+    var categoryInput = textInput("od-task-category", "分类（可选）");
+    form.appendChild(fieldRow("分类", categoryInput));
+    var quadrantRow = pillRow(["Q1", "Q2", "Q3", "Q4"], "Q1");
+    form.appendChild(fieldRow("象限覆写（可选）", quadrantRow));
+    modal.appendChild(form);
+    var actions = el("div", "od-modal-actions");
+    var cancel = el("button", null, "取消");
+    cancel.type = "button"; cancel.addEventListener("click", closeModal);
+    var submit = el("button", "primary", "创建");
+    submit.type = "button";
+    submit.addEventListener("click", async function () {
+      var title = titleInput.value.trim();
+      if (!title) { showToast("请输入任务标题", "error"); return; }
+      submit.disabled = true;
+      try {
+        var body = { title: title, importance: importanceRow.getValue() };
+        var due = dueInput.value.trim();
+        if (due) body.due_date = due;
+        var category = categoryInput.value.trim();
+        if (category) body.category = category;
+        body.quadrant_override = quadrantRow.getValue();
+        await request("POST", "/api/task-items-create", body);
+        closeModal();
+        showToast("任务已创建");
+        await loadTaskItems();
+        switchView("tasks");
+      } catch (error) { handleWriteError(error); }
+      finally { submit.disabled = false; }
+    });
+    actions.appendChild(cancel); actions.appendChild(submit);
+    modal.appendChild(actions);
+  });
+}
+
+async function openTaskEditModal(task) {
+  openModal(function (modal) {
+    modal.appendChild(el("h2", null, "编辑任务"));
+    var form = el("div", "od-form");
+    var titleInput = textInput("od-task-title", "", "text");
+    titleInput.value = task.title || "";
+    form.appendChild(fieldRow("标题", titleInput));
+    var importanceRow = pillRow(["高", "中", "低", "待评估"], task.importance || "待评估");
+    form.appendChild(fieldRow("重要程度", importanceRow));
+    var dueInput = textInput("od-task-due", "", "date");
+    dueInput.value = task.due_date || "";
+    form.appendChild(fieldRow("截止日期", dueInput));
+    var categoryInput = textInput("od-task-category");
+    categoryInput.value = task.category || "";
+    form.appendChild(fieldRow("分类", categoryInput));
+    var quadrantRow = pillRow(["Q1", "Q2", "Q3", "Q4"], task.quadrant_override || "Q1");
+    form.appendChild(fieldRow("象限覆写", quadrantRow));
+    modal.appendChild(form);
+    var actions = el("div", "od-modal-actions");
+    var cancel = el("button", null, "取消");
+    cancel.type = "button"; cancel.addEventListener("click", closeModal);
+    var submit = el("button", "primary", "保存");
+    submit.type = "button";
+    submit.addEventListener("click", async function () {
+      submit.disabled = true;
+      try {
+        var body = {
+          title: titleInput.value.trim(),
+          importance: importanceRow.getValue(),
+          due_date: dueInput.value.trim(),
+          category: categoryInput.value.trim(),
+          quadrant_override: quadrantRow.getValue(),
+          expected_sha256: task.sha256
+        };
+        await request("POST", "/api/task-items/" + encodeURIComponent(task.id) + "/update", body);
+        closeModal();
+        showToast("任务已保存");
+        await loadTaskItems();
+        var fresh = await request("GET", "/api/task-items/" + encodeURIComponent(task.id));
+        showTaskItem(fresh.task);
+      } catch (error) { handleWriteError(error); }
+      finally { submit.disabled = false; }
+    });
+    actions.appendChild(cancel); actions.appendChild(submit);
+    modal.appendChild(actions);
+  });
+}
+
+async function transitionTaskItem(taskId, toState, sha256) {
+  try {
+    await request("POST", "/api/task-items/" + encodeURIComponent(taskId) + "/transition", {
+      to_state: toState, expected_sha256: sha256
+    });
+    showToast("状态已更新：" + toState);
+    await loadTaskItems();
+    var fresh = await request("GET", "/api/task-items/" + encodeURIComponent(taskId));
+    showTaskItem(fresh.task);
+  } catch (error) { handleWriteError(error); }
+}
+
+async function submitTaskProgress(taskId, inputNode, sha256) {
+  var text = inputNode.value.trim();
+  if (!text) return;
+  try {
+    await request("POST", "/api/task-items/" + encodeURIComponent(taskId) + "/progress", {
+      text: text, expected_sha256: sha256
+    });
+    inputNode.value = "";
+    showToast("进展已追加");
+    await loadTaskItems();
+    var fresh = await request("GET", "/api/task-items/" + encodeURIComponent(taskId));
+    showTaskItem(fresh.task);
+  } catch (error) { handleWriteError(error); }
+}
+
+function deleteTaskItem(task) {
+  confirmDialog("把任务「" + (task.title || task.id) + "」移入回收站？", async function () {
+    try {
+      await request("POST", "/api/task-items/" + encodeURIComponent(task.id) + "/delete", {
+        expected_sha256: task.sha256
+      });
+      showToast("已移入回收站");
+      $("taskitem-detail").textContent = "";
+      await loadTaskItems();
+    } catch (error) { handleWriteError(error); }
+  });
+}
+
+/* ---------- 知识库 ---------- */
+
+function openKbCreateModal() {
+  openModal(function (modal) {
+    modal.appendChild(el("h2", null, "新建笔记"));
+    var form = el("div", "od-form");
+    var pathInput = textInput("od-kb-path", "如：随手记/2026-12-05.md");
+    form.appendChild(fieldRow("路径（自动补 .md）", pathInput));
+    var bodyInput = el("textarea", "kb-edit-textarea");
+    bodyInput.placeholder = "正文（Markdown）";
+    form.appendChild(fieldRow("正文", bodyInput));
+    modal.appendChild(form);
+    var actions = el("div", "od-modal-actions");
+    var cancel = el("button", null, "取消");
+    cancel.type = "button"; cancel.addEventListener("click", closeModal);
+    var submit = el("button", "primary", "创建");
+    submit.type = "button";
+    submit.addEventListener("click", async function () {
+      var relPath = pathInput.value.trim();
+      if (!relPath) { showToast("请输入路径", "error"); return; }
+      if (!/\.(md|markdown|txt)$/i.test(relPath)) relPath += ".md";
+      submit.disabled = true;
+      try {
+        await request("POST", "/api/knowledge-create", { rel_path: relPath, content: bodyInput.value });
+        closeModal();
+        showToast("笔记已创建");
+        state.kbLoaded = false;
+        await loadKnowledge();
+        switchView("kb");
+      } catch (error) { handleWriteError(error); }
+      finally { submit.disabled = false; }
+    });
+    actions.appendChild(cancel); actions.appendChild(submit);
+    modal.appendChild(actions);
+  });
+}
+
+function enterKbEditMode(note) {
+  var root = $("kb-detail");
+  if (!root) return;
+  root.textContent = "";
+  var card = el("div", "detail-card");
+  var actions = el("div", "detail-actions");
+  var back = el("button", null, "取消");
+  back.type = "button";
+  back.addEventListener("click", function () { showKnowledgeNote(note); });
+  var save = el("button", "accent", "保存");
+  save.type = "button";
+  var deleteBtn = el("button", "danger", "删除");
+  deleteBtn.type = "button";
+  actions.appendChild(back); actions.appendChild(save); actions.appendChild(deleteBtn);
+  card.appendChild(actions);
+  var meta = note.meta || {};
+  if (meta.tags && meta.tags.length) {
+    var tagWrap = el("div", "tag-wrap");
+    meta.tags.forEach(function (tag) { tagWrap.appendChild(el("span", "tag-pill", tag)); });
+    card.appendChild(tagWrap);
+  }
+  var textarea = el("textarea", "kb-edit-textarea");
+  textarea.value = note.raw !== undefined ? note.raw : (note.body || "");
+  card.appendChild(textarea);
+  root.appendChild(card);
+  save.addEventListener("click", async function () {
+    save.disabled = true;
+    try {
+      await request("POST", "/api/knowledge-save", {
+        rel_path: note.rel_path || note.path,
+        content: textarea.value,
+        expected_sha256: note.sha256
+      });
+      showToast("笔记已保存");
+      var fresh = await request("GET", "/api/knowledge/" + encodeURIComponent(note.rel_path || note.path));
+      showKnowledgeNote(fresh.note);
+    } catch (error) { handleWriteError(error); }
+    finally { save.disabled = false; }
+  });
+  deleteBtn.addEventListener("click", function () {
+    confirmDialog("把笔记「" + (note.title || note.path) + "」移入回收站？", async function () {
+      try {
+        await request("POST", "/api/knowledge-delete", {
+          rel_path: note.rel_path || note.path,
+          expected_sha256: note.sha256
+        });
+        showToast("已移入回收站");
+        $("kb-detail").textContent = "";
+        state.kbLoaded = false;
+        await loadKnowledge();
+      } catch (error) { handleWriteError(error); }
+    });
+  });
+}
+
+
+
+/* ---------- 随记 ---------- */
+
+function openNoteCreateModal() {
+  openModal(function (modal) {
+    modal.appendChild(el("h2", null, "记一条"));
+    var form = el("div", "od-form");
+    var titleInput = textInput("od-note-title", "标题（留空取正文首行）");
+    form.appendChild(fieldRow("标题", titleInput));
+    var bodyInput = el("textarea");
+    bodyInput.id = "od-note-body";
+    bodyInput.placeholder = "正文";
+    form.appendChild(fieldRow("正文", bodyInput));
+    var dateInput = textInput("od-note-date", "", "date");
+    dateInput.value = new Date().toISOString().slice(0, 10);
+    form.appendChild(fieldRow("日期", dateInput));
+    var tagsInput = textInput("od-note-tags", "标签，逗号分隔（可选）");
+    form.appendChild(fieldRow("标签", tagsInput));
+    modal.appendChild(form);
+    var actions = el("div", "od-modal-actions");
+    var cancel = el("button", null, "取消");
+    cancel.type = "button"; cancel.addEventListener("click", closeModal);
+    var submit = el("button", "primary", "保存");
+    submit.type = "button";
+    submit.addEventListener("click", async function () {
+      var body = bodyInput.value;
+      var title = titleInput.value.trim();
+      if (!body.trim() && !title) { showToast("标题和正文至少填一项", "error"); return; }
+      submit.disabled = true;
+      try {
+        var payload = { title: title, body: body, record_date: dateInput.value };
+        var tags = tagsInput.value.split(/[,，]/).map(function (t) { return t.trim(); }).filter(Boolean);
+        if (tags.length) payload.tags = tags;
+        await request("POST", "/api/work-records-create", payload);
+        closeModal();
+        showToast("随记已保存");
+        await loadWorkRecords();
+        switchView("notes");
+      } catch (error) { handleWriteError(error); }
+      finally { submit.disabled = false; }
+    });
+    actions.appendChild(cancel); actions.appendChild(submit);
+    modal.appendChild(actions);
+  });
+}
+
+async function openNoteEditModal(record) {
+  openModal(function (modal) {
+    modal.appendChild(el("h2", null, "编辑随记"));
+    var form = el("div", "od-form");
+    var titleInput = textInput("od-note-title");
+    titleInput.value = record.title || "";
+    form.appendChild(fieldRow("标题", titleInput));
+    var bodyInput = el("textarea");
+    bodyInput.id = "od-note-body";
+    bodyInput.value = record.body || "";
+    form.appendChild(fieldRow("正文", bodyInput));
+    var dateInput = textInput("od-note-date", "", "date");
+    dateInput.value = record.record_date || "";
+    form.appendChild(fieldRow("日期", dateInput));
+    var categoryInput = textInput("od-note-category");
+    categoryInput.value = record.category || "";
+    form.appendChild(fieldRow("分类", categoryInput));
+    var tagsInput = textInput("od-note-tags");
+    tagsInput.value = (record.tags || []).join(", ");
+    form.appendChild(fieldRow("标签", tagsInput));
+    modal.appendChild(form);
+    var actions = el("div", "od-modal-actions");
+    var cancel = el("button", null, "取消");
+    cancel.type = "button"; cancel.addEventListener("click", closeModal);
+    var submit = el("button", "primary", "保存");
+    submit.type = "button";
+    submit.addEventListener("click", async function () {
+      submit.disabled = true;
+      try {
+        var tags = tagsInput.value.split(/[,，]/).map(function (t) { return t.trim(); }).filter(Boolean);
+        await request("POST", "/api/work-records/" + encodeURIComponent(record.id) + "/update", {
+          title: titleInput.value.trim(),
+          body: bodyInput.value,
+          record_date: dateInput.value,
+          category: categoryInput.value.trim(),
+          tags: tags,
+          expected_sha256: record.sha256
+        });
+        closeModal();
+        showToast("随记已保存");
+        await loadWorkRecords();
+        var fresh = await request("GET", "/api/work-records/" + encodeURIComponent(record.id));
+        showWorkRecord(fresh.record);
+      } catch (error) { handleWriteError(error); }
+      finally { submit.disabled = false; }
+    });
+    actions.appendChild(cancel); actions.appendChild(submit);
+    modal.appendChild(actions);
+  });
+}
+
+function deleteWorkRecord(record) {
+  confirmDialog("把随记「" + (record.title || record.id) + "」移入回收站？", async function () {
+    try {
+      await request("POST", "/api/work-records/" + encodeURIComponent(record.id) + "/delete", {
+        expected_sha256: record.sha256
+      });
+      showToast("已移入回收站");
+      $("worklog-detail").textContent = "";
+      await loadWorkRecords();
+    } catch (error) { handleWriteError(error); }
+  });
+}
 
   boot();
 })();

@@ -38,10 +38,35 @@ from urllib.parse import parse_qs, unquote, urlsplit
 
 from .contract import TERMINAL_STATES, EngineError, TaskState
 from .gateway_path_policy import PathDecision, check_input_file, check_workspace_path
-from .gateway_kb import KnowledgeVaultError, vault_browse, vault_read, vault_search
-from .gateway_tasks import TaskStoreError, list_tasks, read_task
+from .gateway_fs import ConflictError
+from .gateway_kb import (
+    KnowledgeVaultError,
+    create_note,
+    delete_note,
+    save_note,
+    vault_browse,
+    vault_read,
+    vault_search,
+)
+from .gateway_tasks import (
+    TaskStoreError,
+    append_task_progress,
+    create_task,
+    delete_task,
+    list_tasks,
+    read_task,
+    transition_task,
+    update_task,
+)
 from .gateway_cf_access import CfAccessError, JwksCache, verify_rs256
-from .gateway_worklog import WorkRecordError, list_work_records, read_work_record
+from .gateway_worklog import (
+    WorkRecordError,
+    create_record,
+    delete_record,
+    list_work_records,
+    read_work_record,
+    update_record,
+)
 from .process_owner import (
     OwnerConflict,
     claim_ownership,
@@ -820,6 +845,16 @@ def resolve_route(segments: list[str]) -> Optional[_Route]:
         return _Route("task-records", frozenset({"GET"}))
     if segments == ["api", "work-records"]:
         return _Route("work-records", frozenset({"GET"}))
+    if segments == ["api", "work-records-create"]:
+        return _Route("work-record-create", frozenset({"POST"}))
+    if segments == ["api", "task-items-create"]:
+        return _Route("task-item-create", frozenset({"POST"}))
+    if segments == ["api", "knowledge-create"]:
+        return _Route("knowledge-create", frozenset({"POST"}))
+    if segments == ["api", "knowledge-save"]:
+        return _Route("knowledge-save", frozenset({"POST"}))
+    if segments == ["api", "knowledge-delete"]:
+        return _Route("knowledge-delete", frozenset({"POST"}))
     if segments == ["api", "task-items"]:
         return _Route("task-items", frozenset({"GET"}))
     if segments == ["api", "knowledge"]:
@@ -857,6 +892,28 @@ def resolve_route(segments: list[str]) -> Optional[_Route]:
         if not _valid_identifier(task_id):
             return None
         return _Route("task-item-detail", frozenset({"GET"}), {"task_id": task_id})
+    if len(segments) == 4 and segments[0] == "api" and segments[1] == "task-items":
+        task_id = segments[2]
+        if not _valid_identifier(task_id):
+            return None
+        if segments[3] == "update":
+            return _Route("task-item-update", frozenset({"POST"}), {"task_id": task_id})
+        if segments[3] == "transition":
+            return _Route("task-item-transition", frozenset({"POST"}), {"task_id": task_id})
+        if segments[3] == "progress":
+            return _Route("task-item-progress", frozenset({"POST"}), {"task_id": task_id})
+        if segments[3] == "delete":
+            return _Route("task-item-delete", frozenset({"POST"}), {"task_id": task_id})
+        return None
+    if len(segments) == 4 and segments[0] == "api" and segments[1] == "work-records":
+        record_id = segments[2]
+        if not _valid_identifier(record_id):
+            return None
+        if segments[3] == "update":
+            return _Route("work-record-update", frozenset({"POST"}), {"record_id": record_id})
+        if segments[3] == "delete":
+            return _Route("work-record-delete", frozenset({"POST"}), {"record_id": record_id})
+        return None
     if len(segments) == 4 and segments[0] == "api" and segments[1] == "sessions":
         session_id = segments[2]
         if not _valid_identifier(session_id):
@@ -1155,6 +1212,21 @@ class GatewayRequestHandler(BaseHTTPRequestHandler):
         if kind == "task-item-detail":
             self._read_task_item(route.args["task_id"])
             return
+        if kind == "task-item-create":
+            self._create_task_item(body)
+            return
+        if kind == "task-item-update":
+            self._update_task_item(route.args["task_id"], body)
+            return
+        if kind == "task-item-transition":
+            self._transition_task_item(route.args["task_id"], body)
+            return
+        if kind == "task-item-progress":
+            self._progress_task_item(route.args["task_id"], body)
+            return
+        if kind == "task-item-delete":
+            self._delete_task_item(route.args["task_id"], body)
+            return
         if kind.startswith("task-"):
             self._task_action(kind, route.args, body, query)
             return
@@ -1176,6 +1248,15 @@ class GatewayRequestHandler(BaseHTTPRequestHandler):
         if kind == "work-record-detail":
             self._read_work_record(route.args["record_id"])
             return
+        if kind == "work-record-create":
+            self._create_work_record(body)
+            return
+        if kind == "work-record-update":
+            self._update_work_record(route.args["record_id"], body)
+            return
+        if kind == "work-record-delete":
+            self._delete_work_record(route.args["record_id"], body)
+            return
         if kind == "knowledge-browse":
             self._knowledge_browse(query)
             return
@@ -1183,6 +1264,15 @@ class GatewayRequestHandler(BaseHTTPRequestHandler):
             # segments 已在 _handle 中统一 unquote 一次，这里不再二次解码，
             # 避免 %252e 双重编码绕过 ".." 检查。
             self._knowledge_note(route.args["note_path"])
+            return
+        if kind == "knowledge-create":
+            self._knowledge_create(body)
+            return
+        if kind == "knowledge-save":
+            self._knowledge_save(body)
+            return
+        if kind == "knowledge-delete":
+            self._knowledge_delete(body)
             return
         if kind == "session-recover":
             self._recover_session(route.args, body)
@@ -1566,6 +1656,44 @@ class GatewayRequestHandler(BaseHTTPRequestHandler):
             raise GatewayError(400, "invalid_argument", message)
         self._send_json(200, {"record": record})
 
+    def _create_work_record(self, body: Mapping[str, Any]) -> None:
+        if not isinstance(body.get("body"), str) or not str(body.get("body") or "").strip():
+            if not isinstance(body.get("title"), str) or not str(body.get("title") or "").strip():
+                raise GatewayError(400, "invalid_argument", "title 与 body 至少一个必填")
+        try:
+            record = create_record(self._work_root(), body)
+        except WorkRecordError as exc:
+            raise GatewayError(400, "invalid_argument", str(exc))
+        self._send_json(200, {"record": record})
+
+    def _update_work_record(self, record_id: str, body: Mapping[str, Any]) -> None:
+        try:
+            record = update_record(self._work_root(), record_id, body, expected_sha256=self._optional_sha(body))
+        except ConflictError as exc:
+            raise GatewayError(409, "CONFLICT", str(exc))
+        except WorkRecordError as exc:
+            message = str(exc)
+            if "不存在" in message:
+                raise GatewayError(404, "NOT_FOUND", message)
+            if "更新" in message or "冲突" in message:
+                raise GatewayError(409, "CONFLICT", message)
+            raise GatewayError(400, "invalid_argument", message)
+        self._send_json(200, {"record": record})
+
+    def _delete_work_record(self, record_id: str, body: Mapping[str, Any]) -> None:
+        try:
+            archived = delete_record(self._work_root(), record_id, expected_sha256=self._optional_sha(body))
+        except ConflictError as exc:
+            raise GatewayError(409, "CONFLICT", str(exc))
+        except WorkRecordError as exc:
+            message = str(exc)
+            if "不存在" in message:
+                raise GatewayError(404, "NOT_FOUND", message)
+            if "更新" in message or "冲突" in message:
+                raise GatewayError(409, "CONFLICT", message)
+            raise GatewayError(400, "invalid_argument", message)
+        self._send_json(200, {"ok": True, "archived_path": archived})
+
     def _knowledge_root(self) -> str:
         root = self.app.config.paths.knowledge_root
         if not root:
@@ -1598,6 +1726,52 @@ class GatewayRequestHandler(BaseHTTPRequestHandler):
             raise GatewayError(400, "invalid_argument", message)
         self._send_json(200, {"note": note})
 
+    def _knowledge_create(self, body: Mapping[str, Any]) -> None:
+        rel_path = body.get("rel_path")
+        if not isinstance(rel_path, str) or not rel_path.strip():
+            raise GatewayError(400, "invalid_argument", "rel_path 必填")
+        if not isinstance(body.get("content"), str):
+            raise GatewayError(400, "invalid_argument", "content 必须是字符串")
+        try:
+            note = create_note(self._knowledge_root(), body)
+        except ConflictError as exc:
+            raise GatewayError(409, "CONFLICT", str(exc))
+        except KnowledgeVaultError as exc:
+            raise GatewayError(400, "invalid_argument", str(exc))
+        self._send_json(200, {"note": note})
+
+    def _knowledge_save(self, body: Mapping[str, Any]) -> None:
+        rel_path = body.get("rel_path")
+        if not isinstance(rel_path, str) or not rel_path.strip():
+            raise GatewayError(400, "invalid_argument", "rel_path 必填")
+        if not isinstance(body.get("content"), str):
+            raise GatewayError(400, "invalid_argument", "content 必须是字符串")
+        try:
+            note = save_note(self._knowledge_root(), body)
+        except ConflictError as exc:
+            raise GatewayError(409, "CONFLICT", str(exc))
+        except KnowledgeVaultError as exc:
+            message = str(exc)
+            if "不存在" in message:
+                raise GatewayError(404, "NOT_FOUND", message)
+            raise GatewayError(400, "invalid_argument", message)
+        self._send_json(200, {"note": note})
+
+    def _knowledge_delete(self, body: Mapping[str, Any]) -> None:
+        rel_path = body.get("rel_path")
+        if not isinstance(rel_path, str) or not rel_path.strip():
+            raise GatewayError(400, "invalid_argument", "rel_path 必填")
+        try:
+            result = delete_note(self._knowledge_root(), body)
+        except ConflictError as exc:
+            raise GatewayError(409, "CONFLICT", str(exc))
+        except KnowledgeVaultError as exc:
+            message = str(exc)
+            if "不存在" in message:
+                raise GatewayError(404, "NOT_FOUND", message)
+            raise GatewayError(400, "invalid_argument", message)
+        self._send_json(200, {"ok": True, "archived_path": result["archived_path"]})
+
     def _list_task_items(self) -> None:
         data = list_tasks(self._work_root())
         self._send_json(200, data)
@@ -1611,6 +1785,86 @@ class GatewayRequestHandler(BaseHTTPRequestHandler):
                 raise GatewayError(404, "NOT_FOUND", message)
             raise GatewayError(400, "invalid_argument", message)
         self._send_json(200, {"task": task})
+
+    # ---------- Stage 1 写路由（POST，全部走 CSRF + 乐观锁 + 软删） ----------
+
+    @staticmethod
+    def _optional_sha(body: Mapping[str, Any]) -> Optional[str]:
+        value = body.get("expected_sha256")
+        if value is None:
+            return None
+        if not isinstance(value, str):
+            raise GatewayError(400, "invalid_argument", "expected_sha256 必须是字符串")
+        return value
+
+    def _create_task_item(self, body: Mapping[str, Any]) -> None:
+        title = body.get("title")
+        if not isinstance(title, str) or not title.strip():
+            raise GatewayError(400, "invalid_argument", "title 必填")
+        try:
+            task = create_task(self._work_root(), body)
+        except TaskStoreError as exc:
+            raise GatewayError(400, "invalid_argument", str(exc))
+        self._send_json(200, {"task": task})
+
+    def _update_task_item(self, task_id: str, body: Mapping[str, Any]) -> None:
+        try:
+            task = update_task(self._work_root(), task_id, body, expected_sha256=self._optional_sha(body))
+        except ConflictError as exc:
+            raise GatewayError(409, "CONFLICT", str(exc))
+        except TaskStoreError as exc:
+            raise self._task_write_error(str(exc))
+        self._send_json(200, {"task": task})
+
+    def _transition_task_item(self, task_id: str, body: Mapping[str, Any]) -> None:
+        to_state = body.get("to_state")
+        if not isinstance(to_state, str) or not to_state.strip():
+            raise GatewayError(400, "invalid_argument", "to_state 必填")
+        note = body.get("note")
+        if note is not None and not isinstance(note, str):
+            raise GatewayError(400, "invalid_argument", "note 必须是字符串")
+        try:
+            task = transition_task(
+                self._work_root(), task_id, to_state.strip(),
+                note=note, expected_sha256=self._optional_sha(body),
+            )
+        except ConflictError as exc:
+            raise GatewayError(409, "CONFLICT", str(exc))
+        except TaskStoreError as exc:
+            raise self._task_write_error(str(exc))
+        self._send_json(200, {"task": task})
+
+    def _progress_task_item(self, task_id: str, body: Mapping[str, Any]) -> None:
+        text = body.get("text")
+        if not isinstance(text, str) or not text.strip():
+            raise GatewayError(400, "invalid_argument", "text 必填")
+        try:
+            task = append_task_progress(
+                self._work_root(), task_id, text,
+                expected_sha256=self._optional_sha(body),
+            )
+        except ConflictError as exc:
+            raise GatewayError(409, "CONFLICT", str(exc))
+        except TaskStoreError as exc:
+            raise self._task_write_error(str(exc))
+        self._send_json(200, {"task": task})
+
+    def _delete_task_item(self, task_id: str, body: Mapping[str, Any]) -> None:
+        try:
+            archived = delete_task(self._work_root(), task_id, expected_sha256=self._optional_sha(body))
+        except ConflictError as exc:
+            raise GatewayError(409, "CONFLICT", str(exc))
+        except TaskStoreError as exc:
+            raise self._task_write_error(str(exc))
+        self._send_json(200, {"ok": True, "archived_path": archived})
+
+    @staticmethod
+    def _task_write_error(message: str) -> GatewayError:
+        if "不存在" in message:
+            return GatewayError(404, "NOT_FOUND", message)
+        if "更新" in message or "冲突" in message or "其他端" in message:
+            return GatewayError(409, "CONFLICT", message)
+        return GatewayError(400, "invalid_argument", message)
 
     def _recover_session(self, args: Mapping[str, str], body: Mapping[str, Any]) -> None:
         params: dict[str, Any] = {"engine_session_id": args["session_id"]}
