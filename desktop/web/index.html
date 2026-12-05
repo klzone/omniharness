@@ -4,17 +4,27 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>OmniDesk 远程工作台</title>
-  <link rel="stylesheet" href="/style.css">
-  <script src="/app.js" defer></script>
+  <link rel="stylesheet" href="/style.css?v=20261205c">
+  <script src="/app.js?v=20261205c" defer></script>
 </head>
 <body>
+  <!-- 启动过渡视图：等待 /api/auth/csrf 确认身份，避免公网通道闪现或误停在 Token 表单 -->
+  <div id="boot-view" class="login-view">
+    <main class="login-card">
+      <div class="login-logo-slot"><span class="login-logo">O</span></div>
+      <span class="eyebrow">OmniDesk</span>
+      <h1>正在连接工作台…</h1>
+      <p class="login-hint">正在验证当前会话，请稍候。</p>
+    </main>
+  </div>
+
   <!-- 登录视图（OD-UI-900 新拟物） -->
-  <div id="login-view" class="login-view">
+  <div id="login-view" class="login-view" hidden>
     <main class="login-card">
       <div class="login-logo-slot"><span class="login-logo">O</span></div>
       <span class="eyebrow">OmniDesk</span>
       <h1>远程工作台</h1>
-      <p class="login-hint">输入服务器配置文件中的访问 Token。Token 只在本次登录时提交，不写入浏览器存储。</p>
+      <p id="login-hint" class="login-hint">输入服务器配置文件中的访问 Token。Token 只在本次登录时提交，不写入浏览器存储。</p>
       <form id="login-form" class="login-form">
         <label class="field sunken">访问 Token
           <input id="token-input" type="password" autocomplete="current-password" required autofocus>

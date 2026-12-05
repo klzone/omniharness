@@ -130,19 +130,33 @@
     state.csrf = null;
     state.initialized = false;
     if (state.es) { state.es.close(); state.es = null; }
+    var bootView = $("boot-view");
+    if (bootView) bootView.hidden = true;
     $("app-view").hidden = true;
     $("login-view").hidden = false;
+    var hint = $("login-hint") || document.querySelector("#login-view .login-hint");
+    if (hint) hint.style.display = "none";
     $("login-form").style.display = "none";
-    $("login-error").textContent = "访问认证已过期，请刷新页面重新验证";
-    var parent = $("login-form").parentNode;
+    var card = $("login-form").parentNode;
+    var cfMsg = document.getElementById("cf-expired-msg");
+    if (!cfMsg) {
+      cfMsg = document.createElement("p");
+      cfMsg.id = "cf-expired-msg";
+      cfMsg.className = "login-hint";
+      card.appendChild(cfMsg);
+    }
+    cfMsg.textContent = "访问认证已过期或网络中断，请点击重新验证。";
+    cfMsg.style.display = "";
     if (!document.getElementById("cf-refresh-button")) {
       var refreshBtn = document.createElement("button");
       refreshBtn.id = "cf-refresh-button";
-      refreshBtn.className = "primary";
+      refreshBtn.className = "btn-accent";
       refreshBtn.type = "button";
       refreshBtn.textContent = "重新验证";
-      refreshBtn.addEventListener("click", function () { window.location.reload(); });
-      parent.appendChild(refreshBtn);
+      refreshBtn.addEventListener("click", function () {
+        window.location.replace(window.location.pathname + "?reauth=" + Date.now());
+      });
+      card.appendChild(refreshBtn);
     }
   }
 
@@ -151,6 +165,8 @@
     state.csrf = null;
     state.initialized = false;
     if (state.es) { state.es.close(); state.es = null; }
+    var bootView = $("boot-view");
+    if (bootView) bootView.hidden = true;
     $("app-view").hidden = true;
     $("login-view").hidden = false;
     $("login-error").textContent = message || "";
@@ -159,6 +175,10 @@
       showCfExpired();
       return;
     }
+    var hint = $("login-hint") || document.querySelector("#login-view .login-hint");
+    if (hint) hint.style.display = "";
+    var cfMsg = document.getElementById("cf-expired-msg");
+    if (cfMsg) cfMsg.style.display = "none";
     $("login-form").style.display = "";
     var stale = document.getElementById("cf-refresh-button");
     if (stale) stale.remove();
@@ -168,6 +188,8 @@
   async function enterApp(csrf) {
     state.csrf = csrf;
     state.appVisible = true;
+    var bootView = $("boot-view");
+    if (bootView) bootView.hidden = true;
     $("login-view").hidden = true;
     $("app-view").hidden = false;
     $("login-error").textContent = "";
@@ -299,14 +321,29 @@
           renderStatus();
           renderResult();
           renderPending();
-          $("recover-session-button").disabled = false;
+          var recoverBtn = $("recover-session-button");
+          if (recoverBtn) recoverBtn.disabled = false;
           recoverSession();
         });
         root.appendChild(item);
       });
     });
     if (!total) root.appendChild(el("div", "side-empty", "暂无会话"));
-    $("session-count").textContent = String(total);
+    var sessionCount = $("session-count");
+    if (sessionCount) sessionCount.textContent = String(total);
+  }
+
+  function getSelectedWorkspace() {
+    var desktopSel = $("workspace-select");
+    if (desktopSel && desktopSel.value && desktopSel.value.trim()) return desktopSel.value.trim();
+    var mobileSel = $("workspace-select-mobile");
+    if (mobileSel && mobileSel.value && mobileSel.value.trim()) return mobileSel.value.trim();
+    var legacyInput = $("workspace-input");
+    if (legacyInput && legacyInput.value && legacyInput.value.trim()) return legacyInput.value.trim();
+    if (state.workspaces.length && state.workspaces[0] && state.workspaces[0].path) {
+      return String(state.workspaces[0].path).trim();
+    }
+    return "";
   }
 
   async function recoverSession() {
@@ -316,7 +353,7 @@
     if (session.workspace_token) {
       body.workspace_token = session.workspace_token;
     } else {
-      var workspace = $("workspace-input").value.trim();
+      var workspace = getSelectedWorkspace();
       if (workspace) body.cwd = workspace;
     }
     try {
@@ -340,7 +377,8 @@
       var data = await request("GET", "/api/task-records?limit=100");
       state.tasks = Array.isArray(data.records) ? data.records : [];
       renderTasks();
-      $("task-count").textContent = String(state.tasks.length);
+      var taskCount = $("task-count");
+      if (taskCount) taskCount.textContent = String(state.tasks.length);
     } catch (error) {
       if (error.status !== 401) return;
     }
@@ -348,6 +386,7 @@
 
   function renderTasks() {
     var root = $("tasks-list");
+    if (!root) return;
     root.textContent = "";
     if (!state.tasks.length) {
       root.appendChild(el("div", "side-empty", "暂无任务"));
@@ -397,7 +436,8 @@
     var root = $("kb-list");
     if (!root) return;
     root.textContent = "";
-    $("kb-count").textContent = String(notes.length);
+    var kbCount = $("kb-count");
+    if (kbCount) kbCount.textContent = String(notes.length);
     if (!notes.length) {
       root.appendChild(el("div", "side-empty", "知识库为空"));
       return;
@@ -688,9 +728,9 @@
 
   async function submitTask(event) {
     event.preventDefault();
-    var workspace = $("workspace-input").value.trim();
+    var workspace = getSelectedWorkspace();
     var prompt = $("prompt-input").value.trim();
-    if (!workspace) { showToast("请填写工作目录", "error"); return; }
+    if (!workspace) { showToast("请先选择工作区", "error"); return; }
     if (!prompt) { showToast("请输入消息", "error"); return; }
     // 幂等键：同一输入重发（弱网超时重试）复用；新输入换新（任务书任务 2）。
     var inputSignature = workspace + "\u0000" + prompt + "\u0000" + (state.currentSession ? state.currentSession.engine_session_id : "");
@@ -1236,7 +1276,12 @@
   }
 
   function bind() {
-    $("login-form").addEventListener("submit", async function (event) {
+    function on(id, eventName, handler) {
+      var node = $(id);
+      if (node) node.addEventListener(eventName, handler);
+    }
+
+    on("login-form", "submit", async function (event) {
       event.preventDefault();
       var token = $("token-input").value.trim();
       if (!token) { $("login-error").textContent = "请输入 Token"; return; }
@@ -1251,27 +1296,25 @@
       }
     });
 
-    $("init-button").addEventListener("click", async function () {
+    on("init-button", "click", async function () {
       var ok = await ensureEngine(false);
       if (ok) { await Promise.allSettled([loadModels(), loadSessions(), loadTasks()]); connectEvents(); }
     });
-    $("logout-button").addEventListener("click", logout);
-    var kbForm = $("kb-search-form");
-    if (kbForm) {
-      kbForm.addEventListener("submit", function (event) {
-        event.preventDefault();
-        var keyword = $("kb-search-input").value.trim();
-        if (keyword) searchKnowledge(keyword);
-      });
-    }
-    $("new-task-button").addEventListener("click", newTask);
-    $("panel-new-button").addEventListener("click", newTask);
-    $("panel-collapse-button").addEventListener("click", collapsePanel);
-    $("panel-expand-button").addEventListener("click", expandPanel);
-    $("drawer-button").addEventListener("click", openDrawer);
-    $("drawer-mask").addEventListener("click", closeDrawer);
-    $("detail-toggle").addEventListener("click", toggleDetail);
-    $("goto-tasks-button").addEventListener("click", function () { switchView("tasks"); });
+    on("logout-button", "click", logout);
+    on("kb-search-form", "submit", function (event) {
+      event.preventDefault();
+      var input = $("kb-search-input");
+      var keyword = input ? input.value.trim() : "";
+      if (keyword) searchKnowledge(keyword);
+    });
+    on("new-task-button", "click", newTask);
+    on("panel-new-button", "click", newTask);
+    on("panel-collapse-button", "click", collapsePanel);
+    on("panel-expand-button", "click", expandPanel);
+    on("drawer-button", "click", openDrawer);
+    on("drawer-mask", "click", closeDrawer);
+    on("detail-toggle", "click", toggleDetail);
+    on("goto-tasks-button", "click", function () { switchView("tasks"); });
     document.querySelectorAll("#task-quadrant-filter .chip").forEach(function (chip) {
       chip.addEventListener("click", function () {
         taskQuadrantFilter = chip.dataset.q || "all";
@@ -1287,24 +1330,25 @@
     });
     // 工作区双 select 同步
     ["workspace-select", "workspace-select-mobile"].forEach(function (id) {
-      var sel = $(id);
-      if (sel) sel.addEventListener("change", syncWorkspaceSelects);
+      on(id, "change", syncWorkspaceSelects);
     });
-    $("composer").addEventListener("submit", submitTask);
-    $("prompt-input").addEventListener("keydown", function (event) {
+    on("composer", "submit", submitTask);
+    on("prompt-input", "keydown", function (event) {
       if (event.key === "Enter" && !event.shiftKey && !event.isComposing) {
         event.preventDefault();
-        $("composer").requestSubmit();
+        var form = $("composer");
+        if (form) form.requestSubmit();
       }
     });
-    $("cancel-button").addEventListener("click", cancelTask);
-    $("recover-task-button").addEventListener("click", recoverTask);
-    $("fork-button").addEventListener("click", forkSession);
-    $("load-result-button").addEventListener("click", loadResultText);
-    $("model-select").addEventListener("change", populateEfforts);
-    var mobileModel = $("model-select-mobile");
-    if (mobileModel) mobileModel.addEventListener("change", function () {
-      $("model-select").value = mobileModel.value;
+    on("cancel-button", "click", cancelTask);
+    on("recover-task-button", "click", recoverTask);
+    on("fork-button", "click", forkSession);
+    on("load-result-button", "click", loadResultText);
+    on("model-select", "change", populateEfforts);
+    on("model-select-mobile", "change", function () {
+      var mobileModel = $("model-select-mobile");
+      var desktopModel = $("model-select");
+      if (mobileModel && desktopModel) desktopModel.value = mobileModel.value;
       populateEfforts();
     });
     window.addEventListener("beforeunload", function () {
@@ -1344,8 +1388,9 @@
 
   async function boot() {
     bind();
-    loadWorkspaces();
     try {
+      // 首屏仅先请求 /api/auth/csrf：保证公网通道只换发一次会话 Cookie，
+      // 避免与 /api/bootstrap 并行触发两次 Set-Cookie 导致 CSRF 错配。
       var data = await request("GET", "/api/auth/csrf");
       await enterApp(data.csrf);
     } catch (error) {

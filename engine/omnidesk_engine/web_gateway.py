@@ -961,9 +961,12 @@ class GatewayRequestHandler(BaseHTTPRequestHandler):
             # 认证失败路径一律 close_connection，杜绝 Keep-Alive 走私。
 
             if method == "GET" and not segments:
+                self._maybe_issue_cf_cookie_for_static()
                 self._serve_static("/")
                 return
             if method == "GET" and parsed.path in ("/index.html", "/app.js", "/style.css"):
+                if parsed.path == "/index.html":
+                    self._maybe_issue_cf_cookie_for_static()
                 self._serve_static(parsed.path)
                 return
 
@@ -1116,7 +1119,8 @@ class GatewayRequestHandler(BaseHTTPRequestHandler):
             payload: dict[str, Any] = {"ok": True}
             # 公网通道：附带 Cloudflare 边缘登出地址，前端跳转一并退出。
             hostname = (urlsplit("//" + (self.headers.get("Host") or "")).hostname or "").lower()
-            if self.app.is_cf_host(hostname):
+            cf_jwt_present = bool(self.headers.get("Cf-Access-Jwt-Assertion", "").strip())
+            if cf_jwt_present or self.app.is_cf_host(hostname):
                 payload["logout_url"] = "/cdn-cgi/access/logout"
             self._send_json(
                 200,
@@ -1198,6 +1202,39 @@ class GatewayRequestHandler(BaseHTTPRequestHandler):
             return
         raise GatewayError(404, "NOT_FOUND", "路由不存在")
 
+    def _maybe_issue_cf_cookie_for_static(self) -> None:
+        # 公网通道首屏 HTML 请求若已携带合法 CF JWT 且尚无有效会话 Cookie，
+        # 直接随 HTML 预下发 Gateway Cookie，消除前端首屏并行请求重复换发竞态。
+        cf_jwt = self.headers.get("Cf-Access-Jwt-Assertion", "").strip()
+        if not cf_jwt:
+            return
+        jwks = self.app.cf_jwks()
+        if jwks is None:
+            return
+        cf_cfg = self.app.config.cf_access
+        try:
+            cf_claims = verify_rs256(
+                cf_jwt,
+                jwks,
+                team_domain=cf_cfg.team_domain,
+                aud=cf_cfg.aud,
+                allowed_emails=list(cf_cfg.allowed_emails),
+                clock_skew_seconds=cf_cfg.clock_skew_seconds,
+            )
+        except CfAccessError:
+            return
+        email = str(cf_claims.get("email") or "")
+        try:
+            existing = self._require_session()
+            if str(existing.get("email") or "") == email:
+                return
+            self.app.sessions.revoke(str(getattr(self, "_session_id", "") or ""))
+        except GatewayError:
+            pass
+        session = self.app.sessions.create(email=email, auth_source="cf_access")
+        self._session_id = session["id"]
+        self._cf_issue_cookie = session["id"]
+
     def _serve_static(self, path: str) -> None:
         loaded = self.app.static.load(path)
         if loaded is None:
@@ -1205,9 +1242,17 @@ class GatewayRequestHandler(BaseHTTPRequestHandler):
         body, content_type = loaded
         self.send_response(200)
         self._security_headers()
-        # 静态资源禁缓存：前端是即时更新的单页，缓存旧 app.js 会让
-        # 新增模块（工作记录/知识库/任务管理）在用户浏览器里"消失"。
-        self.send_header("Cache-Control", "no-cache, must-revalidate")
+        issue = getattr(self, "_cf_issue_cookie", None)
+        if issue:
+            cookie = self._session_cookie(issue, same_site_lax=True)
+            self.send_header("Set-Cookie", cookie)
+            self._cf_issue_cookie = None
+        # 静态资源强制禁缓存（含移动端浏览器与 Cloudflare 边缘节点），
+        # 避免旧版 app.js / index.html 混用导致登录分流或 DOM 绑定失效。
+        self.send_header("Cache-Control", "no-store, no-cache, must-revalidate, max-age=0")
+        self.send_header("Pragma", "no-cache")
+        self.send_header("CDN-Cache-Control", "no-store")
+        self.send_header("Cloudflare-CDN-Cache-Control", "no-store")
         self.send_header("Content-Type", content_type)
         self.send_header("Content-Length", str(len(body)))
         if content_type.startswith("text/html"):
@@ -1246,18 +1291,26 @@ class GatewayRequestHandler(BaseHTTPRequestHandler):
         cookie_header = self.headers.get("Cookie")
         if not cookie_header:
             raise GatewayError(401, "UNAUTHORIZED", "需要登录")
-        cookie = SimpleCookie()
-        try:
-            cookie.load(cookie_header)
-        except Exception:
-            raise GatewayError(401, "UNAUTHORIZED", "Cookie 无效")
-        morsel = cookie.get(self.app.config.auth.cookie_name)
-        if morsel is None or not morsel.value:
+        target_name = self.app.config.auth.cookie_name
+        session_id = ""
+        # 容错解析 Cookie：避免同域其他 Cookie 含非 RFC2109 字符时 SimpleCookie 中断截断。
+        for part in cookie_header.split(";"):
+            item = part.strip()
+            if "=" not in item:
+                continue
+            name, value = item.split("=", 1)
+            if name.strip() == target_name:
+                val = value.strip()
+                if len(val) >= 2 and val[0] == '"' and val[-1] == '"':
+                    val = val[1:-1]
+                session_id = val
+                break
+        if not session_id:
             raise GatewayError(401, "UNAUTHORIZED", "需要登录")
-        session = self.app.sessions.renew(morsel.value)
+        session = self.app.sessions.renew(session_id)
         if session is None:
             raise GatewayError(401, "UNAUTHORIZED", "会话已失效，请重新登录")
-        self._session_id = morsel.value
+        self._session_id = session_id
         return session
 
     def _require_csrf(self, session: Mapping[str, Any]) -> None:
