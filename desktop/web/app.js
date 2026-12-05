@@ -154,6 +154,14 @@
     $("app-view").hidden = true;
     $("login-view").hidden = false;
     $("login-error").textContent = message || "";
+    // 公网通道（Cloudflare Access）不使用静态 Token：转"重新验证"页。
+    if (isCfHost()) {
+      showCfExpired();
+      return;
+    }
+    $("login-form").style.display = "";
+    var stale = document.getElementById("cf-refresh-button");
+    if (stale) stale.remove();
     $("token-input").focus();
   }
 
