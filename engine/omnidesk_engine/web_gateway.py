@@ -1185,6 +1185,9 @@ class GatewayRequestHandler(BaseHTTPRequestHandler):
         body, content_type = loaded
         self.send_response(200)
         self._security_headers()
+        # 静态资源禁缓存：前端是即时更新的单页，缓存旧 app.js 会让
+        # 新增模块（工作记录/知识库/任务管理）在用户浏览器里"消失"。
+        self.send_header("Cache-Control", "no-cache, must-revalidate")
         self.send_header("Content-Type", content_type)
         self.send_header("Content-Length", str(len(body)))
         if content_type.startswith("text/html"):

@@ -352,3 +352,38 @@ tests/gateway/test_cf_access.py（本地生成 2048-bit RSA + 本地 Mock JWKS H
 - python3 -m pytest tests/ -q → **374 passed**（全仓；含 9 项 CF 新用例 + 2 项 P3 回归）。
 - 生产进程冒烟：static 200、Host 注入 403、本地通道登录正常。
 - node --check app.js 通过。
+
+## 17. Cloudflare Tunnel + Access 生产部署记录（2026-12-05，用户协作完成）
+
+### 链路
+
+- Tunnel: omnidesk（id ad041223…），cloudflared 2026.12.0（brew），token 模式运行，QUIC 4 连接注册成功（lax/sjc）。
+- DNS: desk.yvanai.net.eu.org CNAME → <tunnel>.cfargotunnel.com（代理开启）。根域 yvanai.net.eu.org 是用户既有个人站（VPS），方案 A 选择子域隔离，互不干扰。
+- Access 应用: OmniDesk（self-hosted），destination=desk.yvanai.net.eu.org，策略 allow-me（单邮箱 Allow）。
+- IdP: GitHub OAuth（One-time PIN 邮件投递不可达，换 GitHub 登录）。
+
+### Gateway 配置（生产，0600）
+
+- allowed_origins += https://desk.yvanai.net.eu.org（自动并入也已实现于 load_config）。
+- cf_access: enabled=true, hostname=desk.yvanai.net.eu.org, team_domain=yvanai.cloudflareaccess.com, aud=（已写入，不记录于本文档）, allowed_emails=[用户 GitHub 主邮箱]。
+- cookie_secure=true（CF 启用时的强制约束）。
+
+### 公网通道行为（实测）
+
+- 未认证请求 → 302 跳转 yvanai.cloudflareaccess.com 登录页（不再直接暴露工作台）。
+- GitHub 登录授权后 → CF 签发 JWT（含主邮箱）→ Gateway 验签+邮箱比对 → 自动创建绑定会话（SameSite=Lax Cookie）→ 免静态 Token 直进工作台。
+- 用户实测：工作台可见（工作区/会话/新任务/任务状态）。左侧知识库/工作记录栏首刷未出现——为浏览器缓存旧 app.js；已加 Cache-Control: no-cache 头防再发；用户强刷后确认出现（样式待后续迭代）。
+- 本地/`*.ts.net` 通道不受影响（静态 Token + SameSite=Strict）。
+
+### 安全收尾
+
+- 一次性 API Token：配置完成后已从 ~/.cloudflared/setup-token.txt 删除；**用户应撤销该 Token**（My Profile → API Tokens → Delete）。
+- tunnel-token.txt 保留（0600）：cloudflared 运行所需连接凭据，属运行时凭据不入 Git。
+- 仓库内扫描：无真实域名/邮箱/AUD 入库（desk.example.com 占位符仅存于测试与文档）。
+- 生产配置文件（仓库外）含真实值，权限 0600。
+
+### 待办
+
+- 左侧栏样式迭代（用户不满意当前样式，后续任务）。
+- launchd 安装 cloudflared 常驻（当前 nohup 手动跑；用户批准后装）。
+- Access 会话续期实测（24h 后的自动换发体验）。
