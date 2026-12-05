@@ -15,6 +15,7 @@
     tasks: [],
     workRecords: [],
     taskItems: [],
+    kbNotes: [],
     models: [],
     statuses: {},
     transcripts: {},
@@ -126,6 +127,7 @@
     await Promise.allSettled([loadModels(), loadSessions(), loadTasks()]);
     loadWorkRecords();
     loadTaskItems();
+    loadKnowledge();
     if (ready) connectEvents();
   }
 
@@ -305,6 +307,83 @@
     var value = String(id || "");
     if (value.length <= 22) return value;
     return value.slice(0, 9) + "…" + value.slice(-7);
+  }
+
+  async function loadKnowledge() {
+    try {
+      var data = await request("GET", "/api/knowledge");
+      state.kbNotes = [];
+      collectNotes(data.tree, "");
+      renderKnowledge(state.kbNotes);
+    } catch (error) {
+      // 未配置知识库根（501）时静默隐藏，不阻塞主流程。
+      if (error.status !== 501) showToast("知识库加载失败：" + error.message, "error");
+    }
+  }
+
+  function collectNotes(node, prefix) {
+    if (!node) return;
+    var notes = Array.isArray(node.notes) ? node.notes : [];
+    notes.forEach(function (n) { n.rel_path = n.rel_path || (prefix ? prefix + "/" + n.path : n.path); });
+    state.kbNotes = state.kbNotes.concat(notes);
+    var dirs = node.dirs || {};
+    Object.keys(dirs).forEach(function (name) {
+      collectNotes(dirs[name], prefix ? prefix + "/" + name : name);
+    });
+  }
+
+  function renderKnowledge(notes) {
+    var root = $("kb-list");
+    if (!root) return;
+    root.textContent = "";
+    $("kb-count").textContent = String(notes.length);
+    if (!notes.length) {
+      root.appendChild(el("div", "side-empty", "知识库为空"));
+      return;
+    }
+    notes.forEach(function (note) {
+      var item = el("button", "side-item");
+      item.type = "button";
+      item.appendChild(el("span", "item-title", note.title || note.rel_path));
+      item.appendChild(el("span", "item-meta", note.excerpt ? note.excerpt.slice(0, 30) : note.rel_path));
+      item.addEventListener("click", async function () {
+        try {
+          var data = await request("GET", "/api/knowledge/" + encodeURIComponent(note.rel_path));
+          showKnowledgeNote(data.note);
+        } catch (error) {
+          showToast("读取笔记失败：" + error.message, "error");
+        }
+      });
+      root.appendChild(item);
+    });
+  }
+
+  function showKnowledgeNote(note) {
+    var root = $("messages");
+    root.textContent = "";
+    var card = el("div", "worklog-card");
+    var head = el("div", "worklog-head");
+    head.appendChild(el("h2", null, note.title || note.path));
+    var metaBits = [];
+    var meta = note.meta || {};
+    if (meta.tags && meta.tags.length) metaBits.push(meta.tags.join(" / "));
+    if (meta.date) metaBits.push(meta.date);
+    head.appendChild(el("span", "item-meta", metaBits.join(" · ") || note.path));
+    card.appendChild(head);
+    var body = el("pre", "worklog-body", note.body || "");
+    card.appendChild(body);
+    root.appendChild(card);
+    $("conversation-title").textContent = note.title || note.path;
+    $("conversation-subtitle").textContent = "知识库 · " + note.path;
+  }
+
+  async function searchKnowledge(keyword) {
+    try {
+      var data = await request("GET", "/api/knowledge?q=" + encodeURIComponent(keyword));
+      renderKnowledge(Array.isArray(data.results) ? data.results : []);
+    } catch (error) {
+      showToast("搜索失败：" + error.message, "error");
+    }
   }
 
   async function loadTaskItems() {
@@ -740,6 +819,11 @@
     renderEventLog();
   }
 
+
+  function statusLabel(status) {
+    return status && typeof status.status === "string" ? status.status : "";
+  }
+
   function applyEvent(event) {
     var taskId = event.omni_task_id;
     var type = event.type || "";
@@ -753,6 +837,13 @@
     if (type.indexOf("task_") === 0 && type !== "task_started") {
       refreshStatus(true);
       setTimeout(loadTasks, 400);
+      // 终态任务清理 SSE 游标（Gemini 审计：防历史游标无限累积拉起消费线程风暴）。
+      setTimeout(function () {
+        if (TERMINAL.has(statusLabel(state.statuses[taskId]))) {
+          delete state.cursors[taskId];
+          saveCursors();
+        }
+      }, 800);
     }
     if (type === "progress") {
       if (payload.kind === "approval_request") {
@@ -974,6 +1065,14 @@
       if (ok) { await Promise.allSettled([loadModels(), loadSessions(), loadTasks()]); connectEvents(); }
     });
     $("logout-button").addEventListener("click", logout);
+    var kbForm = $("kb-search-form");
+    if (kbForm) {
+      kbForm.addEventListener("submit", function (event) {
+        event.preventDefault();
+        var keyword = $("kb-search-input").value.trim();
+        if (keyword) searchKnowledge(keyword);
+      });
+    }
     $("new-task-button").addEventListener("click", newTask);
     $("composer").addEventListener("submit", submitTask);
     $("prompt-input").addEventListener("keydown", function (event) {

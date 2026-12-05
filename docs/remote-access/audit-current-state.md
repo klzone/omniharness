@@ -251,3 +251,47 @@ git status（2026-12-05）：Phase 3 全部交付物为 untracked 文件——en
 ### 平板/手机真机验证
 
 属 Phase 5 范围（09 号基线 §3）；今晚以代码级断点检查 + 既有手机 E2E 证据为准。HarmonyOS 真机验证记入剩余人工事项。
+
+## 14. Gemini 外部审计修复记录（2026-12-05 第二轮）
+
+外部审计（逐行核查，HEAD 925df74717）结论：2 P0 + 4 P1，修复前不可合入 main。逐项核实与修复：
+
+### P0（已修复）
+
+| 编号 | 问题 | 核实 | 修复 | 回归测试 |
+|---|---|---|---|---|
+| P0-1 | load_config() 漏读 paths.knowledge_root，真实进程知识库永远 501（单测内存构造配置绕过真实入口，假阳性） | ✅ 属实（rg 核实：解析逻辑在但 load_config 未读取、未传参） | load_config 补读取 + 传参；生产配置补 knowledge_root 字段；真实进程验证 /api/knowledge 返回 200（23 笔记） | test_config.py 补断言 |
+| P0-2 | style.css 被 Step 8 提交从 278 行覆写成 37 行（全站样式坍塌）；index.html 任务管理区块重复（重复 id）；知识库前端完全未实现（commit message 与实际不符）；_note_summary 丢 rel_path | ✅ 全部属实（wc 行数 + rg 重复 id + git show 对照） | style.css 恢复基础样式 + 追加新卡片样式（315 行）；删除重复区块；补齐知识库侧栏/搜索/详情 UI；_note_summary 返回完整 rel_path | 全量测试 + node --check |
+
+### P1（已修复）
+
+| 编号 | 问题 | 核实 | 修复 |
+|---|---|---|---|
+| P1-3 | 三个只读模块手写 str.startswith 防线（同前缀兄弟目录穿越：/vault vs /vault-secret）；vault_read 不拦 .trash/.history/symlink | ✅ 属实 | 全部改 os.path.commonpath；vault_read 逐段拦隐藏目录 + symlink 拒绝；worklog/tasks 跳过隐藏临时文件 |
+| P1-4 | sync_boundary.py 子串包含检查可被 .. 绕过 | ✅ 属实 | 新增 data_root 参数：realpath 归一 + commonpath 严格前缀 + 拒绝含 .. 路径 |
+| P1-5a | 四象限派生与桌面口径不符（有 due 就算紧急，明年截止也归 Q1） | ✅ 属实（对照 priority_rules.rs compute_urgency：工作日≤2高/≤5中/>5低，无 due 待评估） | _urgency_level 按工作日口径重写 + 待评估态 + active 标志，对齐 classify_quadrant |
+| P1-5b | 契约文档漂移（15 路由 vs 实际 24 路由） | ✅ 属实 | Appendix L 补注 6 条只读路由 + logout，路由总数 24 |
+
+### 专项审查修复（Gemini 五个关注点）
+
+| 关注点 | 修复 |
+|---|---|
+| 1. 读 Body 在认证前（慢速 POST 挂死线程；未认证 1MB body 绕过限流）；无 handler timeout | GatewayRequestHandler.timeout=30；body 读取移到认证/CSRF 通过之后（login 例外，自身限流收紧 5 req/min）；GatewayError 路径统一 close_connection 杜绝 Keep-Alive 走私 |
+| 2. SSE 游标无限累积（200 历史任务 → 线程风暴）；满队列丢字后 _sent 推进导致补漏缺口 | 前端终态任务 800ms 后自动清理 localStorage 游标；服务端 after 游标上限 16；队列满改 close 慢客户端（凭 Last-Event-ID 重连补齐，不静默丢字） |
+| 3. login 无独立限流（口令爆破面） | allow_login 单独 5 req/min 收紧 |
+| 4. list 返回混入 _broken_count 异构对象 | 统一 {"records", "broken"} 结构 |
+| 5. cookie_secure=false 复制测试配置上线的误配风险 | load_config 硬约束：allowed_origins 含 HTTPS 域名且 cookie_secure=false → ConfigError 拒绝启动 |
+
+### 未采纳/部分采纳
+
+| 建议 | 处置 |
+|---|---|
+| SessionStore 持久化到磁盘（重启无缝续接） | 暂不实施：30 行标准库方案可行但引入落盘面（哈希后仍属凭据衍生材料），与「Gateway 重启需重新登录」的既有取舍（17 号记录取舍 3）一致变更需再评估；保持内存方案 |
+| idempotency_key 透传 + 会话互斥锁 | 属 Engine 侧并发语义（web_api_adapter），超出 Gateway 层边界；记录为 Phase 4 候选项 |
+| _check_host 端口剥离误杀非 443 serve | 现网 tailscale serve 用 443；端口化部署时需在 allowed_origins 显式带端口（已在补注中说明），不改动 |
+
+### 修复后验证
+
+- python3 -m pytest tests/gateway/ tests/verification/ -q → **365 passed**（83 Gateway + 10 同步边界 + 272 既有；新增 8 项审计回归）
+- 真实进程（pid 43588，重启加载修复后代码 + 补齐的生产配置）：login 200、kb 200（23 笔记/3 目录）、worklog 200（15 记录/0 broken）、task-items 200（6 任务）、Host 注入 403
+- node --check app.js 通过；style.css 315 行（278 基础 + 37 新增）

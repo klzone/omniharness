@@ -29,6 +29,8 @@ def test_example_config_matches_loader(tmp_path: Path) -> None:
     assert config.engine.channel == "web-api"
     assert config.paths.workspace_roots
     assert config.auth.cookie_secure is True
+    # Gemini 审计 P0-1 回归：load_config 必须读取 paths.knowledge_root。
+    assert config.paths.knowledge_root, "knowledge_root 未从配置文件读取"
     params = build_initialize_params(config)
     assert params["protocol_version"] == "omnidesk-engine/1"
     assert params["engine_state_dir"] == config.engine.state_dir

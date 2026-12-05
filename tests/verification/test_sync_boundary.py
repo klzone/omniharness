@@ -80,3 +80,23 @@ class TestStignore:
         assert len(result["allowed"]) == 1
         assert result["allowed"][0]["label"] == "写作"
         assert len(result["violations"]) == 1
+
+
+class TestRealpathGuard:
+    def test_dotdot_traversal_rejected(self) -> None:
+        """P1-4：含 .. 的路径直接拒绝（子串检查可被绕过）。"""
+        result = check_sync_config({"folders": [
+            {"path": "/Users/you/OmniDesk/库/知识库/../../敏感目录", "label": "穿越"},
+        ]})
+        assert result["allowed"] == []
+        assert ".." in result["violations"][0]["reason"]
+
+    def test_sibling_prefix_with_data_root(self) -> None:
+        """P1-4：data_root + commonpath 严格校验。"""
+        result = check_sync_config({"folders": [
+            {"path": "/Users/you/OmniDeskData/work/写作", "label": "合法"},
+            {"path": "/Users/you/OmniDeskData-work/secret", "label": "兄弟目录"},
+        ]}, data_root="/Users/you/OmniDeskData")
+        assert len(result["allowed"]) == 1
+        assert result["allowed"][0]["label"] == "合法"
+        assert len(result["violations"]) == 1

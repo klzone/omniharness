@@ -133,18 +133,65 @@ def _validate(task: dict) -> None:
         raise TaskStoreError("重要性不认识：" + str(imp))
 
 
-def derive_quadrant(task: dict) -> str:
-    """象限派生：importance × due_date（与桌面 quadrant 派生规则一致）。"""
-    importance = task.get("importance") or "待评估"
+def _workdays_between(from_date: str, to_date: str) -> int:
+    """工作日数（对齐 priority_rules.rs workdays_between：跳过周末，含起止规则一致）。"""
+    import datetime
+    try:
+        start = datetime.date.fromisoformat(from_date)
+        end = datetime.date.fromisoformat(to_date)
+    except ValueError:
+        return 0
+    if end <= start:
+        return 0
+    count = 0
+    for i in range(1, (end - start).days + 1):
+        day = start + datetime.timedelta(days=i)
+        if day.weekday() < 5:
+            count += 1
+    return count
+
+
+def _urgency_level(task: dict) -> str:
+    """紧迫度：逾期/今天=高；工作日≤2=高，≤5=中，>5=低；无截止=待评估。
+    与桌面 priority_rules.rs compute_urgency 对齐（目标时间/hint 推定不复制，
+    只读层按 due_date 直接判定）。"""
+    import datetime
     due = task.get("due_date")
-    state = task.get("state") or ""
+    if not isinstance(due, str) or not due:
+        return "待评估"
+    try:
+        due_day = datetime.date.fromisoformat(due)
+    except ValueError:
+        return "待评估"
+    today = datetime.date.today()
+    calendar_days = (due_day - today).days
+    if calendar_days < 0:
+        return "高"
+    if calendar_days == 0:
+        return "高"
+    workdays = _workdays_between(today.isoformat(), due)
+    if workdays <= 2:
+        return "高"
+    if workdays <= 5:
+        return "中"
+    return "低"
+
+
+def derive_quadrant(task: dict) -> str:
+    """象限派生：importance × urgency（与桌面 classify_quadrant 口径一致）。
+    importance 或 urgency 任一待评估 → 待评估；override 优先；
+    终态任务附加 active=False（不改象限值，与桌面一致）。"""
+    importance = task.get("importance") or "待评估"
     override = task.get("quadrant_override")
     if isinstance(override, str) and override in ("Q1", "Q2", "Q3", "Q4"):
         return override
+    if importance == "待评估":
+        return "待评估"
+    urgency = _urgency_level(task)
+    if urgency == "待评估":
+        return "待评估"
     important = importance == "高"
-    if state in ("已完成", "已取消", "已搁置"):
-        return "Q4" if not important else "Q3"
-    urgent = bool(due)
+    urgent = urgency == "高"
     if important and urgent:
         return "Q1"
     if important and not urgent:
@@ -165,12 +212,13 @@ def list_tasks(work_root: str) -> dict:
     items = []
     broken = 0
     for entry in sorted(directory.iterdir()):
-        if not entry.is_file() or entry.suffix.lower() != ".md":
+        if not entry.is_file() or entry.suffix.lower() != ".md" or entry.name.startswith("."):
             continue
         try:
             task = parse_task(entry.read_text(encoding="utf-8"))
             _validate(task)
             task["quadrant"] = derive_quadrant(task)
+            task["active"] = task.get("state") not in ("已完成", "已取消", "已搁置")
             items.append(task)
         except (TaskStoreError, UnicodeDecodeError, json.JSONDecodeError, OSError):
             broken += 1
@@ -183,12 +231,15 @@ def read_task(work_root: str, task_id: str) -> dict:
         raise TaskStoreError("任务 id 形状不合法")
     path = tasks_root(work_root) / (task_id + ".md")
     resolved = path.resolve()
-    if not str(resolved).startswith(str(tasks_root(work_root).resolve())):
+    import os
+    root_resolved = tasks_root(work_root).resolve()
+    if os.path.commonpath([str(root_resolved), str(resolved)]) != str(root_resolved):
         raise TaskStoreError("任务路径越界")
     if not resolved.is_file():
         raise TaskStoreError("任务不存在：" + task_id)
     task = parse_task(resolved.read_text(encoding="utf-8"))
     _validate(task)
     task["quadrant"] = derive_quadrant(task)
+    task["active"] = task.get("state") not in ("已完成", "已取消", "已搁置")
     task["id"] = task_id
     return task

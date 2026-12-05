@@ -95,16 +95,16 @@ def _parse_note(raw: str) -> dict:
     return {"meta": meta, "body": body.strip()}
 
 
-def _note_summary(path: Path) -> dict:
+def _note_summary(path: Path, rel: str = "") -> dict:
     try:
         raw = path.read_text(encoding="utf-8", errors="replace")
     except OSError:
-        return {"path": "", "title": "", "excerpt": ""}
+        return {"path": rel or path.name, "rel_path": rel, "title": "", "excerpt": ""}
     parsed = _parse_note(raw)
     meta = parsed["meta"]
     title = str(meta.get("title") or path.stem)
     excerpt = parsed["body"][:120].replace("\n", " ")
-    return {"path": path.name, "title": title, "excerpt": excerpt}
+    return {"path": rel or path.name, "rel_path": rel, "title": title, "excerpt": excerpt}
 
 
 def vault_browse(knowledge_root: str) -> dict:
@@ -118,7 +118,7 @@ def vault_browse(knowledge_root: str) -> dict:
         node = tree
         for part in parts[:-1]:
             node = node.setdefault("dirs", {}).setdefault(part, {})
-        node.setdefault("notes", []).append(_note_summary(path))
+        node.setdefault("notes", []).append(_note_summary(path, rel))
         count += 1
     return {"tree": tree, "total": count}
 
@@ -129,12 +129,22 @@ def vault_read(knowledge_root: str, rel_path: str) -> dict:
         raise KnowledgeVaultError("知识库根不存在")
     if rel_path.startswith("/") or ".." in rel_path.split("/"):
         raise KnowledgeVaultError("路径不合法")
-    target = (root / rel_path).resolve()
-    if not str(target).startswith(str(root)):
+    # 逐段检查：拒绝隐藏目录/排除目录（.trash/.history/.candidates 等）
+    # 与 symlink 段（Gemini 审计 P1：隐藏文件越权读取）。
+    parts = Path(rel_path).parts
+    if not parts or any(_is_excluded(part) for part in parts[:-1]) or _is_excluded(parts[-1]) and parts[-1].lower() not in VAULT_NOTE_EXTS and parts[-1].startswith("."):
+        raise KnowledgeVaultError("路径包含不允许的目录")
+    target = (root / rel_path)
+    if target.is_symlink():
+        raise KnowledgeVaultError("路径含 symlink，拒绝访问")
+    resolved = target.resolve()
+    # 同前缀兄弟目录穿越防护（Gemini 审计 P1）：用 os.path.commonpath 而非 startswith。
+    import os
+    if os.path.commonpath([str(root), str(resolved)]) != str(root):
         raise KnowledgeVaultError("路径越界")
-    if target.suffix.lower() not in VAULT_NOTE_EXTS:
+    if resolved.suffix.lower() not in VAULT_NOTE_EXTS:
         raise KnowledgeVaultError("仅支持 Markdown/文本文件")
-    if not target.is_file():
+    if not resolved.is_file():
         raise KnowledgeVaultError("笔记不存在")
     if target.stat().st_size > VAULT_MAX_NOTE_BYTES:
         raise KnowledgeVaultError("笔记过大")
@@ -164,7 +174,6 @@ def vault_search(knowledge_root: str, keyword: str, *, limit: int = 50) -> list:
         except OSError:
             continue
         if keyword in raw or keyword in rel.lower():
-            summary = _note_summary(path)
-            summary["rel_path"] = rel
+            summary = _note_summary(path, rel)
             results.append(summary)
     return results

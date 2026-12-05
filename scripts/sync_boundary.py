@@ -32,11 +32,15 @@ class SyncBoundaryError(Exception):
     """同步配置越界。"""
 
 
-def check_sync_config(config: Mapping[str, Any]) -> dict:
+def check_sync_config(config: Mapping[str, Any], *, data_root: str = "") -> dict:
     """校验 Syncthing folders 配置。config 为 Syncthing REST /config 响应的 folders 数组。
 
+    data_root 传入时（推荐），对每个路径做 expanduser().resolve() 后用
+    os.path.commonpath 验证其严格位于 <data_root>/<allowed_prefix> 之下；
+    同时拒绝原始路径含 ".."（Gemini 审计 P1：子串包含检查可被 .. 绕过）。
     返回 {"allowed": [...], "violations": [...]}；violations 非空即越界。
     """
+    import os
     folders = config.get("folders")
     if not isinstance(folders, list):
         raise SyncBoundaryError("folders 必须是数组")
@@ -49,16 +53,38 @@ def check_sync_config(config: Mapping[str, Any]) -> dict:
         path = str(folder.get("path") or "")
         label = str(folder.get("label") or path)
         paused = bool(folder.get("paused"))
-        # normalize ~ 展开交给调用方；这里只做字符串片段检查。
         lowered = path.lower()
         hit_forbidden = [f for f in SYNC_FORBIDDEN_FRAGMENTS if f in lowered]
         if hit_forbidden:
             violations.append({"folder": label, "path": path, "reason": "命中禁止片段：" + ",".join(hit_forbidden)})
             continue
-        if not any(prefix in path for prefix in SYNC_ALLOWED_PREFIXES):
-            violations.append({"folder": label, "path": path, "reason": "不在白名单前缀内"})
+        if ".." in path:
+            violations.append({"folder": label, "path": path, "reason": "路径含 ..，拒绝"})
             continue
-        allowed.append({"folder": label, "label": label, "path": path, "paused": paused})
+        if data_root:
+            # realpath 归一 + commonpath 严格前缀验证（防同前缀兄弟目录与 .. 穿越）。
+            import os
+            resolved = os.path.realpath(os.path.expanduser(path))
+            root_resolved = os.path.realpath(os.path.expanduser(data_root))
+            matched = False
+            for prefix in SYNC_ALLOWED_PREFIXES:
+                prefix_abs = os.path.join(root_resolved, prefix)
+                try:
+                    if os.path.commonpath([prefix_abs, resolved]) == prefix_abs:
+                        matched = True
+                        break
+                except ValueError:
+                    continue
+            if not matched:
+                violations.append({"folder": label, "path": path, "reason": "不在白名单前缀内（realpath 归一后校验）"})
+                continue
+            allowed.append({"folder": label, "label": label, "path": path, "resolved": resolved, "paused": paused})
+        else:
+            # 未传 data_root 时退化为前缀子串检查（仅用于测试；生产应传 data_root）。
+            if not any(prefix in path for prefix in SYNC_ALLOWED_PREFIXES):
+                violations.append({"folder": label, "path": path, "reason": "不在白名单前缀内"})
+                continue
+            allowed.append({"folder": label, "label": label, "path": path, "paused": paused})
     return {"allowed": allowed, "violations": violations}
 
 

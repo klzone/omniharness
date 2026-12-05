@@ -39,8 +39,6 @@ from urllib.parse import parse_qs, unquote, urlsplit
 from .contract import TERMINAL_STATES, EngineError, TaskState
 from .gateway_path_policy import PathDecision, check_input_file, check_workspace_path
 from .gateway_kb import KnowledgeVaultError, vault_browse, vault_read, vault_search
-from .gateway_kb import KnowledgeVaultError, vault_browse, vault_read, vault_search
-from .gateway_kb import KnowledgeVaultError, vault_browse, vault_read, vault_search
 from .gateway_tasks import TaskStoreError, list_tasks, read_task
 from .gateway_worklog import WorkRecordError, list_work_records, read_work_record
 from .process_owner import (
@@ -208,6 +206,7 @@ def load_config(
     else:
         raise ConfigError("paths.input_roots 必须是数组")
     result_root = _path_from(paths_data, "result_root", base) or result_dir
+    knowledge_root = _path_from(paths_data, "knowledge_root", base) or ""
     reject_symlinks = _boolean(paths_data.get("reject_symlinks"), default=True)
 
     auth_data = data.get("auth") or {}
@@ -241,6 +240,13 @@ def load_config(
     if not isinstance(port_raw, int) or isinstance(port_raw, bool) or not (1 <= port_raw <= 65535):
         raise ConfigError("port 必须是 1-65535 的整数")
 
+    # 防呆（Gemini 审计 P1）：配置了 HTTPS 域名（tailscale serve）却关闭 Secure
+    # Cookie 属于误配（如复制测试配置上线），直接拒绝启动。
+    if origins and not cookie_secure:
+        raise ConfigError(
+            "allowed_origins 含 HTTPS 域名时必须开启 auth.cookie_secure（生产 HTTPS 环境不得裸发非 Secure Cookie）"
+        )
+
     return GatewayConfig(
         path=str(config_path),
         token=token,
@@ -261,6 +267,7 @@ def load_config(
             workspace_roots=workspace_roots,
             input_roots=input_roots,
             result_root=result_root,
+            knowledge_root=knowledge_root,
             reject_symlinks=reject_symlinks,
         ),
         auth=AuthConfig(
@@ -436,12 +443,19 @@ class SlidingWindowLimiter:
         self._hits: dict[tuple[str, str], deque[float]] = {}
 
     def allow(self, key: tuple[str, str]) -> tuple[bool, int]:
+        return self._allow(key, self._limit)
+
+    def allow_login(self, key: tuple[str, str]) -> tuple[bool, int]:
+        """登录端点单独收紧（Gemini 审计建议：5 req/min 防口令爆破）。"""
+        return self._allow(key, min(5, self._limit))
+
+    def _allow(self, key: tuple[str, str], limit: int) -> tuple[bool, int]:
         now = time.monotonic()
         with self._lock:
             hits = self._hits.setdefault(key, deque())
             while hits and now - hits[0] >= self._window:
                 hits.popleft()
-            if len(hits) >= self._limit:
+            if len(hits) >= limit:
                 retry_after = max(1, int(self._window - (now - hits[0])))
                 return False, retry_after
             hits.append(now)
@@ -686,8 +700,10 @@ class SSEClient:
         try:
             self._queue.put_nowait(payload)
         except queue.Full:
-            _log("SSE client queue full; dropping event for " + task_id)
-            return
+            # 满队列：断开该慢客户端（Gemini 审计：静默丢字会让断线补漏
+            # 出现缺口且 _sent 已推进；close 让客户端凭 Last-Event-ID 重连补齐）。
+            _log("SSE client queue full; closing slow client for " + task_id)
+            self.close()
         if seq >= 0:
             with self._lock:
                 self._sent[task_id] = max(seq, self._sent.get(task_id, seq))
@@ -839,6 +855,8 @@ class GatewayRequestHandler(BaseHTTPRequestHandler):
     protocol_version = "HTTP/1.1"
     server_version = "OmniDeskGateway/1"
     sys_version = ""
+    # 慢速攻击防护（Gemini 审计）：未认证请求挂死线程超过 30s 即断开。
+    timeout = 30
 
     @property
     def app(self) -> GatewayApplication:
@@ -884,10 +902,9 @@ class GatewayRequestHandler(BaseHTTPRequestHandler):
             segments = [unquote(part) for part in parsed.path.split("/") if part]
 
             body: Mapping[str, Any] = {}
-            if method == "POST":
-                # 先消费请求体：即使随后被路由/认证拒绝，也不能把剩余字节
-                # 留给 keep-alive 解析器当成下一条请求。
-                body = self._read_json_object()
+            # 注意：请求体读取移到认证/CSRF 通过之后（Gemini 审计），
+            # 未认证请求不再消费 1MB body，慢速 POST 无法挂死线程；
+            # 认证失败路径一律 close_connection，杜绝 Keep-Alive 走私。
 
             if method == "GET" and not segments:
                 self._serve_static("/")
@@ -911,7 +928,10 @@ class GatewayRequestHandler(BaseHTTPRequestHandler):
             if route.kind != "events":
                 # L §7「每 IP 每方法」：按 API 方法（路由类别）计桶，
                 # 而非 HTTP 动词——否则 GET 轮询会挤占 /api/models 等低频请求。
-                allowed, retry_after = self.app.limiter.allow((self._client_ip(), route.kind))
+                if route.kind == "login":
+                    allowed, retry_after = self.app.limiter.allow_login((self._client_ip(), "login"))
+                else:
+                    allowed, retry_after = self.app.limiter.allow((self._client_ip(), route.kind))
                 if not allowed:
                     raise GatewayError(
                         429,
@@ -921,13 +941,23 @@ class GatewayRequestHandler(BaseHTTPRequestHandler):
                     )
 
             session = None
-            if route.kind != "login":
+            if route.kind == "login":
+                # login 本身是认证端点：必须读 body 中的 token；
+                # 已按 IP+login 分桶限流（5 req/min 收紧，见 load_config）。
+                if method == "POST":
+                    body = self._read_json_object()
+            else:
                 session = self._require_session()
                 if method != "GET":
                     self._require_csrf(session)
+                # 认证通过后才读取请求体（未认证请求不消费 body）。
+                if method == "POST":
+                    body = self._read_json_object()
 
             self._dispatch(route, body, parsed.query, session)
         except GatewayError as exc:
+            # 认证/CSRF/Host 拒绝的请求一律断开连接（不留在 keep-alive）。
+            self.close_connection = True
             self._send_json(
                 exc.status,
                 {"error": {"code": exc.code, "message": exc.message, "detail": exc.detail}},
@@ -1327,10 +1357,10 @@ class GatewayRequestHandler(BaseHTTPRequestHandler):
 
     def _list_work_records(self) -> None:
         try:
-            items = list_work_records(self._work_root())
+            data = list_work_records(self._work_root())
         except OSError as exc:
             raise GatewayError(500, "INTERNAL_ERROR", "读取工作记录失败", {"os": str(exc)})
-        self._send_json(200, {"records": items})
+        self._send_json(200, data)
 
     def _read_work_record(self, record_id: str) -> None:
         try:
@@ -1423,6 +1453,8 @@ class GatewayRequestHandler(BaseHTTPRequestHandler):
                 raise GatewayError(400, "invalid_argument", "after 的任务标识无效")
             seq = _nonnegative_int(raw_seq, "seq")
             cursors[task_id] = max(cursors.get(task_id, -1), seq)
+        if len(cursors) > 16:
+            raise GatewayError(400, "invalid_argument", "after 游标数量超过上限（16 个）")
 
         # 原生 EventSource 重连：浏览器自动携带 Last-Event-ID 头。
         # 事件流 id 与 after 游标同格式（<task_id>:<seq>）；Last-Event-ID 只补

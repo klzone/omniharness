@@ -47,10 +47,12 @@ def test_work_records_parse_real_shape_files(tmp_path, fake) -> None:
     sample += "draft: false\n"
     sample += "---\n\n正文内容。\n"
     (records_dir / "wr-test-1.md").write_text(sample, encoding="utf-8")
-    items = list_work_records(str(work))
+    data = list_work_records(str(work))
+    items = data["records"]
     assert len(items) == 1
     assert items[0]["id"] == "wr-test-1"
     assert items[0]["body"] == "正文内容。"
+    assert data["broken"] == 0
     record = read_work_record(str(work), "wr-test-1")
     assert record["title"] == "测试记录"
 

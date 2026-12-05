@@ -125,11 +125,11 @@ def records_root(work_root: str) -> Path:
 def list_work_records(work_root: str) -> list:
     directory = records_root(work_root)
     if not directory.is_dir():
-        return []
+        return {"records": [], "broken": 0}
     items = []
     broken = 0
     for entry in sorted(directory.iterdir()):
-        if not entry.is_file() or entry.suffix.lower() != ".md":
+        if not entry.is_file() or entry.suffix.lower() != ".md" or entry.name.startswith("."):
             continue
         try:
             raw = entry.read_text(encoding="utf-8")
@@ -139,9 +139,7 @@ def list_work_records(work_root: str) -> list:
         except (WorkRecordError, UnicodeDecodeError, json.JSONDecodeError, OSError):
             broken += 1
     items.sort(key=lambda r: (str(r.get("record_date") or ""), str(r.get("created_at") or "")), reverse=True)
-    if broken:
-        items.insert(0, {"_broken_count": broken})
-    return items
+    return {"records": items, "broken": broken}
 
 
 def read_work_record(work_root: str, record_id: str) -> dict:
@@ -149,7 +147,9 @@ def read_work_record(work_root: str, record_id: str) -> dict:
         raise WorkRecordError("记录 id 形状不合法")
     path = records_root(work_root) / (record_id + ".md")
     resolved = path.resolve()
-    if not str(resolved).startswith(str(records_root(work_root).resolve())):
+    import os
+    root_resolved = records_root(work_root).resolve()
+    if os.path.commonpath([str(root_resolved), str(resolved)]) != str(root_resolved):
         raise WorkRecordError("记录路径越界")
     if not resolved.is_file():
         raise WorkRecordError("记录不存在：" + record_id)
