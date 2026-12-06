@@ -2016,3 +2016,34 @@ M desktop/src-tauri/src/model_settings.rs（阶段 A 并行改动，非本次）
 - **Markdown 渲染（file fact + script）：** app.js 内置零依赖渲染器（标题/粗斜体/删除线/行内代码/代码块/引用/列表/表格/链接/图片/分隔线），assistant 消息渲染为 Markdown（HTML 先转义防注入），user 消息保持纯文本；样式补进 style.css（md-h/md-code/md-pre/md-quote/md-table 等）。
 - **验证（script + exec fact）：** pytest tests/gateway/ 117 passed；node --check 通过；无头 Chromium 24/24 项 CRUD 闭环回归 PASS；真实对话实测首字 3.1s/完成 3.6s、assistant 消息 HTML 含 h3.md-h 与 strong 标签；launchctl 重启后线上生效；本轮测试残留已按时间戳清理。
 
+## OD-SYNC-901：双端高可用部署与同步基建（2026-12-06）
+
+**架构决策（主 Agent）：** 放弃瘦客户端模式，改为 Syncthing 双端对等/单向文件同步 + 两端各自独立建库与检索。知识库与写作目录双向对等，工作记录与任务目录保持 Mac 单写者（Send Only → Receive Only）。与 docs/architecture/remote-work/sync-protocol-design.md 此前「Syncthing 仅限 workspace/库、排除 work/」的评估相比，本方案按用户最新指令将 work/写作、work/工作记录、work/任务 纳入受控同步。
+
+**交付（file fact）：**
+- scripts/syncthing_setup.sh（Mac 端初始化，REST API 幂等 upsert 设备与 4 条文件夹，设备 ID 与路径全部走环境变量，不硬编码不打印凭证）。
+- scripts/syncthing_setup_win.ps1（Windows 端对照脚本，对齐 4 条目录与 ReceiveOnly/SendReceive 模式）。
+- templates/syncthing/.stignore.template（数据库/WAL、向量缓存、运行环境、编辑器独占状态、Syncthing 自身状态、冲突文件全量屏蔽）。
+- scripts/inject_stignore.sh（遍历 ~/OmniDesk/库/*、~/OmniDesk/work/* 注入 .stignore；已有文件走合并去重不覆盖自定义行；统一 LF；幂等）。
+- engine/omnidesk_engine/knowledge_watcher.py（纯标准库轮询监听器：本地 SQLite 索引冷启动全量重建、mtime/size 增量比对、事件 debounce 落库、.sync-conflict-*.md 识别后记入 engine-state/sync-conflicts.jsonl 不删不合并、Syncthing 临时文件过滤）。
+- engine/omnidesk_engine/tests/test_knowledge_watcher.py（7 个测试：冷启动无库重建、空目录不触发、热更新 upsert/delete、debounce 批合并、冲突识别与台账落盘、Syncthing 噪音文件过滤、upsert 幂等）。
+- docs/architecture/remote-work/sync-conflict-playbook.md（冲突产生机制、watcher 识别行为、人工裁决流程、避免冲突约定）。
+
+**验证（script）：**
+- bash -n 两个 Bash 脚本语法 0。
+- python3 -m pytest engine/omnidesk_engine/tests/test_knowledge_watcher.py -q → 7 passed。
+- 临时目录实测 inject_stignore.sh：已有部分 .stignore 时只追加缺失 17 条且保留自定义行；空目录整份写入；第二次运行「无变化」确认幂等。
+- 临时目录实测 knowledge_watcher：冷启动 1 文件重建、修改后 debounce 落库、删除后索引条目清空、冲突文件进入 sync-conflicts.jsonl。
+
+**未验证：**
+- 真实 Syncthing 双端部署（脚本需真实设备 ID 与路径环境变量，本轮未执行 upsert 调用，REST API 路径未经真实服务验证）。
+- knowledge_watcher 未在真实 ~/OmniDesk/库 数据根上运行，仅临时目录验证。
+
+## OD-SYNC-902：架构文档对齐 + 验收收尾（2026-12-06）
+
+**验收（用户结论）：** OD-SYNC-901 工程质量极高，验收通过。
+
+**交付（file fact）：**
+- docs/architecture/remote-work/sync-protocol-design.md 全面修订：头部标注 2026-12-06 修订说明并明确废弃初版「中央 Authority + 只读缓存」模型与「Syncthing 仅限 workspace/库、排除 work/」评估；总体模型改为「双端对等 + 单向权威混合拓扑」；新增 1.1 节（数据分类矩阵、计算边界、落地脚本对应关系）；第 5 节 Syncthing 评估表更新为当前结论（必要性=必须）；第 6 节禁同步清单补入 .stignore 护城河全量条目；第 7 节结论重写为双端独立引擎架构表述；第 3 节补冲突处理指向 sync-conflict-playbook.md。
+- 文档矩阵与实施脚本逻辑逐条对齐：kb/writing=sendreceive、worklog/tasks=sendonly(Mac)/receiveonly(Win)、.stignore 模板路径与注入脚本行为、watcher 冷启动与冲突登记行为。
+
