@@ -28,7 +28,7 @@ REPO = HERE.parents[2]
 DESKTOP = REPO / "desktop"
 SOURCE = DESKTOP / "src" / "conversationPrompt.ts"
 FLOW_PACK = REPO / "samples" / "workflows" / "offline-flows.v1.json"
-PROFILE_RULES = REPO / "samples" / "profiles" / "discipline.rules.json"
+PROFILE_RULES = REPO / "samples" / "profiles" / "professional.rules.json"
 
 PROBE = r"""
 const mod = require(process.argv[2]);

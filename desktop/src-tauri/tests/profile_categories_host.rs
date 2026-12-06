@@ -42,10 +42,10 @@ fn category_file(fx: &Fixture, profile: &str) -> PathBuf {
 }
 
 #[test]
-fn standard_after_discipline_keeps_only_plain() {
+fn standard_after_professional_keeps_only_plain() {
     let fx = Fixture::new("standard");
     let first =
-        profile_categories::apply_for_switch(&fx.paths, None, Some("discipline"), STANDARD).unwrap();
+        profile_categories::apply_for_switch(&fx.paths, None, Some("professional"), STANDARD).unwrap();
     assert_eq!(first.source, "embedded");
     assert_eq!(first.categories.len(), 4);
     let weekly = first
@@ -56,9 +56,9 @@ fn standard_after_discipline_keeps_only_plain() {
     assert_eq!(weekly.folder.as_deref(), Some("weekly-report"));
 
     let back =
-        profile_categories::apply_for_switch(&fx.paths, Some("discipline"), None, STANDARD).unwrap();
+        profile_categories::apply_for_switch(&fx.paths, Some("professional"), None, STANDARD).unwrap();
     assert_eq!(back.source, "standard");
-    assert_eq!(back.saved_to.as_deref(), Some("discipline"));
+    assert_eq!(back.saved_to.as_deref(), Some("professional"));
     assert_eq!(back.categories.len(), 1);
     assert_eq!(back.categories[0].key, "plain");
 
@@ -73,7 +73,7 @@ fn standard_after_discipline_keeps_only_plain() {
 #[test]
 fn user_edits_survive_switching_away_and_back() {
     let fx = Fixture::new("roundtrip");
-    profile_categories::apply_for_switch(&fx.paths, None, Some("discipline"), STANDARD).unwrap();
+    profile_categories::apply_for_switch(&fx.paths, None, Some("professional"), STANDARD).unwrap();
 
     let mut edited = settings::load(&fx.paths.config).unwrap().thread_categories;
     let weekly = edited.iter_mut().find(|c| c.key == "weekly").unwrap();
@@ -86,14 +86,14 @@ fn user_edits_survive_switching_away_and_back() {
     });
     settings::set_thread_categories(&fx.paths, edited.clone()).unwrap();
 
-    profile_categories::apply_for_switch(&fx.paths, Some("discipline"), None, STANDARD).unwrap();
+    profile_categories::apply_for_switch(&fx.paths, Some("professional"), None, STANDARD).unwrap();
     assert_eq!(
         settings::load(&fx.paths.config).unwrap().thread_categories.len(),
         1
     );
 
     let back =
-        profile_categories::apply_for_switch(&fx.paths, None, Some("discipline"), STANDARD).unwrap();
+        profile_categories::apply_for_switch(&fx.paths, None, Some("professional"), STANDARD).unwrap();
     assert_eq!(back.source, "file");
     assert_eq!(back.categories, edited, "用户改名与自定义分类必须原样回来");
 }
@@ -101,13 +101,13 @@ fn user_edits_survive_switching_away_and_back() {
 #[test]
 fn broken_category_file_is_rejected_without_touching_settings() {
     let fx = Fixture::new("broken");
-    let file = category_file(&fx, "discipline");
+    let file = category_file(&fx, "professional");
     fs::create_dir_all(file.parent().unwrap()).unwrap();
     fs::write(&file, "{ broken").unwrap();
 
     let before = fs::read_to_string(fx.paths.config.join("settings.v1.json")).ok();
     let err =
-        profile_categories::apply_for_switch(&fx.paths, None, Some("discipline"), STANDARD)
+        profile_categories::apply_for_switch(&fx.paths, None, Some("professional"), STANDARD)
             .unwrap_err();
     assert!(err.contains("解析失败"), "{}", err);
     let after = fs::read_to_string(fx.paths.config.join("settings.v1.json")).ok();
@@ -117,9 +117,9 @@ fn broken_category_file_is_rejected_without_touching_settings() {
 #[test]
 fn custom_profile_inherits_once_and_keeps_its_own_copy() {
     let fx = Fixture::new("custom");
-    profile_categories::apply_for_switch(&fx.paths, None, Some("discipline"), STANDARD).unwrap();
+    profile_categories::apply_for_switch(&fx.paths, None, Some("professional"), STANDARD).unwrap();
     let inherited =
-        profile_categories::apply_for_switch(&fx.paths, Some("discipline"), Some("mine"), STANDARD)
+        profile_categories::apply_for_switch(&fx.paths, Some("professional"), Some("mine"), STANDARD)
             .unwrap();
     assert_eq!(inherited.source, "inherited");
     assert!(category_file(&fx, "mine").is_file());

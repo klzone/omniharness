@@ -87,20 +87,20 @@ fn standard_profile_creates_nothing_at_all() {
 }
 
 #[test]
-fn discipline_materializes_full_asset_set_on_empty_root() {
+fn professional_materializes_full_asset_set_on_empty_root() {
     let fx = Fixture::new("full");
     let repo = Fixture::repo();
-    let report = profile_assets::materialize(&fx.scope("discipline", Some(&repo)), "omnidesk-base")
-        .expect("discipline 装配应成功");
+    let report = profile_assets::materialize(&fx.scope("professional", Some(&repo)), "omnidesk-base")
+        .expect("professional 装配应成功");
     assert!(!report.standard);
     assert_eq!(report.label, "纪检专业");
 
     // 配置与补丁落在 DSH_HOME。
-    let profile_dir = fx.dsh_home.join("profiles/discipline");
+    let profile_dir = fx.dsh_home.join("profiles/professional");
     assert!(profile_dir.join("package.json").is_file());
     assert!(profile_dir.join("cordis.patch.yml").is_file());
     // 场景声明与规则包落在应用数据根。
-    let app_profile = fx.app_root.join("profiles/discipline");
+    let app_profile = fx.app_root.join("profiles/professional");
     assert!(app_profile.join("decl.yml").is_file());
     assert!(app_profile.join("rules.json").is_file());
     assert!(app_profile.join(profile_assets::ASSET_STATE_FILE).is_file());
@@ -127,7 +127,7 @@ fn discipline_materializes_full_asset_set_on_empty_root() {
             .join("skills")
             .join(name)
             .join("references/README.md");
-        if repo.join("templates/discipline").is_dir() {
+        if repo.join("templates/professional").is_dir() {
             assert!(readme.is_file(), "缺少 references/README.md：{}", readme.display());
         }
     }
@@ -145,13 +145,13 @@ fn discipline_materializes_full_asset_set_on_empty_root() {
 fn second_run_rewrites_nothing() {
     let fx = Fixture::new("idem");
     let repo = Fixture::repo();
-    profile_assets::materialize(&fx.scope("discipline", Some(&repo)), "omnidesk-base").unwrap();
-    let rules = fx.app_root.join("profiles/discipline/rules.json");
+    profile_assets::materialize(&fx.scope("professional", Some(&repo)), "omnidesk-base").unwrap();
+    let rules = fx.app_root.join("profiles/professional/rules.json");
     let before = fs::read(&rules).unwrap();
     let mtime_before = fs::metadata(&rules).unwrap().modified().unwrap();
 
     let second =
-        profile_assets::materialize(&fx.scope("discipline", Some(&repo)), "omnidesk-base").unwrap();
+        profile_assets::materialize(&fx.scope("professional", Some(&repo)), "omnidesk-base").unwrap();
     assert_eq!(status_of(&second, "rules.json"), "unchanged");
     assert_eq!(status_of(&second, "package.json"), "unchanged");
     assert_eq!(fs::read(&rules).unwrap(), before);
@@ -169,12 +169,12 @@ fn second_run_rewrites_nothing() {
 fn user_edit_is_preserved_and_reported_as_drift() {
     let fx = Fixture::new("drift");
     let repo = Fixture::repo();
-    profile_assets::materialize(&fx.scope("discipline", Some(&repo)), "omnidesk-base").unwrap();
-    let rules = fx.app_root.join("profiles/discipline/rules.json");
+    profile_assets::materialize(&fx.scope("professional", Some(&repo)), "omnidesk-base").unwrap();
+    let rules = fx.app_root.join("profiles/professional/rules.json");
     fs::write(&rules, "{\"mine\": true}\n").unwrap();
 
     let report =
-        profile_assets::materialize(&fx.scope("discipline", Some(&repo)), "omnidesk-base").unwrap();
+        profile_assets::materialize(&fx.scope("professional", Some(&repo)), "omnidesk-base").unwrap();
     assert_eq!(status_of(&report, "rules.json"), "drift");
     assert_eq!(fs::read_to_string(&rules).unwrap(), "{\"mine\": true}\n");
     assert!(report
@@ -187,12 +187,12 @@ fn user_edit_is_preserved_and_reported_as_drift() {
 fn deleted_skill_is_healed_on_next_run() {
     let fx = Fixture::new("heal");
     let repo = Fixture::repo();
-    profile_assets::materialize(&fx.scope("discipline", Some(&repo)), "omnidesk-base").unwrap();
+    profile_assets::materialize(&fx.scope("professional", Some(&repo)), "omnidesk-base").unwrap();
     let skill = fx.dsh_home.join("skills/memory-agent");
     fs::remove_dir_all(&skill).unwrap();
 
     let report =
-        profile_assets::materialize(&fx.scope("discipline", Some(&repo)), "omnidesk-base").unwrap();
+        profile_assets::materialize(&fx.scope("professional", Some(&repo)), "omnidesk-base").unwrap();
     assert!(skill.join("SKILL.md").is_file(), "被删的 Skill 应补回");
     assert_eq!(status_of(&report, "skill:memory-agent"), "created");
 }
@@ -201,7 +201,7 @@ fn deleted_skill_is_healed_on_next_run() {
 fn inspect_reports_without_writing() {
     let fx = Fixture::new("inspect");
     let repo = Fixture::repo();
-    let view = profile_assets::inspect(&fx.scope("discipline", Some(&repo)), "omnidesk-base")
+    let view = profile_assets::inspect(&fx.scope("professional", Some(&repo)), "omnidesk-base")
         .expect("巡检应成功");
     assert!(!view.standard);
     assert!(!view.items.is_empty());
@@ -322,7 +322,7 @@ fn custom_profile_materializes_bound_skills_only() {
 fn embedded_seed_fills_skills_without_repo() {
     let fx = Fixture::new("embedded");
     let report =
-        profile_assets::materialize(&fx.scope("discipline", None), "omnidesk-base")
+        profile_assets::materialize(&fx.scope("professional", None), "omnidesk-base")
             .expect("无仓库根时装配也应成功");
     assert!(!report.standard);
     assert!(
@@ -355,7 +355,7 @@ fn embedded_seed_fills_skills_without_repo() {
     }
     // 再跑一次：全部 unchanged，且不覆盖。
     let again =
-        profile_assets::materialize(&fx.scope("discipline", None), "omnidesk-base").unwrap();
+        profile_assets::materialize(&fx.scope("professional", None), "omnidesk-base").unwrap();
     assert_eq!(status_of(&again, "skill:memory-agent"), "unchanged");
 }
 
@@ -381,7 +381,7 @@ fn embedded_seed_matches_repo_sources_byte_for_byte() {
         );
     }
     let roots = [
-        ("templates", "templates/discipline"),
+        ("templates", "templates/professional"),
         ("writing-style", "knowledge/writing-style"),
         ("excellent-cases", "knowledge/excellent-cases"),
     ];
@@ -408,10 +408,10 @@ fn embedded_seed_matches_repo_sources_byte_for_byte() {
 #[test]
 fn embedded_skill_user_edit_is_not_overwritten() {
     let fx = Fixture::new("embedded-drift");
-    profile_assets::materialize(&fx.scope("discipline", None), "omnidesk-base").unwrap();
+    profile_assets::materialize(&fx.scope("professional", None), "omnidesk-base").unwrap();
     let skill = fx.dsh_home.join("skills/memory-agent/SKILL.md");
     fs::write(&skill, "# 我自己改的\n").unwrap();
-    let report = profile_assets::materialize(&fx.scope("discipline", None), "omnidesk-base").unwrap();
+    let report = profile_assets::materialize(&fx.scope("professional", None), "omnidesk-base").unwrap();
     assert_eq!(status_of(&report, "skill:memory-agent"), "drift");
     assert_eq!(fs::read_to_string(&skill).unwrap(), "# 我自己改的\n");
 }
@@ -421,7 +421,7 @@ fn embedded_skill_user_edit_is_not_overwritten() {
 #[test]
 fn inspect_without_repo_expects_embedded_seed() {
     let fx = Fixture::new("embedded-inspect");
-    let view = profile_assets::inspect(&fx.scope("discipline", None), "omnidesk-base").unwrap();
+    let view = profile_assets::inspect(&fx.scope("professional", None), "omnidesk-base").unwrap();
     assert!(view.repo_missing.is_none(), "{:?}", view.repo_missing);
     assert_eq!(status_of(&view, "skill:memory-agent"), "missing");
     assert!(!fx.dsh_home.exists(), "巡检不能写盘");
@@ -432,17 +432,17 @@ fn inspect_without_repo_expects_embedded_seed() {
 fn inspect_detects_edited_skill_body() {
     let fx = Fixture::new("inspect-skill-drift");
     let repo = Fixture::repo();
-    profile_assets::materialize(&fx.scope("discipline", Some(&repo)), "omnidesk-base").unwrap();
+    profile_assets::materialize(&fx.scope("professional", Some(&repo)), "omnidesk-base").unwrap();
     let skill = fx.dsh_home.join("skills/memory-agent/SKILL.md");
     assert_eq!(
         status_of(
-            &profile_assets::inspect(&fx.scope("discipline", Some(&repo)), "omnidesk-base").unwrap(),
+            &profile_assets::inspect(&fx.scope("professional", Some(&repo)), "omnidesk-base").unwrap(),
             "skill:memory-agent"
         ),
         "ready"
     );
     fs::write(&skill, "# 我自己改的\n").unwrap();
-    let view = profile_assets::inspect(&fx.scope("discipline", Some(&repo)), "omnidesk-base").unwrap();
+    let view = profile_assets::inspect(&fx.scope("professional", Some(&repo)), "omnidesk-base").unwrap();
     assert_eq!(status_of(&view, "skill:memory-agent"), "drift");
     // 巡检仍然不写盘：内容原样。
     assert_eq!(fs::read_to_string(&skill).unwrap(), "# 我自己改的\n");
@@ -453,13 +453,13 @@ fn inspect_detects_edited_skill_body() {
 fn repair_fills_missing_and_backs_up_drift() {
     let fx = Fixture::new("repair-missing");
     let repo = Fixture::repo();
-    profile_assets::materialize(&fx.scope("discipline", Some(&repo)), "omnidesk-base").unwrap();
+    profile_assets::materialize(&fx.scope("professional", Some(&repo)), "omnidesk-base").unwrap();
     fs::remove_dir_all(fx.dsh_home.join("skills/memory-agent")).unwrap();
-    let rules = fx.app_root.join("profiles/discipline/rules.json");
+    let rules = fx.app_root.join("profiles/professional/rules.json");
     fs::write(&rules, "{\"mine\": true}\n").unwrap();
 
     let report =
-        profile_assets::materialize_with(&fx.scope("discipline", Some(&repo)), "omnidesk-base", true)
+        profile_assets::materialize_with(&fx.scope("professional", Some(&repo)), "omnidesk-base", true)
             .unwrap();
     assert_eq!(
         status_of(&report, "skill:memory-agent"),
@@ -498,7 +498,7 @@ fn repair_standard_profile_still_writes_nothing() {
 fn switching_back_to_standard_parks_managed_skills() {
     let fx = Fixture::new("park-on-standard");
     let repo = Fixture::repo();
-    profile_assets::materialize(&fx.scope("discipline", Some(&repo)), "omnidesk-base").unwrap();
+    profile_assets::materialize(&fx.scope("professional", Some(&repo)), "omnidesk-base").unwrap();
 
     let skills_root = fx.dsh_home.join("skills");
     let registry = skills_root.join(profile_assets::MANAGED_SKILLS_FILE);
@@ -546,7 +546,7 @@ fn switching_back_to_standard_parks_managed_skills() {
 fn switching_back_to_profile_returns_parked_skills() {
     let fx = Fixture::new("return-parked");
     let repo = Fixture::repo();
-    profile_assets::materialize(&fx.scope("discipline", Some(&repo)), "omnidesk-base").unwrap();
+    profile_assets::materialize(&fx.scope("professional", Some(&repo)), "omnidesk-base").unwrap();
     profile_assets::reconcile_managed_skills(
         &fx.scope("omnidesk-base", Some(&repo)),
         "omnidesk-base",
@@ -554,7 +554,7 @@ fn switching_back_to_profile_returns_parked_skills() {
     .unwrap();
 
     let report = profile_assets::reconcile_managed_skills(
-        &fx.scope("discipline", Some(&repo)),
+        &fx.scope("professional", Some(&repo)),
         "omnidesk-base",
     )
     .unwrap();
@@ -569,7 +569,7 @@ fn switching_back_to_profile_returns_parked_skills() {
     }
 
     // 归位后装配是幂等的：不再改写用户文件。
-    let again = profile_assets::materialize(&fx.scope("discipline", Some(&repo)), "omnidesk-base")
+    let again = profile_assets::materialize(&fx.scope("professional", Some(&repo)), "omnidesk-base")
         .unwrap();
     assert!(
         again
@@ -587,7 +587,7 @@ fn switching_back_to_profile_returns_parked_skills() {
 fn parked_skill_keeps_user_edit_after_return() {
     let fx = Fixture::new("park-keeps-edit");
     let repo = Fixture::repo();
-    profile_assets::materialize(&fx.scope("discipline", Some(&repo)), "omnidesk-base").unwrap();
+    profile_assets::materialize(&fx.scope("professional", Some(&repo)), "omnidesk-base").unwrap();
     let skill = fx.dsh_home.join("skills/memory-agent/SKILL.md");
     fs::write(&skill, "# 用户自己的版本\n").unwrap();
 
@@ -599,11 +599,11 @@ fn parked_skill_keeps_user_edit_after_return() {
     assert!(!skill.exists(), "应已移入停放区");
 
     profile_assets::reconcile_managed_skills(
-        &fx.scope("discipline", Some(&repo)),
+        &fx.scope("professional", Some(&repo)),
         "omnidesk-base",
     )
     .unwrap();
-    profile_assets::materialize(&fx.scope("discipline", Some(&repo)), "omnidesk-base").unwrap();
+    profile_assets::materialize(&fx.scope("professional", Some(&repo)), "omnidesk-base").unwrap();
     assert_eq!(
         fs::read_to_string(&skill).unwrap(),
         "# 用户自己的版本\n",

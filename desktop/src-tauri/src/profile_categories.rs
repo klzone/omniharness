@@ -19,8 +19,8 @@ use std::path::{Path, PathBuf};
 pub const PROFILE_CATEGORIES_SCHEMA: &str = "omnidesk.profile-categories.v1";
 pub const PROFILE_CATEGORIES_FILE: &str = "categories.json";
 
-const EMBEDDED_DISCIPLINE: &str =
-    include_str!("../../../samples/profiles/discipline.categories.json");
+const EMBEDDED_PROFESSIONAL: &str =
+    include_str!("../../../samples/profiles/professional.categories.json");
 
 /// `profiles/<name>/categories.json` 的磁盘格式。
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -51,7 +51,7 @@ pub fn path(app_root: &Path, profile: &str) -> PathBuf {
 /// 出厂 Profile 的分类清单（编译期嵌入，分发后的二进制里也有）。
 pub fn embedded_for(profile: &str) -> Option<&'static str> {
     match profile {
-        "discipline" => Some(EMBEDDED_DISCIPLINE),
+        "professional" => Some(EMBEDDED_PROFESSIONAL),
         _ => None,
     }
 }
@@ -199,18 +199,18 @@ mod tests {
     #[test]
     fn broken_file_is_rejected() {
         let app = temp_app("broken");
-        let file = path(app_root(&app), "discipline");
+        let file = path(app_root(&app), "professional");
         fs::create_dir_all(file.parent().unwrap()).unwrap();
         fs::write(&file, "{ not json").unwrap();
-        let err = load(app_root(&app), "discipline").unwrap_err();
+        let err = load(app_root(&app), "professional").unwrap_err();
         assert!(err.contains("解析失败"), "{}", err);
 
         fs::write(
             &file,
-            r#"{"schema":"other","profile":"discipline","categories":[]}"#,
+            r#"{"schema":"other","profile":"professional","categories":[]}"#,
         )
         .unwrap();
-        let err = load(app_root(&app), "discipline").unwrap_err();
+        let err = load(app_root(&app), "professional").unwrap_err();
         assert!(err.contains("schema"), "{}", err);
 
         fs::write(
@@ -221,28 +221,28 @@ mod tests {
             ),
         )
         .unwrap();
-        let err = load(app_root(&app), "discipline").unwrap_err();
+        let err = load(app_root(&app), "professional").unwrap_err();
         assert!(err.contains("归属不符"), "{}", err);
     }
 
     #[test]
     fn switching_to_standard_leaves_only_plain_and_writes_no_profile_file() {
         let app = temp_app("standard");
-        // 先切到 discipline：出厂清单 → 四类，并落盘。
-        let first = apply_for_switch(&app, None, Some("discipline"), "omnidesk-base").unwrap();
+        // 先切到 professional：出厂清单 → 四类，并落盘。
+        let first = apply_for_switch(&app, None, Some("professional"), "omnidesk-base").unwrap();
         assert_eq!(first.source, "embedded");
         assert_eq!(first.categories.len(), 4);
-        assert!(path(app_root(&app), "discipline").is_file());
+        assert!(path(app_root(&app), "professional").is_file());
 
         // 再切回基础标准：只剩未分类，且不再写任何 Profile 文件。
-        let before = fs::read_to_string(path(app_root(&app), "discipline")).unwrap();
-        let back = apply_for_switch(&app, Some("discipline"), None, "omnidesk-base").unwrap();
+        let before = fs::read_to_string(path(app_root(&app), "professional")).unwrap();
+        let back = apply_for_switch(&app, Some("professional"), None, "omnidesk-base").unwrap();
         assert_eq!(back.source, "standard");
-        assert_eq!(back.saved_to.as_deref(), Some("discipline"));
+        assert_eq!(back.saved_to.as_deref(), Some("professional"));
         assert_eq!(back.categories.len(), 1);
         assert_eq!(back.categories[0].key, "plain");
         assert_eq!(
-            fs::read_to_string(path(app_root(&app), "discipline")).unwrap(),
+            fs::read_to_string(path(app_root(&app), "professional")).unwrap(),
             before,
             "切走只回存，不改写内容"
         );
@@ -256,7 +256,7 @@ mod tests {
     #[test]
     fn user_edits_survive_a_round_trip() {
         let app = temp_app("roundtrip");
-        apply_for_switch(&app, None, Some("discipline"), "omnidesk-base").unwrap();
+        apply_for_switch(&app, None, Some("professional"), "omnidesk-base").unwrap();
         let mut edited = settings::load(&app.config).unwrap().thread_categories;
         edited[1].label = "本周记录".into();
         edited.push(ThreadCategory {
@@ -267,10 +267,10 @@ mod tests {
         });
         settings::set_thread_categories(&app, edited.clone()).unwrap();
 
-        apply_for_switch(&app, Some("discipline"), None, "omnidesk-base").unwrap();
+        apply_for_switch(&app, Some("professional"), None, "omnidesk-base").unwrap();
         assert_eq!(settings::load(&app.config).unwrap().thread_categories.len(), 1);
 
-        let back = apply_for_switch(&app, None, Some("discipline"), "omnidesk-base").unwrap();
+        let back = apply_for_switch(&app, None, Some("professional"), "omnidesk-base").unwrap();
         assert_eq!(back.source, "file");
         assert_eq!(back.categories, edited, "切回来必须原地恢复用户改过的表");
     }
@@ -278,8 +278,8 @@ mod tests {
     #[test]
     fn custom_profile_inherits_current_table_once() {
         let app = temp_app("inherit");
-        apply_for_switch(&app, None, Some("discipline"), "omnidesk-base").unwrap();
-        let first = apply_for_switch(&app, Some("discipline"), Some("mine"), "omnidesk-base").unwrap();
+        apply_for_switch(&app, None, Some("professional"), "omnidesk-base").unwrap();
+        let first = apply_for_switch(&app, Some("professional"), Some("mine"), "omnidesk-base").unwrap();
         assert_eq!(first.source, "inherited");
         assert_eq!(first.categories.len(), 4);
         assert!(path(app_root(&app), "mine").is_file(), "继承后要落盘");

@@ -146,7 +146,7 @@ def main() -> int:
     check("types_receipt", "PeriodReviewReceipt" in types)
     check("types_read", "PeriodReviewRead" in types)
 
-    rules = (REPO / "samples" / "profiles" / "discipline.rules.json").read_text(encoding="utf-8")
+    rules = (REPO / "samples" / "profiles" / "professional.rules.json").read_text(encoding="utf-8")
     check("rules_binding", '"weekly-period-review"' in rules and '"period-review"' in rules)
     check("rules_weekly_report_kept", '"weekly-report"' in rules and '"memory-report"' in rules)
 

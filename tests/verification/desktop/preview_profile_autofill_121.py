@@ -155,7 +155,7 @@ def main() -> int:
             "OMNIDESK_DSH_CLI": str(cli),
         },
     )
-    dsh = root / "dsh-home" / "profiles" / "discipline"
+    dsh = root / "dsh-home" / "profiles" / "professional"
     plugin = dsh / "node_modules/@deepseek-ai/dsh-skill-office"
     try:
         session.prepare()
@@ -171,9 +171,9 @@ def main() -> int:
 
         # --- 路径 1：开关默认开启 → 后台自动补齐 -------------------------
         facts["checks"]["popover_opened"] = open_profile_popover(xs, pid, geo)
-        facts["checks"]["picked_discipline"] = pick_profile(xs, pid, "纪检专业", geo)
+        facts["checks"]["picked_professional"] = pick_profile(xs, pid, "纪检专业", geo)
         facts["checks"]["switch_saved"] = bool(
-            wait_for(lambda: (read_settings(root) or {}).get("engine_profile") == "discipline", 45.0, 0.5)
+            wait_for(lambda: (read_settings(root) or {}).get("engine_profile") == "professional", 45.0, 0.5)
         )
         # 切换回执要当场说明「已在后台补齐」，用户才知道不用再点。
         facts["checks"]["receipt_says_background"] = bool(
@@ -224,9 +224,9 @@ def main() -> int:
             wait_for(lambda: (read_settings(root) or {}).get("engine_profile") is None, 30.0, 0.5)
         )
         facts["checks"]["popover_reopened"] = open_profile_popover(xs, pid, geo)
-        facts["checks"]["picked_discipline_again"] = pick_profile(xs, pid, "纪检专业", geo)
+        facts["checks"]["picked_professional_again"] = pick_profile(xs, pid, "纪检专业", geo)
         facts["checks"]["switched_again"] = bool(
-            wait_for(lambda: (read_settings(root) or {}).get("engine_profile") == "discipline", 45.0, 0.5)
+            wait_for(lambda: (read_settings(root) or {}).get("engine_profile") == "professional", 45.0, 0.5)
         )
         # 关掉开关时不许再自作主张联网：回执不出现「后台」，缺件卡留在界面上。
         time.sleep(6.0)

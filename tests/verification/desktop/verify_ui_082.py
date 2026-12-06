@@ -5,8 +5,8 @@
 1. S6 Profile 徽标、白名单与切换：
    - 默认模式显示「基础标准 (omnidesk-base)」且本次实际使用为 omnidesk-base；
    - 弹层文案断言无 dsh-profile- 技术包名泄漏；
-   - 点击「纪检专业」弹出「切换到「纪检专业」？」确认框，此时截图 profile-discipline.png；
-   - 点击确认后落盘断言 settings.v1.json 中 engine_profile == "discipline"；
+   - 点击「纪检专业」弹出「切换到「纪检专业」？」确认框，此时截图 profile-professional.png；
+   - 点击确认后落盘断言 settings.v1.json 中 engine_profile == "professional"；
    - 重新打开弹层断言选中态与提示信息正确。
 2. S7 TurnRail 悬停卡与无障碍：
    - 指针移到真实刻度 (x≈1298, y≈503)，断言预览卡浮现，截图 turnrail-card.png；
@@ -277,7 +277,7 @@ def main() -> int:
         xs.click(396, 164, settle=1.2)
 
         # 此时断言出现确认框「切换到「纪检专业」？」并截图
-        shot_disc = EVID / "profile-discipline.png"
+        shot_disc = EVID / "profile-professional.png"
         xs.shot(shot_disc)
 
         labels_confirm = "\n".join(ax.labels())
@@ -299,17 +299,17 @@ def main() -> int:
             xs.click(505, 145, settle=1.2)
         time.sleep(1.8)
 
-        # 断言 settings.v1.json 已写入 discipline
+        # 断言 settings.v1.json 已写入 professional
         saved_settings = json.loads(cfg_file.read_text(encoding="utf-8"))
         saved_profile = saved_settings.get("engine_profile")
-        check("settings_saved_discipline", saved_profile == "discipline", saved_profile, "配置已成功保存为 discipline")
+        check("settings_saved_professional", saved_profile == "professional", saved_profile, "配置已成功保存为 professional")
 
         # 重新点击 Profile 徽标，验证已选择纪检专业
         badge_pt2 = (285, 32)
         xs.click(*badge_pt2, settle=1.5)
         labels_reopened = "\n".join(ax.labels())
         has_saved_disc_hint = "纪检专业" in labels_reopened or ax.has_text("纪检专业")
-        check("reopened_shows_discipline_effective", has_saved_disc_hint, has_saved_disc_hint, "弹层显示当前生效为纪检专业")
+        check("reopened_shows_professional_effective", has_saved_disc_hint, has_saved_disc_hint, "弹层显示当前生效为纪检专业")
 
         # 点击空白处关闭弹层
         xs.click(700, 500, settle=1.0)

@@ -281,8 +281,8 @@ def main(argv: list[str]) -> int:
             "engine_profile_after": saved,
             "expect": "设置文件 engine_profile 写入所选 Profile；界面出现回执",
         }
-        if saved != "discipline":
-            raise RuntimeError(f"设置文件未写入 discipline，实际为 {saved!r}")
+        if saved != "professional":
+            raise RuntimeError(f"设置文件未写入 professional，实际为 {saved!r}")
         # 回执是一段 <p role="status">，WebKit 在这台机器上不一定把它挂进无障碍树，
         # 因此以「徽标已换成专业」作为界面证据，回执文本只记录不强制。
         labels_after = "\n".join(ax.labels())

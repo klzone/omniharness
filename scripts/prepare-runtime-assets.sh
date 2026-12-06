@@ -42,7 +42,7 @@ say "裁剪完成：$(find "$RUNTIME" -type f | wc -l | tr -d ' ') 个文件"
 # seed 每次重建：Profile 的 node_modules 要按当前清单重装，残留的旧依赖会让人
 # 以为包已经更新，实际跑的还是上一版插件。
 rm -rf "$SEED"
-for profile in omnidesk-base web discipline; do
+for profile in omnidesk-base web professional; do
   mkdir -p "$SEED/profiles/$profile"
   cp "$ROOT/samples/profiles/$profile.profile.json" "$SEED/profiles/$profile/package.json"
   cp "$ROOT/samples/profiles/$profile.profile.patch.yml" "$SEED/profiles/$profile/cordis.patch.yml"

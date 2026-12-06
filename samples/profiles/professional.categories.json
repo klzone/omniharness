@@ -1,6 +1,6 @@
 {
   "schema": "omnidesk.profile-categories.v1",
-  "profile": "discipline",
+  "profile": "professional",
   "categories": [
     {
       "key": "plain",

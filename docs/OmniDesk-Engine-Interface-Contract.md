@@ -469,7 +469,7 @@ capability_state: protocol_visible | implementation_supported | verified | parti
 3. **不读取、打印、复制或修改任何凭证**（`.credentials.yaml` 绝不触碰）。
 4. **不接触仓库外个人数据**；不接入正式 234 份制度库。
 5. **案件材料、案件线索或未公开调查信息禁止进入个人 AI 系统。**
-6. **不提交、不推送、不打标签**（tag 仅 `discipline-v0.2`）。
+6. **不提交、不推送、不打标签**（tag 仅 `professional-v0.2`）。
 7. **不覆盖**现有用户修改。
 8. 不新增完整运行时模块、协议客户端、数据库迁移或依赖项。
 9. 不启动模型调用，不测试凭证，不运行新的在线协议探测。
@@ -536,7 +536,7 @@ capability_state: protocol_visible | implementation_supported | verified | parti
 | 适配器原型 | **已完成**（`engine/omnidesk_engine/`；证据见交付报告） |
 | 独立 GUI | **未开始** |
 | 正式制度库接入 | **未授权** |
-| 发布标签 | **未创建**（仅 `discipline-v0.2`，仍需用户明确批准） |
+| 发布标签 | **未创建**（仅 `professional-v0.2`，仍需用户明确批准） |
 
 ---
 

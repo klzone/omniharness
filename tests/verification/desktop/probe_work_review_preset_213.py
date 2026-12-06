@@ -28,12 +28,12 @@ ZSTD = Path("/opt/homebrew/bin/zstd")
 
 def main() -> int:
     root = H.new_root("har213")
-    profile_dir = root["dsh_home"] / "profiles" / "discipline"
+    profile_dir = root["dsh_home"] / "profiles" / "professional"
     profile_dir.mkdir(parents=True)
     (profile_dir / "package.json").write_text(
         json.dumps(
             {
-                "name": "dsh-profile-discipline",
+                "name": "dsh-profile-professional",
                 "private": True,
                 "dsh": {"profile": {"bundles": ["@deepseek-ai/dsh-base", "@deepseek-ai/dsh-web-app"]}},
             }
@@ -41,7 +41,7 @@ def main() -> int:
         encoding="utf-8",
     )
 
-    block = (REPO / "samples/profiles/discipline.profile.patch.yml").read_text(encoding="utf-8")
+    block = (REPO / "samples/profiles/professional.profile.patch.yml").read_text(encoding="utf-8")
     match = re.search(
         r"- insert:\n(    - id: preset-work-review-core.*?)(?:^# 检索收敛规则|\Z)",
         block,
@@ -53,7 +53,7 @@ def main() -> int:
     (profile_dir / "cordis.patch.yml").write_text(match.group(0).rstrip() + "\n", encoding="utf-8")
     base_url, ctl, server = start_mock()
     overlay = H.write_overlay(root, "route", H.web_overlay_text(base_url))
-    adapter = H.make_web_adapter(root, [overlay], profile="discipline")
+    adapter = H.make_web_adapter(root, [overlay], profile="professional")
     facts: dict = {"result": "fail"}
     try:
         adapter.initialize()

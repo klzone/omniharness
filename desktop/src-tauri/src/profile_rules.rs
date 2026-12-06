@@ -52,9 +52,9 @@ pub const MAX_SKILL_BINDINGS_PER_SCENE: usize = 3;
 /// 规则资产文件名（位于 `<应用数据根>/profiles/<Profile 名>/` 下）。
 pub const PROFILE_RULES_FILE: &str = "rules.json";
 /// OD-ARCH-106 之前的单文件落点，只用于一次性兼容迁移（不删除、不覆盖）。
-pub const LEGACY_PROFILE_RULES_FILE: &str = "discipline.rules.json";
+pub const LEGACY_PROFILE_RULES_FILE: &str = "professional.rules.json";
 /// 仓库内出厂默认规则包。编译期嵌入，仅由用户显式「安装/恢复默认」时写出。
-pub const DEFAULT_RULES_JSON: &str = include_str!("../../../samples/profiles/discipline.rules.json");
+pub const DEFAULT_RULES_JSON: &str = include_str!("../../../samples/profiles/professional.rules.json");
 
 const MAX_FILE_BYTES: usize = 128 * 1024;
 const MAX_KEYWORDS: usize = 200;
@@ -824,7 +824,7 @@ pub fn masked_differs(original: &str, masked: &str) -> bool {
 mod tests {
     use super::*;
 
-    fn discipline() -> ProfileRules {
+    fn professional() -> ProfileRules {
         parse_rules(DEFAULT_RULES_JSON).expect("出厂默认规则包必须能解析")
     }
 
@@ -838,9 +838,9 @@ mod tests {
 
     #[test]
     fn default_pack_is_valid_and_has_expected_shape() {
-        let rules = discipline();
+        let rules = professional();
         assert_eq!(rules.schema, PROFILE_RULES_SCHEMA);
-        assert_eq!(rules.profile, "discipline");
+        assert_eq!(rules.profile, "professional");
         // OD-HAR-203：v3 出厂规则声明首个 Agent；声明不改变运行行为。
         let work_review = rules.agents.get("work-review").expect("work-review 必须已声明");
         assert_eq!(work_review.label, "工作记录复盘");
@@ -905,7 +905,7 @@ mod tests {
     // OD-HAR-203：Agent 声明的确定性校验。
     #[test]
     fn agent_declarations_are_validated() {
-        let mut rules = discipline();
+        let mut rules = professional();
         let mut agent = AgentDecl {
             label: "测试角色".to_string(),
             scenes: vec!["weekly".to_string()],
@@ -916,13 +916,13 @@ mod tests {
         rules.agents.insert("test-agent".to_string(), agent.clone());
         assert!(rules.validate().unwrap_err().contains("不在 scenes"));
 
-        let mut rules = discipline();
+        let mut rules = professional();
         agent.scenes = vec!["weekly".to_string(), "weekly-note".to_string()];
         agent.skills = vec!["memory-agent".to_string(), "Bad Name".to_string()];
         rules.agents.insert("test-agent".to_string(), agent);
         assert!(rules.validate().unwrap_err().contains("名字不合法"));
 
-        let mut rules = discipline();
+        let mut rules = professional();
         rules.agents.insert(
             "test-agent".to_string(),
             AgentDecl {
@@ -940,7 +940,7 @@ mod tests {
     fn v2_rules_load_without_agents() {
         let text = r#"{
   "schema": "omnidesk.profile-rules.v2",
-  "profile": "discipline",
+  "profile": "professional",
   "global": {"writing_rules": ["先核对事实"], "redline_keywords": ["秘密"]},
   "scenes": {"weekly": {"rules": "整理周报", "sections": "概述"}},
   "skill_bindings": {"weekly": {"skills": ["memory-agent"], "max_injected": 1}}
@@ -964,7 +964,7 @@ mod tests {
 
     #[test]
     fn mask_keeps_first_three_and_last_two() {
-        let policy = RulePolicy::from_rules(&discipline());
+        let policy = RulePolicy::from_rules(&professional());
         let (masked, counts) = mask_privacy("证件 110101199003077777 电话 13800138000", &policy);
         assert_eq!(counts.id_card, 1);
         assert_eq!(counts.phone, 1);
@@ -977,7 +977,7 @@ mod tests {
 
     #[test]
     fn mask_handles_x_suffix_and_ignores_other_runs() {
-        let policy = RulePolicy::from_rules(&discipline());
+        let policy = RulePolicy::from_rules(&professional());
         let (masked, counts) = mask_privacy("11010119900307777X 12345678901 123456789", &policy);
         assert_eq!(counts.id_card, 1);
         assert_eq!(counts.phone, 0, "1 开头的 11 位才按手机号处理");
@@ -987,7 +987,7 @@ mod tests {
 
     #[test]
     fn reject_mode_leaves_text_untouched() {
-        let mut rules = discipline();
+        let mut rules = professional();
         rules.global.privacy.id_card = "reject".to_string();
         rules.global.privacy.phone = "reject".to_string();
         let policy = RulePolicy::from_rules(&rules);
@@ -1002,10 +1002,10 @@ mod tests {
     #[test]
     fn damaged_json_is_an_error_not_a_silent_reset() {
         assert!(parse_rules("{").is_err());
-        let mut wrong = discipline();
+        let mut wrong = professional();
         wrong.schema = "omnidesk.profile-rules.v0".to_string();
         assert!(wrong.validate().is_err());
-        let mut bad_skill = discipline();
+        let mut bad_skill = professional();
         bad_skill.skill_bindings.insert(
             "weekly".to_string(),
             SceneSkillBinding {
@@ -1016,10 +1016,10 @@ mod tests {
             },
         );
         assert!(bad_skill.validate().is_err());
-        let mut bad_mode = discipline();
+        let mut bad_mode = professional();
         bad_mode.global.privacy.phone = "ignore".to_string();
         assert!(bad_mode.validate().is_err());
-        let mut bad_thinking = discipline();
+        let mut bad_thinking = professional();
         bad_thinking.scenes.get_mut("weekly").unwrap().thinking = "turbo".to_string();
         assert!(bad_thinking.validate().is_err());
     }
@@ -1053,7 +1053,7 @@ mod tests {
     fn v1_rules_without_skill_bindings_parses_and_validates() {
         let v1_json = r#"{
             "schema": "omnidesk.profile-rules.v1",
-            "profile": "discipline",
+            "profile": "professional",
             "global": {},
             "scenes": {}
         }"#;
@@ -1084,23 +1084,23 @@ mod tests {
         assert!(!migrate_legacy_rules(&root, "omnidesk-base", "omnidesk-base").unwrap());
         assert!(!root.join("omnidesk-base").exists());
 
-        assert!(migrate_legacy_rules(&root, "discipline", "omnidesk-base").unwrap());
-        let target = rules_path(&root.join("discipline"));
+        assert!(migrate_legacy_rules(&root, "professional", "omnidesk-base").unwrap());
+        let target = rules_path(&root.join("professional"));
         assert_eq!(std::fs::read_to_string(&target).unwrap(), DEFAULT_RULES_JSON);
         // 旧文件保留，作为迁移前备份。
         assert!(legacy.is_file());
 
         // 新位置已有文件：不再覆盖用户改动。
         std::fs::write(&target, r#"{"schema":"omnidesk.profile-rules.v1","profile":"用户改过","global":{},"scenes":{}}"#).unwrap();
-        assert!(!migrate_legacy_rules(&root, "discipline", "omnidesk-base").unwrap());
+        assert!(!migrate_legacy_rules(&root, "professional", "omnidesk-base").unwrap());
         assert!(std::fs::read_to_string(&target).unwrap().contains("用户改过"));
 
         // 坏文件不搬：宁可如实报错，也不把解析不过的内容复制进新位置。
         std::fs::write(&target, "{ not json").unwrap();
         std::fs::write(&legacy, "{ not json").unwrap();
-        let _ = std::fs::remove_dir_all(root.join("discipline"));
-        assert!(migrate_legacy_rules(&root, "discipline", "omnidesk-base").is_err());
-        assert!(!rules_path(&root.join("discipline")).exists());
+        let _ = std::fs::remove_dir_all(root.join("professional"));
+        assert!(migrate_legacy_rules(&root, "professional", "omnidesk-base").is_err());
+        assert!(!rules_path(&root.join("professional")).exists());
         let _ = std::fs::remove_dir_all(&root);
     }
 

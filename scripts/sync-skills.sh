@@ -30,7 +30,7 @@ PROJECT_ROOT="$(dirname "$SCRIPT_DIR")"
 SOURCE_DIR="$PROJECT_ROOT/skills"
 
 # 写作资产权威源：仓库内的 templates/ 与 knowledge/。
-ASSET_TEMPLATE_SRC="$PROJECT_ROOT/templates/discipline"
+ASSET_TEMPLATE_SRC="$PROJECT_ROOT/templates/professional"
 ASSET_STYLE_SRC="$PROJECT_ROOT/knowledge/writing-style"
 ASSET_CASES_SRC="$PROJECT_ROOT/knowledge/excellent-cases"
 # 需要挂载写作资产的 Skill（在各自目标目录内生成 references/）。
@@ -334,7 +334,7 @@ materialize_assets() {
     '' \
     '| 运行时路径 | 仓库权威源 |' \
     '| --- | --- |' \
-    '| references/templates/ | templates/discipline/ |' \
+    '| references/templates/ | templates/professional/ |' \
     '| references/writing-style/ | knowledge/writing-style/ |' \
     '| references/excellent-cases/ | knowledge/excellent-cases/ |' \
     '' \

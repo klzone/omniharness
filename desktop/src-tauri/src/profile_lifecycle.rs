@@ -1,7 +1,7 @@
 //! 自定义 Profile 生命周期（OD-ARCH-109 补充：新建 / 复制 / 移除）。
 //!
 //! 产品口径：OmniDesk 是干净底座，Profile 是定制工作台。除了出厂 Profile
-//! （discipline）由 `profile_assets` 自动装配，用户还要能自己造一个 Profile，
+//! （professional）由 `profile_assets` 自动装配，用户还要能自己造一个 Profile，
 //! 从基础标准起手、或复制现有 Profile 再改。
 //!
 //! 边界：
@@ -1814,7 +1814,7 @@ mod tests {
         let (dsh, app) = roots("reject");
         create(&dsh, &app, "my-work", "我的工作台", None).unwrap();
         assert!(create(&dsh, &app, "my-work", "重名", None).is_err());
-        assert!(create(&dsh, &app, "discipline", "出厂", None).is_err());
+        assert!(create(&dsh, &app, "professional", "出厂", None).is_err());
         assert!(create(&dsh, &app, "omnidesk-base", "标准", None).is_err());
     }
 
@@ -1855,7 +1855,7 @@ mod tests {
         let (dsh, app) = roots("guard");
         create(&dsh, &app, "temp", "临时", None).unwrap();
         assert!(remove(&dsh, &app, "temp", Some("temp")).is_err());
-        assert!(remove(&dsh, &app, "discipline", None).is_err());
+        assert!(remove(&dsh, &app, "professional", None).is_err());
         assert!(remove(&dsh, &app, "omnidesk-base", None).is_err());
     }
 
@@ -2109,7 +2109,7 @@ mod tests {
         fs::create_dir_all(&stray).unwrap();
         fs::write(stray.join("package.json"), "{}").unwrap();
         assert!(rename_label(&app, "web", "遗留").is_err());
-        assert!(rename_label(&app, "discipline", "出厂").is_err());
+        assert!(rename_label(&app, "professional", "出厂").is_err());
         assert!(rename_label(&app, "omnidesk-base", "标准").is_err());
     }
 
@@ -2206,13 +2206,13 @@ mod tests {
     #[test]
     fn export_refuses_factory_and_unregistered() {
         let (dsh, app) = roots("export-reject");
-        fs::create_dir_all(dsh.join("profiles").join("discipline")).unwrap();
+        fs::create_dir_all(dsh.join("profiles").join("professional")).unwrap();
         fs::write(
-            dsh.join("profiles").join("discipline").join("package.json"),
+            dsh.join("profiles").join("professional").join("package.json"),
             "{}",
         )
         .unwrap();
-        assert!(export_bundle(&dsh, &app, "discipline", None).is_err());
+        assert!(export_bundle(&dsh, &app, "professional", None).is_err());
         fs::create_dir_all(dsh.join("profiles").join("legacy")).unwrap();
         fs::write(dsh.join("profiles").join("legacy").join("package.json"), "{}").unwrap();
         assert!(export_bundle(&dsh, &app, "legacy", None).is_err());

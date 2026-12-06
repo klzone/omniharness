@@ -1,7 +1,7 @@
 # OmniDesk 共用任务外壳 v1
 
 - 文档日期：2026-10-16
-- 阶段：OmniDesk Discipline 个人自用 MVP（单用户、个人使用、不分发）
+- 阶段：OmniDesk Professional 个人自用 MVP（单用户、个人使用、不分发）
 - 当前产品边界：[../GOALS.md](../GOALS.md)、[架构决策](decisions.md)；数据处理差距审计：[OmniDesk-Authorization-and-DataFlow-Gap-Audit.md](OmniDesk-Authorization-and-DataFlow-Gap-Audit.md)
 - 证据等级约定：`static`（文件/源码事实） · `script`（脚本或进程运行） · `model`（真实模型输出） · `unverified`（未验证）
 

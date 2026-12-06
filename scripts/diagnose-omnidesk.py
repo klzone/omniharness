@@ -270,7 +270,7 @@ SESSION_PROMPT_BUCKETS = (
     "ptc-runtime",
     "tool-guidance",
     "harness-guidance",
-    "discipline-rules",
+    "professional-rules",
     "other",
 )
 
@@ -330,7 +330,7 @@ def classify_prompt_paragraph(paragraph: str) -> str:
     ):
         return "ptc-runtime"
     if head.startswith(("检索收敛规则", "工具批处理规则", "检索预算规则", "工具选择规则")):
-        return "discipline-rules"
+        return "professional-rules"
     if (
         "DeepSeek Harness Web GUI" in paragraph
         or "runtime context names the DeepSeek Harness" in paragraph

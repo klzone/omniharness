@@ -11,7 +11,7 @@ Harness = 控制 Agent 如何运行、访问数据、执行任务、验证结果
 | --- | --- | --- |
 | Guides | SKILL.md×10；rules.json（writing_rules 7 条+红线+掩码）；场景 rules/sections/thinking；persona 检索/批处理/预算规则（D-092/092b）；工程规范 docs/development/*（人类协作用） | 无四层显式分层；无 per-Agent 组装；规则重复（AGENTS.md 与 rules.json 写作规则语义重叠，服务对象不同，可接受） |
 | Sensors | 宿主校验器群：task_extract.rs 白名单+长度+去重；writing 模块九态合法性；fact_check.rs 八类结论；knowledge_review 硬约束；红线扫描；cargo/pytest/tsc + verify 脚本群 + golden_tasks | 分散在各模块，无统一验收器注册/执行协议；四大 Agent 专属验收器未成体系 |
-| Agentic Loop | DSH Agent Loop（步进/工具调度/compaction，rc.5 实测审计）；OmniDesk 九态任务状态机+合法转换+取消五阶段；discipline-core 精简工具面+预算规则 | 执行预算（步数/token）无宿主级配置；interrupted 恢复有机制（recover_task）但缺「中断后继续」产品语义（D-092 边界） |
+| Agentic Loop | DSH Agent Loop（步进/工具调度/compaction，rc.5 实测审计）；OmniDesk 九态任务状态机+合法转换+取消五阶段；professional-core 精简工具面+预算规则 | 执行预算（步数/token）无宿主级配置；interrupted 恢复有机制（recover_task）但缺「中断后继续」产品语义（D-092 边界） |
 | External Memory | 全实体文件存储+稳定 id+修订留痕（见存储审计） | 无 Agent 记忆概念与边界定义；无记忆更新冲突处理（当前由确认制规避） |
 | Permissions | admission.rs 默认拒绝+三类端点授权；tool-fs/bash/pwsh preset 开关；workspace-write 沙箱；写确认制 pending_writes；红线扫描+掩码+流式还原 | 无 per-Agent 工具面差异（现全 preset 共用）；Agent 级目录 ACL 缺失 |
 | Observability | 台账（state/seq/ttfb/error/evidence_source）；会话 v4 日志；时间线事件全透出（UI-710/712）；usage.jsonl；红线掩码不落日志 | token 未落台账；「用户请求→Agent→Skill→Tool→数据变化→验证→交付」全链路需跨 4 处日志人工拼；无执行级聚合视图 |
@@ -114,18 +114,18 @@ pending → planning → executing → verifying → waiting_approval → comple
 
 ## 六、Permissions（Agent 级配置，设计）
 
-现状基线：端点准入（默认拒绝+三类开关）→ preset 工具面（discipline-core）→ workspace-write 沙箱 → 写确认制 → 红线/掩码。五层已成型。
+现状基线：端点准入（默认拒绝+三类开关）→ preset 工具面（professional-core）→ workspace-write 沙箱 → 写确认制 → 红线/掩码。五层已成型。
 
 Agent 级差异化（候选设计，全部复用现有机制）：
 
 | Agent | 工具面 | 目录 ACL | 模型通道 |
 | --- | --- | --- | --- |
-| Work Review | work-review-core：可读/写/编辑文件，无 bash/pwsh（D-097）；删除文件由宿主回收站负责 | 读 work/工作记录+库/；写经宿主动作 | 复用 discipline 端点授权 |
+| Work Review | work-review-core：可读/写/编辑文件，无 bash/pwsh（D-097）；删除文件由宿主回收站负责 | 读 work/工作记录+库/；写经宿主动作 | 复用 professional 端点授权 |
 | Knowledge | 读 work/ 候选流+库/；写 knowledge-reviews 暂存 | 同上模式 | 同上 |
 | Writing | 现状已满足（write/bash 恢复，D-092a） | work/写作+素材篮 | 同上 |
 | Project | 只读任务/排期+建议候选 | work/任务建议暂存 | 同上 |
 
-实现路径（候选）：preset 差异化——为受限 Agent 定义 preset 变体（照 D-092 discipline-core 先例，复制 9 行插件表改开关），或工具级 config 开关。**不新建权限框架**；DSH tool registry 的 allow/deny + OmniDesk 宿主命令准入（各 *_impl 已按路径校验）双保险已存在。Work Review 强制「只读分析+候选写入」不需要新机制——候选写入本来就走宿主 IPC 而非模型工具。
+实现路径（候选）：preset 差异化——为受限 Agent 定义 preset 变体（照 D-092 professional-core 先例，复制 9 行插件表改开关），或工具级 config 开关。**不新建权限框架**；DSH tool registry 的 allow/deny + OmniDesk 宿主命令准入（各 *_impl 已按路径校验）双保险已存在。Work Review 强制「只读分析+候选写入」不需要新机制——候选写入本来就走宿主 IPC 而非模型工具。
 
 ## 七、Observability（设计）
 

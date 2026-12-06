@@ -51,7 +51,7 @@ OmniDesk 仓库层（已修复，未触碰原环境）：把以下三处统一�
 
 - `profiles/omnidesk-dev/cordis.patch.yml`
 - `profiles/desktop/cordis.patch.yml`
-- `workstations/discipline/profile.yaml`
+- `workstations/professional/profile.yaml`
 
 隔离实例验证（在 `~/OmniDesk/runtime/dsh-home` 与临时根上实测）：
 

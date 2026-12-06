@@ -83,12 +83,12 @@ def start_dbus() -> tuple[str, subprocess.Popen]:
 
 def seed_dsh_home(root: Path) -> None:
     """隔离 DSH home：只放最小 profile 清单与仓库 skills，不复制用户实例。"""
-    target = root / "dsh-home" / "profiles" / "discipline"
+    target = root / "dsh-home" / "profiles" / "professional"
     target.mkdir(parents=True, exist_ok=True)
     shutil.copy(
-        REPO / "samples" / "profiles" / "discipline.profile.json", target / "package.json"
+        REPO / "samples" / "profiles" / "professional.profile.json", target / "package.json"
     )
-    patch = REPO / "samples" / "profiles" / "discipline.profile.patch.yml"
+    patch = REPO / "samples" / "profiles" / "professional.profile.patch.yml"
     if patch.is_file():
         shutil.copy(patch, target / "cordis.patch.yml")
     skills = root / "dsh-home" / "skills"
@@ -97,13 +97,13 @@ def seed_dsh_home(root: Path) -> None:
 
 
 def seed_profile_assets(session: AppSession) -> tuple[Path, Path]:
-    """预置 discipline 的场景声明与规则包（OD-ARCH-106 起宿主不再自动创建）。"""
-    prof = session.app_data / "profiles" / "discipline"
+    """预置 professional 的场景声明与规则包（OD-ARCH-106 起宿主不再自动创建）。"""
+    prof = session.app_data / "profiles" / "professional"
     prof.mkdir(parents=True, exist_ok=True)
     decl = prof / "decl.yml"
-    shutil.copy(REPO / "samples" / "profiles" / "discipline.yml", decl)
+    shutil.copy(REPO / "samples" / "profiles" / "professional.yml", decl)
     rules = prof / "rules.json"
-    shutil.copy(REPO / "samples" / "profiles" / "discipline.rules.json", rules)
+    shutil.copy(REPO / "samples" / "profiles" / "professional.rules.json", rules)
     return decl, rules
 
 
@@ -238,7 +238,7 @@ def main() -> int:
         reuse_running_dev_server=port_open,
         env_extra={
             "DBUS_SESSION_BUS_ADDRESS": bus_addr,
-            "OMNIDESK_DSH_PROFILE": "discipline",
+            "OMNIDESK_DSH_PROFILE": "professional",
             # 库根必须隔离：随手记落盘会写到库根，漏了这条就碰到用户真实记录。
             "OMNIDESK_KNOWLEDGE_ROOT": str(root / "local-data"),
         },

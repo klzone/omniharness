@@ -2,7 +2,7 @@
 
 实施日期：2026-10-15
 对应审计：`docs/OmniDesk-DSH-Isolation-Audit.md`
-目标：在不影响日常使用的原版 DSH 前提下，为 OmniDesk Discipline 提供独立的 DSH CLI/Web 开发和测试实例。
+目标：在不影响日常使用的原版 DSH 前提下，为 OmniDesk Professional 提供独立的 DSH CLI/Web 开发和测试实例。
 
 ## 一、结论摘要
 
@@ -102,7 +102,7 @@ dsh web: http://127.0.0.1:3210/?token=...
 |---|---|
 | `profiles/omnidesk-dev/cordis.patch.yml` | 第 7 行 `2026-08-13.1` -> `2026-09-28.1` |
 | `profiles/desktop/cordis.patch.yml` | 第 7 行 `2026-08-13.1` -> `2026-09-28.1` |
-| `workstations/discipline/profile.yaml` | 第 30 行 `2026-08-13.1` -> `2026-09-28.1` |
+| `workstations/professional/profile.yaml` | 第 30 行 `2026-08-13.1` -> `2026-09-28.1` |
 
 备份（改动前，仅针对仓库文件，未触碰原 DSH 数据）：
 

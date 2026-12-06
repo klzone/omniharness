@@ -4,7 +4,7 @@
 只使用一次性数据根 + 回环合成模型端点 + 一次性 Xvfb 显示：
 
   1. 冷启动：无提示条；
-  2. 应用运行中改写 `profiles/discipline/decl.yml`（只加一行注释，界面渲染不变）：
+  2. 应用运行中改写 `profiles/professional/decl.yml`（只加一行注释，界面渲染不变）：
      5 秒轮询后出现提示条，且用户改动不被覆盖、界面不热重载；
   3. 运行中删除文件：提示条改为"已被删除，重启后只显示平台固有入口"；
   4. 重启：声明**不会被重建**（OD-ARCH-106：宿主不再造默认声明），提示条消失，
@@ -36,7 +36,7 @@ EVIDENCE = HERE / "evidence" / "od-arch-052"
 SHOTS = EVIDENCE / "shots"
 
 # OD-ARCH-106：宿主不再创建声明，脚本自己预置一份（与专业 Profile 样本一致）。
-DEFAULT_DECL = (REPO / "samples" / "profiles" / "discipline.yml").read_text(encoding="utf-8")
+DEFAULT_DECL = (REPO / "samples" / "profiles" / "professional.yml").read_text(encoding="utf-8")
 
 # 提示条位于悬浮顶栏下方、内容区之上（实测在窗口内 y≈80..120 处）。
 # 按窗口几何取这条横带做像素比对；首次实跑把区域取到了标题栏，四个"指纹"全相同，已修正。
@@ -120,15 +120,15 @@ def main(argv: list[str]) -> int:
             "Dock 入口是否变化由截图人工比对（第 2 轮应保持启动时入口）。",
         ],
     }
-    # OD-ARCH-106：声明随 Profile 挂载。显式切到 discipline 并预置声明，
+    # OD-ARCH-106：声明随 Profile 挂载。显式切到 professional 并预置声明，
     # 后续三轮的「改动 / 删除 / 重启」才有同一个文件可观察。
     session = AppSession(
-        root=root, display=args.display, env_extra={"OMNIDESK_DSH_PROFILE": "discipline"}
+        root=root, display=args.display, env_extra={"OMNIDESK_DSH_PROFILE": "professional"}
     )
     try:
         session.prepare()
         xs = XSession(args.display)
-        decl_path = session.app_data / "profiles" / "discipline" / "decl.yml"
+        decl_path = session.app_data / "profiles" / "professional" / "decl.yml"
         decl_path.parent.mkdir(parents=True, exist_ok=True)
         decl_path.write_text(DEFAULT_DECL, encoding="utf-8")
 
@@ -170,7 +170,7 @@ def main(argv: list[str]) -> int:
         report["checks"]["hint_cleared_after_restart"] = (
             report["rounds"]["after_restart"]["band"] == report["rounds"]["cold"]["band"]
         )
-        # 出厂 Profile（discipline）自带一份声明，启动期装配会把它补回来：这是 109 / 122
+        # 出厂 Profile（professional）自带一份声明，启动期装配会把它补回来：这是 109 / 122
         # 定下的「切过去就是一个完整工作台」的行为，不是回归。真正要守住的是
         # 「运行中手改/删除不热重载」——上面两条已经覆盖。
         report["checks"]["factory_profile_decl_restored_on_launch"] = (

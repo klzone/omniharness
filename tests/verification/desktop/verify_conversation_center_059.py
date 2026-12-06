@@ -42,7 +42,7 @@ DOCK_DX = 47
 DOCK_REPORT_DY = 325
 
 THREAD_ID = "t059s2verify"
-DEFAULT_DECL = (REPO / "samples" / "profiles" / "discipline.yml").read_text(encoding="utf-8")
+DEFAULT_DECL = (REPO / "samples" / "profiles" / "professional.yml").read_text(encoding="utf-8")
 HIDDEN_DECL = DEFAULT_DECL.replace(
     """  - id: writing
     label: 文案写作
@@ -133,12 +133,12 @@ def main(argv: list[str]) -> int:
     # artifact_override：成果目录也指向一次性目录。不隔离时场景页会列出用户真实
     # 成果文件名，等于把个人数据拍进验收截图（059 S2 首轮即出现）。
     # OD-ARCH-106：声明随 Profile 挂载。harness 默认 Profile 是 `web`，这里显式切到
-    # discipline，并在启动前预置声明（宿主不再自动创建）。
+    # professional，并在启动前预置声明（宿主不再自动创建）。
     session = AppSession(
         root=root,
         display=args.display,
         artifact_override=True,
-        env_extra={"OMNIDESK_DSH_PROFILE": "discipline"},
+        env_extra={"OMNIDESK_DSH_PROFILE": "professional"},
     )
     facts: dict = {
         "plan": "OD-ARCH-059 S2",
@@ -149,7 +149,7 @@ def main(argv: list[str]) -> int:
     try:
         session.prepare()
         xs = XSession(args.display)
-        decl_path = session.app_data / "profiles" / "discipline" / "decl.yml"
+        decl_path = session.app_data / "profiles" / "professional" / "decl.yml"
         decl_path.parent.mkdir(parents=True, exist_ok=True)
         decl_path.write_text(DEFAULT_DECL, encoding="utf-8")
 

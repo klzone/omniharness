@@ -27,7 +27,7 @@ pub const PROFILE_DECL_SCHEMA: &str = "omnidesk.profile-decl.v1";
 /// 声明文件名（位于 `<应用数据根>/profiles/<Profile 名>/` 下）。
 pub const PROFILE_DECL_FILE: &str = "decl.yml";
 /// OD-ARCH-106 之前的单文件落点，只用于一次性兼容迁移（不删除、不覆盖）。
-pub const LEGACY_PROFILE_DECL_FILE: &str = "discipline.yml";
+pub const LEGACY_PROFILE_DECL_FILE: &str = "professional.yml";
 /// 允许出现在 Dock 上的场景标识。不在表里的一律拒绝——声明不能凭空造入口。
 ///
 /// `sessions` 是平台内置的「历史会话」入口（OD-UI-714）：它不归 Profile 声明管辖。
@@ -44,7 +44,7 @@ const MAX_FIELD_CHARS: usize = 64;
 const MAX_SCENES: usize = 12;
 
 /// 仓库内默认声明（专业 Profile 的模板）。编译期嵌入；仅供显式写入使用，不自动落盘。
-pub const DEFAULT_DECL: &str = include_str!("../../../samples/profiles/discipline.yml");
+pub const DEFAULT_DECL: &str = include_str!("../../../samples/profiles/professional.yml");
 
 /// Dock 上一个业务场景入口。
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
@@ -292,10 +292,10 @@ pub fn migrate_legacy_decl(
 
 /// 解析声明的受限 YAML 子集。
 ///
-/// 支持的写法（与 `samples/profiles/discipline.yml` 一致）：
+/// 支持的写法（与 `samples/profiles/professional.yml` 一致）：
 /// ```text
 /// schema: omnidesk.profile-decl.v1
-/// display_name: OmniDesk Discipline
+/// display_name: OmniDesk Professional
 /// scenes:
 ///   - id: home
 ///     label: 工作台首页
@@ -450,7 +450,7 @@ mod tests {
     fn embedded_default_decl_is_valid() {
         let decl = parse_decl(DEFAULT_DECL).expect("内嵌默认声明必须可解析");
         decl.validate().expect("内嵌默认声明必须通过校验");
-        assert_eq!(decl.display_name, "OmniDesk Discipline");
+        assert_eq!(decl.display_name, "OmniDesk Professional");
         assert!(decl.scenes.iter().any(|s| s.id == "report"));
         assert!(!decl.scenes.iter().any(|s| s.id == "sessions"), "历史会话由平台内置，不写入出厂声明");
     }
@@ -578,15 +578,15 @@ mod tests {
         assert!(!migrate_legacy_decl(&root, "omnidesk-base", "omnidesk-base").unwrap());
         assert!(!root.join("omnidesk-base").exists());
 
-        assert!(migrate_legacy_decl(&root, "discipline", "omnidesk-base").unwrap());
-        let target = root.join("discipline").join(PROFILE_DECL_FILE);
+        assert!(migrate_legacy_decl(&root, "professional", "omnidesk-base").unwrap());
+        let target = root.join("professional").join(PROFILE_DECL_FILE);
         assert_eq!(fs::read_to_string(&target).unwrap(), legacy_text);
         // 旧文件保留，作为迁移前备份。
         assert!(root.join(LEGACY_PROFILE_DECL_FILE).is_file());
 
         // 新位置已有文件：不再覆盖。
         fs::write(&target, "schema: omnidesk.profile-decl.v1\ndisplay_name: 用户改过\nscenes:\n  - id: home\n    label: 首页\n    icon: brand\n").unwrap();
-        assert!(!migrate_legacy_decl(&root, "discipline", "omnidesk-base").unwrap());
+        assert!(!migrate_legacy_decl(&root, "professional", "omnidesk-base").unwrap());
         assert!(fs::read_to_string(&target).unwrap().contains("用户改过"));
         let _ = fs::remove_dir_all(&root);
     }

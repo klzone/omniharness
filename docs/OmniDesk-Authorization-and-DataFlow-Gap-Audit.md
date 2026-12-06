@@ -1,7 +1,7 @@
 # OmniDesk 授权范围与数据流差距审计（个人自用 MVP）
 
 - 文档日期：2026-10-16
-- 阶段：OmniDesk Discipline 个人自用 MVP（单用户、个人使用、不分发）
+- 阶段：OmniDesk Professional 个人自用 MVP（单用户、个人使用、不分发）
 - 上位文档：[产品目标](../GOALS.md)、[架构决策](decisions.md)、[知识入库与脱敏规则](OmniDesk-Knowledge-Ingestion-and-Desensitization-Policy.md)
 - 证据等级约定：`static`（文件/源码事实） · `script`（脚本或进程运行） · `model`（真实模型输出） · `unverified`（未验证）
 

@@ -64,7 +64,7 @@ function routes(declaration) {
   if (declaration !== undefined) modelEntry.reasoningEfforts = declaration;
   return [
     {
-      profile: "discipline",
+      profile: "professional",
       default: null,
       providers: [{ id: "acme", displayName: "Acme", models: ["flash"], modelEntries: [modelEntry] }],
     },
@@ -75,7 +75,7 @@ function resolve(overrides = {}) {
   return ev.resolveModelEffortDeclaration({
     catalog: catalog([]),
     routes: routes(undefined),
-    sourceProfile: "discipline",
+    sourceProfile: "professional",
     provider: "acme",
     model: "flash",
     ...overrides,
@@ -135,7 +135,7 @@ check("gate_profile_false_null", ev.gatedReasoningEffort("high", { catalogLevels
 const loadedEvidence = ev.effortEvidenceFromLoaded({
   catalog: catalog(["off", "low"]),
   routes: routes({ off: "none" }),
-  sourceProfile: "discipline",
+  sourceProfile: "professional",
   provider: "acme",
   model: "flash",
 });

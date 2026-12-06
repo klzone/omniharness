@@ -76,11 +76,11 @@ def detect_dock_centers(xs: "XSession", win, shot: Path, expect: int) -> list[in
     last_center = (bands[-1][0] + bands[-1][1]) // 2 - geo.y
     return [last_center - (expect - 1 - i) * DOCK_ROW_STEP for i in range(expect)]
 
-DEFAULT_DECL = (REPO / "samples" / "profiles" / "discipline.yml").read_text(encoding="utf-8")
+DEFAULT_DECL = (REPO / "samples" / "profiles" / "professional.yml").read_text(encoding="utf-8")
 
 # 隐藏「文案写作」后的声明：保持其余入口与顺序不变，便于对照截图。
 HIDDEN_DECL = """schema: omnidesk.profile-decl.v1
-display_name: OmniDesk Discipline
+display_name: OmniDesk Professional
 
 scenes:
   - id: home
@@ -177,14 +177,14 @@ def main(argv: list[str]) -> int:
         ],
     }
     # OD-ARCH-106：声明随 Profile 挂载。harness 默认 Profile 是 `web`，这里显式切到
-    # discipline，并在启动前预置一份声明（宿主不再自动创建）。
+    # professional，并在启动前预置一份声明（宿主不再自动创建）。
     session = AppSession(
-        root=root, display=args.display, env_extra={"OMNIDESK_DSH_PROFILE": "discipline"}
+        root=root, display=args.display, env_extra={"OMNIDESK_DSH_PROFILE": "professional"}
     )
     try:
         session.prepare()
         xs = XSession(args.display)
-        decl_path = session.app_data / "profiles" / "discipline" / "decl.yml"
+        decl_path = session.app_data / "profiles" / "professional" / "decl.yml"
         decl_path.parent.mkdir(parents=True, exist_ok=True)
         decl_path.write_text(DEFAULT_DECL, encoding="utf-8")
 

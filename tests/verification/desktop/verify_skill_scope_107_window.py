@@ -5,7 +5,7 @@
 
   1. 基础标准（OMNIDESK_DSH_PROFILE=omnidesk-base，无 rules.json / 无 decl.yml）：
      能力管理页显示「基础标准」口径，Skill 全部落在「可被模型按需加载」组；
-  2. discipline（预置样例 rules.json 与 decl.yml）：出现「本 Profile 预注入」组，
+  2. professional（预置样例 rules.json 与 decl.yml）：出现「本 Profile 预注入」组，
      被绑定的 Skill 带场景标签。
 
 判定方式：截图 + 「预注入」标签的强调色像素统计（标签底色 rgba(79,70,229,.1)
@@ -122,10 +122,10 @@ def run_round(root: Path, display: str, profile: str, shot: Path, seed_rules: bo
         session.prepare()
         seed_dsh_home(root, profile)
         if seed_rules:
-            prof = session.app_data / "profiles" / "discipline"
+            prof = session.app_data / "profiles" / "professional"
             prof.mkdir(parents=True, exist_ok=True)
-            shutil.copy(REPO / "samples" / "profiles" / "discipline.yml", prof / "decl.yml")
-            shutil.copy(REPO / "samples" / "profiles" / "discipline.rules.json", prof / "rules.json")
+            shutil.copy(REPO / "samples" / "profiles" / "professional.yml", prof / "decl.yml")
+            shutil.copy(REPO / "samples" / "profiles" / "professional.rules.json", prof / "rules.json")
         session.start()
         facts = open_capabilities(session, display, shot)
         facts["alive"] = session.alive()
@@ -163,16 +163,16 @@ def main(argv: list[str]) -> int:
         std_rules = std_root / "app-data" / "profiles" / "omnidesk-base" / "rules.json"
         std_decl = std_root / "app-data" / "profiles" / "omnidesk-base" / "decl.yml"
         report["checks"]["standard_window_alive"] = std.get("alive") is True
-        # 标准轮实测 0；discipline 轮实测 695（底色 553 + 描边 142）。
+        # 标准轮实测 0；professional 轮实测 695（底色 553 + 描边 142）。
         report["checks"]["standard_no_preinjected_tag"] = std.get("accent_pixels", 999) == 0
         report["checks"]["standard_no_rules_created"] = not std_rules.exists()
         report["checks"]["standard_no_decl_created"] = not std_decl.exists()
         time.sleep(2.0)
 
-        disc = run_round(root / "discipline", args.display, "discipline", SHOTS / "02-discipline-capabilities.png", True)
-        report["rounds"]["discipline"] = disc
-        report["checks"]["discipline_window_alive"] = disc.get("alive") is True
-        report["checks"]["discipline_has_preinjected_tag"] = disc.get("accent_pixels", 0) >= 200
+        disc = run_round(root / "professional", args.display, "professional", SHOTS / "02-professional-capabilities.png", True)
+        report["rounds"]["professional"] = disc
+        report["checks"]["professional_window_alive"] = disc.get("alive") is True
+        report["checks"]["professional_has_preinjected_tag"] = disc.get("accent_pixels", 0) >= 200
     finally:
         xvfb.terminate()
 

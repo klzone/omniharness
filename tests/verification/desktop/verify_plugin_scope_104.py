@@ -2,9 +2,9 @@
 """OD-ARCH-104：办公 Skill 只随专业 Profile 挂载，基础标准保持官方插件面。
 
 检查两层：
-  1. 静态：出厂样例 discipline.profile.patch.yml 只有一条顶层 insert，挂
+  1. 静态：出厂样例 professional.profile.patch.yml 只有一条顶层 insert，挂
      @deepseek-ai/dsh-skill-office；omnidesk-base 的补丁里不出现 office。
-  2. 运行：用隔离 DSH_HOME 跑 --dump-config，断言 discipline 组装结果含
+  2. 运行：用隔离 DSH_HOME 跑 --dump-config，断言 professional 组装结果含
      skill-office 且未被 disabled，omnidesk-base 完全不含；stderr 无
      "disabling profile plugin"（被兼容性预检静默摘掉的情形）。
 
@@ -24,13 +24,13 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 REPO = HERE.parents[2]
-SAMPLE = REPO / "samples" / "profiles" / "discipline.profile.patch.yml"
+SAMPLE = REPO / "samples" / "profiles" / "professional.profile.patch.yml"
 BASE_SAMPLE = REPO / "samples" / "profiles" / "omnidesk-base.profile.patch.yml"
 RUNTIME = REPO / "runtime" / "dsh-runtime"
 BIN = RUNTIME / "node_modules" / "@deepseek-ai" / "dsh" / "lib" / "bin.js"
 OFFICE = RUNTIME / "node_modules" / "@deepseek-ai" / "dsh-skill-office"
 DSH_HOME = Path(os.environ.get("OMNIDESK_DSH_HOME", str(Path.home() / "OmniDesk" / "runtime" / "dsh-home")))
-REAL_PATCH = DSH_HOME / "profiles" / "discipline" / "cordis.patch.yml"
+REAL_PATCH = DSH_HOME / "profiles" / "professional" / "cordis.patch.yml"
 
 
 def read(path: Path) -> str:
@@ -129,7 +129,7 @@ def main() -> int:
     check("base_has_no_office", "skill-office" not in base, "基础标准不得挂办公插件")
     check("base_keeps_upstream_plugins", "skill-filesystem" in base and "tool-skill" in base, "基础标准须保持上游技能通道")
     if REAL_PATCH.exists():
-        check("real_matches_sample", read(REAL_PATCH) == sample, "实机 discipline 补丁须与出厂样例一致")
+        check("real_matches_sample", read(REAL_PATCH) == sample, "实机 professional 补丁须与出厂样例一致")
 
     # ---- 2. 插件包与资源 -------------------------------------------------------
     pkg = json.loads(read(OFFICE / "package.json"))
@@ -142,11 +142,11 @@ def main() -> int:
 
     # ---- 3. 组装结果 -----------------------------------------------------------
     if DSH_HOME.exists():
-        for profile, want in (("discipline", True), ("omnidesk-base", False)):
+        for profile, want in (("professional", True), ("omnidesk-base", False)):
             code, out, err = dump(profile)
             check(f"dump_exit:{profile}", code == 0, err.strip()[-300:])
             has = "skill-office" in out
-            check(f"dump_office:{profile}", has is want, "discipline 应有、base 应无" if want else "基础标准不得含 office")
+            check(f"dump_office:{profile}", has is want, "professional 应有、base 应无" if want else "基础标准不得含 office")
             check(f"dump_no_disable_warn:{profile}", "disabling profile plugin" not in err, err.strip()[-300:])
             if want:
                 check(
@@ -162,7 +162,7 @@ def main() -> int:
                 )
                 block = entry_block(out, "skill-office")
                 check("dump_office_enabled", block and "disabled" not in block, block[:200])
-                check("dump_office_after_patch_comment", "profiles/discipline/cordis.patch.yml" in out, "条目须来自 Profile 补丁层")
+                check("dump_office_after_patch_comment", "profiles/professional/cordis.patch.yml" in out, "条目须来自 Profile 补丁层")
         probe = runtime_probe()
         check("probe_applies", bool(probe.get("ok")), str(probe.get("error", ""))[:300])
         skills = probe.get("skills") or []

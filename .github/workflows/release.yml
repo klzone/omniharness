@@ -133,11 +133,11 @@ jobs:
       - name: 校验插件版本可安装（临时数据根）
         run: |
           TESTHOME=$(mktemp -d)
-          SPECS=$(node -p "Object.entries(require('./samples/profiles/discipline.profile.json').dependencies).map(([k,v]) => k + '@' + v).join(' ')")
+          SPECS=$(node -p "Object.entries(require('./samples/profiles/professional.profile.json').dependencies).map(([k,v]) => k + '@' + v).join(' ')")
           for SPEC in $SPECS; do
             echo "安装 $SPEC"
             PATH="$PWD/runtime/pnpm/node_modules/.bin:$PATH" DSH_HOME="$TESTHOME" \
-              node runtime/dsh-runtime/node_modules/@deepseek-ai/dsh/lib/bin.js plugin --profile discipline add "$SPEC"
+              node runtime/dsh-runtime/node_modules/@deepseek-ai/dsh/lib/bin.js plugin --profile professional add "$SPEC"
           done
       - name: 生成应用图标
         working-directory: desktop

@@ -1,15 +1,15 @@
 # OmniDesk 现有架构审计（Harness Engineering + Multi-Agent Graph 专项审计 · 第一部分）
 
-> 状态：OD-ARCH-150 审计成果（文档，未实施任何代码改动）。基线：main @ ec519c618d，DSH 锁定 rc.5（runtime/RUNTIME.lock），引擎 Profile discipline（discipline-core preset）。
+> 状态：OD-ARCH-150 审计成果（文档，未实施任何代码改动）。基线：main @ ec519c618d，DSH 锁定 rc.5（runtime/RUNTIME.lock），引擎 Profile professional（professional-core preset）。
 > 证据等级约定沿用项目惯例：static（文件/源码事实）· script（实跑）· model（真实模型输出）· unverified（未验证）。本文所有结论均标注等级。
 > 关联文档：[存储审计](OMNIDESK_STORAGE_ARCHITECTURE_AUDIT.md) · [Harness 设计](OMNIDESK_HARNESS_ARCHITECTURE.md) · [Graph 设计](OMNIDESK_MULTI_AGENT_GRAPH_DESIGN.md) · [试点设计](WORK_REVIEW_AGENT_DESIGN.md) · [路线图](OMNIDESK_HARNESS_ROADMAP.md)
 
 ## 一、总体判定（先回答四个根本问题）
 
 1. **OmniDesk 当前是不是一个真正的 Agent 系统？** 是「宿主编排 + 单一执行 Agent」系统。Agent 循环、工具执行、会话持久化全部在 DSH Runtime（runtime/dsh-runtime/node_modules/@deepseek-ai/dsh，rc.5）内；OmniDesk 宿主（Rust）负责准入、任务台账、写确认、落盘，前端负责提示词组装与场景 Skill 注入（static：desktop/src/conversationPrompt.ts、engine/omnidesk_engine/web_api_adapter.py）。**没有**多个可独立编址的 Agent Profile；「agent」一词目前只出现在 Skill 文件名与 DSH 内部机制里。
-2. **DSH Runtime 是否适合承载四个逻辑 Agent？** 适合（static + script 证据）。DSH 的 Profile/Preset 是声明式分层（runtime/dsh-home/profiles/discipline/cordis.patch.yml 定义 discipline-core preset，9 个插件行），Agent Loop 是「一个 preset 配置驱动的一个循环」，同一 DSH 进程按会话组合配置。四个逻辑 Agent = 四套「场景 → Skill 绑定 → 工具面 → 验收器」配置，由同一个 Runtime 承载，不需要四个进程或四个 DSH 实例。已有先例：omnidesk-base 与 discipline 两态 Profile 共存于同一 dsh-home，切换只改组合（script：OD-ARCH-082 --dump-config 对比证据，tests/verification/desktop/evidence/od-arch-082/）。
+2. **DSH Runtime 是否适合承载四个逻辑 Agent？** 适合（static + script 证据）。DSH 的 Profile/Preset 是声明式分层（runtime/dsh-home/profiles/professional/cordis.patch.yml 定义 professional-core preset，9 个插件行），Agent Loop 是「一个 preset 配置驱动的一个循环」，同一 DSH 进程按会话组合配置。四个逻辑 Agent = 四套「场景 → Skill 绑定 → 工具面 → 验收器」配置，由同一个 Runtime 承载，不需要四个进程或四个 DSH 实例。已有先例：omnidesk-base 与 professional 两态 Profile 共存于同一 dsh-home，切换只改组合（script：OD-ARCH-082 --dump-config 对比证据，tests/verification/desktop/evidence/od-arch-082/）。
 3. **是否需要替换或扩展 Runtime？** 不需要替换（static）。DSH 的事件日志是 append-only 真源、投影折叠生成请求（docs/research/dsh-runtime-audit/08-dsh-core-architecture-map.md，S 证据）；OmniDesk 所有定制已通过 Profile patch、Skill、宿主命令实现，runtime/ 零差异。需要的「扩展」全部位于 OmniDesk 层：Agent Profile 声明文件、统一事件表、验收器注册，均是新文档规划的 OmniDesk 侧模块。
-4. **Skills 体系是否适合多 Agent 复用？** 基本适合（static）。Skill 是纯 Markdown 提示词契约（skills/*/SKILL.md，10 个），绑定由 Profile 规则资产 skill_bindings 表达（samples/profiles/discipline.rules.json；desktop/src-tauri/src/profile_rules.rs 校验），注入按场景/流程取用（desktop/src/conversationPrompt.ts presetSkillsFor）。复用缺口：Skill 无 per-Agent 权限声明、无跨 Agent 输入输出 Schema、无「哪个 Agent 可用哪个 Skill」的机器可读归属（当前归属只按场景键）。
+4. **Skills 体系是否适合多 Agent 复用？** 基本适合（static）。Skill 是纯 Markdown 提示词契约（skills/*/SKILL.md，10 个），绑定由 Profile 规则资产 skill_bindings 表达（samples/profiles/professional.rules.json；desktop/src-tauri/src/profile_rules.rs 校验），注入按场景/流程取用（desktop/src/conversationPrompt.ts presetSkillsFor）。复用缺口：Skill 无 per-Agent 权限声明、无跨 Agent 输入输出 Schema、无「哪个 Agent 可用哪个 Skill」的机器可读归属（当前归属只按场景键）。
 
 ## 二、真实代码架构（static，源码实读）
 
@@ -39,11 +39,11 @@ flowchart TD
     D1[Agent Loop]
     D2[Session v4 jsonl.zstd<br/>append-only 真源]
     D3[Tool registry + 并行调度]
-    D4[Preset: discipline-core<br/>9 插件行]
+    D4[Preset: professional-core<br/>9 插件行]
   end
   A4 -->|IPC-1 Tauri command| B1
   B1 -->|放行| B2 -->|IPC-2 stdio JSON-RPC| C1
-  C2 -->|node bin.js --profile discipline| D1
+  C2 -->|node bin.js --profile professional| D1
   B3 -->|确定性落盘 ~/OmniDesk| DB[(work/ + 库/ + engine-state/)]
   D4 --> D1
 ```
@@ -54,18 +54,18 @@ flowchart TD
 | --- | --- | --- | --- |
 | UI | desktop/src | 对话、场景页、素材/任务/知识界面 | 只走 Tauri command（api.ts）；不解析协议 |
 | 宿主 | desktop/src-tauri | 准入、IPC、写确认、业务落盘、候选校验、规则资产 | spawn python -m omnidesk_engine（engine_supervisor.rs） |
-| 引擎适配 | engine/omnidesk_engine | 归一化任务/事件/状态；脱敏；提示词组装 | web_api_adapter 起 node bin.js --profile discipline --port 0（主），ACP 备用 |
+| 引擎适配 | engine/omnidesk_engine | 归一化任务/事件/状态；脱敏；提示词组装 | web_api_adapter 起 node bin.js --profile professional --port 0（主），ACP 备用 |
 | DSH Runtime | runtime/（不改） | Agent 循环、工具执行、会话日志、preset 组合 | 内部机制，OmniDesk 只见归一化事件 |
 
 ### 2.2 Agent 实现现状（对照审计要求逐项，static）
 
 | 检查项 | 现状 | 证据 |
 | --- | --- | --- |
-| Agent 定义方式 | 无独立 Agent 实体。等价物 = 场景 preset（工作记录/文案写作/项目跟踪，desktop/src/scenes.ts）+ skill_bindings（rules.json）+ discipline-core 工具面 | scenes.ts、profile_rules.rs、cordis.patch.yml |
-| 独立配置 | Profile 级有（rules.json 每场景 rules/sections/thinking）；Agent 级无 | samples/profiles/discipline.rules.json |
+| Agent 定义方式 | 无独立 Agent 实体。等价物 = 场景 preset（工作记录/文案写作/项目跟踪，desktop/src/scenes.ts）+ skill_bindings（rules.json）+ professional-core 工具面 | scenes.ts、profile_rules.rs、cordis.patch.yml |
+| 独立配置 | Profile 级有（rules.json 每场景 rules/sections/thinking）；Agent 级无 | samples/profiles/professional.rules.json |
 | 系统指令加载 | 两处：DSH persona/agent-instructions（patch 静态）+ 宿主按场景拼提示词（动态） | cordis.patch.yml、conversationPrompt.ts |
 | Skill 选择 | 按 skill_bindings 场景键，max_injected 限 1；按需 Skill（anysearch 等）模型自行读 | profile_rules.rs:164、SKILL.md「按需加载」节 |
-| 工具调用 | DSH tool registry（discipline-core 9 插件行：persona/agent-instructions/time-context/tool-fs/skill-filesystem/tool-skill/compaction/tool-ask-user/tool-web + bash/pwsh/fs-search per D-092a） | D-092/D-092a 决策记录 |
+| 工具调用 | DSH tool registry（professional-core 9 插件行：persona/agent-instructions/time-context/tool-fs/skill-filesystem/tool-skill/compaction/tool-ask-user/tool-web + bash/pwsh/fs-search per D-092a） | D-092/D-092a 决策记录 |
 | 上下文维护 | DSH 会话投影 + compaction（runtime 内）；UI 端新会话重放上文（CONTEXT_MAX_CHARS 2500） | conversationPrompt.ts:100 |
 | 独立记忆 | 无 Agent 级记忆。共享数据 = work/ 库/ 文件；会话 = DSH session.v4.jsonl.zstd + app/threads/*.json | §三 存储审计 |
 | 失败处理 | 引擎事件 task_failed + 错误码 13 类（contract.py EngineErrorCode）；宿主校验失败置 ai_analysis_status=failed | contract.py、task_extract.rs |
@@ -93,7 +93,7 @@ flowchart TD
 | knowledge-search | 两跳检索（索引→卡）+ 词法检索 vault_search（32MiB 预算） | retrieval 证据、REVIEW P2 复核 |
 | Golden Tasks | tests/golden_tasks 40 个基准任务（GT-01~40） | tasks.json |
 | 备份 | backup-workspace.sh 全量镜像（~/.dsh 会话 + OmniDesk 根）；应用内 Profile 资产 .bak | 脚本本体 |
-| 模板库 | templates/discipline 三模板 + writing-templates.v1.json（仓库外可编辑） | writing_outline.rs |
+| 模板库 | templates/professional 三模板 + writing-templates.v1.json（仓库外可编辑） | writing_outline.rs |
 | 文档审阅 | document-review Skill 四维审查 + writing_review.rs 十维检查单 | od-wt-608 |
 
 ### 3.2 已实现但缺乏独立验收证据

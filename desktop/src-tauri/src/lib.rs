@@ -1556,7 +1556,7 @@ fn profile_choice_view(state: State<'_, SharedHost>) -> Result<serde_json::Value
 /// 保存 Profile 选择（None = 回到标准模式）。
 ///
 /// OD-ARCH-109：不再「目录不存在就拒绝」，改为**先装配、再校验、后保存**：
-/// 出厂 Profile（如 discipline）在全新数据根上也能一次切换成功，配置 / 场景 /
+/// 出厂 Profile（如 professional）在全新数据根上也能一次切换成功，配置 / 场景 /
 /// 规则 / Skill 自动补齐；基础标准仍然零写入。装配有漂移只提示、不阻断切换。
 ///
 /// OD-ARCH-110：保存后**立即换引擎**——重读配置、同步 supervisor 与只读快照、
@@ -2484,7 +2484,7 @@ fn profile_plugins_ensure(
 // Profile 规则资产（OD-ARCH-068 S1/S2/S4）
 //
 // 红线词表、写作铁律、场景规则与思考档、隐私策略都写在应用数据根下的
-// `profiles/discipline.rules.json`（仓库外）。这里只做读写与校验：
+// `profiles/professional.rules.json`（仓库外）。这里只做读写与校验：
 //   * 文件不存在 = 纯净底座（零规则），**不自动创建**；
 //   * 保存前完整解析校验，失败整次拒绝、旧文件原样保留；
 //   * 保存前把旧文件复制成 `.bak-<epoch>`；
@@ -11298,7 +11298,7 @@ fn build_state() -> Result<HostState, String> {
     // OD-ARCH-109：资产装配必须在**应用启动**时完成，而不是等引擎第一次被拉起。
     //
     // 引擎只在提交首条任务时才 `start()`，冷启动后什么都不做时把装配挂在 `start()`
-    // 上等于永远不执行——实测表现是「切到 discipline，设置页资产全空、Skill 一个
+    // 上等于永远不执行——实测表现是「切到 professional，设置页资产全空、Skill 一个
     // 都没复制」。因此这里在窗口创建前同步装配一次，与切换 Profile 时的装配同一入口。
     assemble_profile_assets_on_startup(&paths, &config);
     let supervisor = EngineSupervisor::new(config);
@@ -11791,7 +11791,7 @@ pub fn run() {
         .setup(|app| {
             // 启动时只设置窗口标题，不拉起引擎（引擎按需启动）。
             if let Some(window) = app.get_webview_window("main") {
-                let _ = window.set_title("OmniDesk Discipline");
+                let _ = window.set_title("OmniDesk Professional");
             }
             // OD-ARCH-124：已选好的非标准 Profile 冷启动时若缺插件，后台自愈。
             // 只是探测 + 起后台任务，不阻塞窗口；基础标准与开关关闭时零动作。
@@ -12945,7 +12945,7 @@ mod engine_lifecycle_wiring_tests {
             patch_files: vec![],
         };
         let mut next = old.clone();
-        next.profile = "discipline".to_string();
+        next.profile = "professional".to_string();
 
         let supervisor = Arc::new(Mutex::new(EngineSupervisor::new(old.clone())));
         let snapshot = Mutex::new(old);
@@ -12953,12 +12953,12 @@ mod engine_lifecycle_wiring_tests {
 
         assert_eq!(
             supervisor.lock().unwrap().config().profile,
-            "discipline",
+            "professional",
             "supervisor 必须改用新 Profile（下一条任务按它启动）"
         );
         assert_eq!(
             snapshot.lock().unwrap().profile,
-            "discipline",
+            "professional",
             "只读快照必须与 supervisor 一致（准入与端点事实读它）"
         );
         // 其它字段也要一起换成新配置，而不是只改 profile。
@@ -13372,7 +13372,7 @@ mod profile_autofill_tests {
 
     #[test]
     fn installs_only_when_missing_and_enabled_and_not_standard() {
-        assert!(should_auto_install_plugins(2, Some("discipline"), BASE, true));
+        assert!(should_auto_install_plugins(2, Some("professional"), BASE, true));
     }
 
     #[test]
@@ -13383,12 +13383,12 @@ mod profile_autofill_tests {
 
     #[test]
     fn disabled_switch_falls_back_to_prompt_only() {
-        assert!(!should_auto_install_plugins(2, Some("discipline"), BASE, false));
+        assert!(!should_auto_install_plugins(2, Some("professional"), BASE, false));
     }
 
     #[test]
     fn nothing_missing_is_a_noop() {
-        assert!(!should_auto_install_plugins(0, Some("discipline"), BASE, true));
+        assert!(!should_auto_install_plugins(0, Some("professional"), BASE, true));
     }
 }
 

@@ -19,7 +19,7 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 REPO = HERE.parents[2]
-PATCH = REPO / "samples" / "profiles" / "discipline.profile.patch.yml"
+PATCH = REPO / "samples" / "profiles" / "professional.profile.patch.yml"
 ADAPTER = REPO / "engine" / "omnidesk_engine" / "web_api_adapter.py"
 TAURI = REPO / "desktop" / "src-tauri"
 # 本机 cargo 由 rustup 装在 ~/.cargo/bin，非登录 shell 的 PATH 可能没有它。
@@ -119,22 +119,22 @@ def run_rust_test(filter_expr: str) -> tuple[bool, str]:
 
 def main() -> int:
     text = read(PATCH)
-    discipline = block(text, "preset-discipline-core", "preset-work-review-core")
+    professional = block(text, "preset-professional-core", "preset-work-review-core")
     review = block(text, "preset-work-review-core", "preset-standard")
 
     check(
-        "discipline_core_declares_tool_presentation_ptc",
+        "professional_core_declares_tool_presentation_ptc",
         "          - id: tool-presentation\n"
         "            name: '@deepseek-ai/dsh-agent-tool-presentation'\n"
         "            config:\n"
-        "              mode: ptc\n" in discipline,
-        "discipline-core 以两空格层级追加 tool-presentation（mode: ptc）",
+        "              mode: ptc\n" in professional,
+        "professional-core 以两空格层级追加 tool-presentation（mode: ptc）",
     )
     check(
-        "discipline_core_declares_present_tool",
+        "professional_core_declares_present_tool",
         "          - id: present\n"
-        "            name: '@deepseek-ai/dsh-tool-present'\n" in discipline,
-        "discipline-core 追加 present 工具",
+        "            name: '@deepseek-ai/dsh-tool-present'\n" in professional,
+        "professional-core 追加 present 工具",
     )
     check(
         "preset_ptc_remains_disabled",

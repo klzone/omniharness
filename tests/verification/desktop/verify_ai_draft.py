@@ -29,7 +29,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 DESKTOP = HERE.parents[2] / "desktop"
 SOURCE = DESKTOP / "src" / "aiDraft.ts"
-RULES = HERE.parents[2] / "samples" / "profiles" / "discipline.rules.json"
+RULES = HERE.parents[2] / "samples" / "profiles" / "professional.rules.json"
 
 
 def run(cmd: list[str], cwd: Path) -> subprocess.CompletedProcess[str]:

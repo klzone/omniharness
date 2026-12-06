@@ -30,7 +30,7 @@ HERE = Path(__file__).resolve().parent
 REPO = HERE.parents[2]
 DESKTOP = REPO / "desktop"
 SOURCE = DESKTOP / "src" / "conversationPrompt.ts"
-RULES = REPO / "samples" / "profiles" / "discipline.rules.json"
+RULES = REPO / "samples" / "profiles" / "professional.rules.json"
 FLOW_PACK = REPO / "samples" / "workflows" / "offline-flows.v1.json"
 
 PROBE = r"""
@@ -123,7 +123,7 @@ def asset_checks() -> list[dict]:
         and rules["agents"]["work-review"].get("scenes"),
         json.dumps(sorted(rules.get("agents", {}))),
     )
-    check("profile_name", rules["profile"] == "discipline", rules["profile"])
+    check("profile_name", rules["profile"] == "professional", rules["profile"])
     check("16_keywords", total == 16, str(total))
     check("7_writing_rules", len(gl["writing_rules"]) == 7, str(len(gl["writing_rules"])))
     check("privacy_defaults_to_mask", gl["privacy"] == {"id_card": "mask", "phone": "mask"}, json.dumps(gl["privacy"]))

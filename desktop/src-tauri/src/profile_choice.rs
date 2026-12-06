@@ -8,7 +8,7 @@
 //! （`engine_profile` 字段）。
 //!
 //! OD-ARCH-082 S6 白名单口径：
-//!   * web-api 通道只列 `omnidesk-base`（默认）与 `discipline`。
+//!   * web-api 通道只列 `omnidesk-base`（默认）与 `professional`。
 //!   * acp 通道只列 `acp`。
 //!   * 既有保存值（如 legacy-work）不在白名单时：**保留设置原值不变**，本次回落默认，
 //!     并通过 `saved_out_of_whitelist: true` 显式告知前端做诚实提示。
@@ -28,7 +28,7 @@ pub struct ProfileOption {
     pub standard: bool,
 }
 
-pub const WEB_API_WHITELIST: &[&str] = &["omnidesk-base", "discipline"];
+pub const WEB_API_WHITELIST: &[&str] = &["omnidesk-base", "professional"];
 pub const ACP_WHITELIST: &[&str] = &["acp"];
 
 /// 当前通道的白名单清单。
@@ -57,7 +57,7 @@ pub fn standard_profile(channel: &str) -> &'static str {
 pub fn friendly_label(name: &str) -> &'static str {
     match name {
         "omnidesk-base" => "基础标准",
-        "discipline" => "纪检专业",
+        "professional" => "纪检专业",
         "acp" => "ACP 协议通道",
         _ => "未知 Profile",
     }
@@ -199,34 +199,34 @@ mod tests {
     #[test]
     fn resolve_rejects_missing_profile_when_in_whitelist() {
         let root = temp_root("missing");
-        let err = resolve(&root, "web-api", Some("discipline"), None).unwrap_err();
-        assert!(err.contains("discipline"), "错误里要带 Profile 名：{err}");
+        let err = resolve(&root, "web-api", Some("professional"), None).unwrap_err();
+        assert!(err.contains("professional"), "错误里要带 Profile 名：{err}");
         assert!(err.contains("不存在"), "错误要说清是不存在：{err}");
     }
 
     #[test]
     fn resolve_accepts_existing_whitelisted_profile() {
         let root = temp_root("exists");
-        seed(&root, "discipline", "dsh-profile-discipline");
-        assert_eq!(&resolve(&root, "web-api", Some("discipline"), None).unwrap(), "discipline");
+        seed(&root, "professional", "dsh-profile-professional");
+        assert_eq!(&resolve(&root, "web-api", Some("professional"), None).unwrap(), "professional");
     }
 
     #[test]
     fn list_includes_whitelisted_only_and_uses_friendly_labels() {
         let root = temp_root("list");
         seed(&root, "omnidesk-base", "dsh-profile-omnidesk-base");
-        seed(&root, "discipline", "dsh-profile-discipline");
+        seed(&root, "professional", "dsh-profile-professional");
         seed(&root, "legacy-work", "dsh-profile-legacy");
         let items = list(&root, "web-api");
         let names: Vec<&str> = items.iter().map(|i| i.name.as_str()).collect();
-        assert_eq!(names, vec!["omnidesk-base", "discipline"]);
+        assert_eq!(names, vec!["omnidesk-base", "professional"]);
         assert!(!names.contains(&"legacy-work"), "legacy-work 不应出现在白名单列表中");
 
         let base = items.iter().find(|i| i.name == "omnidesk-base").unwrap();
         assert!(base.standard);
         assert_eq!(base.label, "基础标准", "即便 package.json 是 dsh-profile-*，label 必须是友好名");
 
-        let disc = items.iter().find(|i| i.name == "discipline").unwrap();
+        let disc = items.iter().find(|i| i.name == "professional").unwrap();
         assert!(!disc.standard);
         assert_eq!(disc.label, "纪检专业");
 

@@ -110,11 +110,11 @@
 
 ### D-105（2026-11-17，OD-ARCH-173 阶段 3 已实施）：工具面按动作收敛，输出上限显式钉住，读边界缺口记录不修
 
-**状态：** 已实施（`samples/profiles/discipline.profile.patch.yml`、`samples/profiles/discipline.profile.json`、`desktop/src-tauri/src/profile_assets.rs`）；真实模型行为未验证。
+**状态：** 已实施（`samples/profiles/professional.profile.patch.yml`、`samples/profiles/professional.profile.json`、`desktop/src-tauri/src/profile_assets.rs`）；真实模型行为未验证。
 
-**决策：** discipline-core 的工具面保持 11 个模型可见工具（bash 或 pwsh、read/write/edit、glob/grep、skill、ask_user_question、web_fetch、run_code、present），work-review-core 保持 7 个且无 shell/PTC/present；只删除阶段 1 已裁决的 `dsh-free-search` 残留声明（manifest 与 `DISCIPLINE_PLUGINS`）。read/grep/glob 的输出上限写进 preset：read 2000 行 / 51200 字节 / 单行 2000 字符，grep 250 条 / 单行 500 字节，glob 100 条。bash 的输出与超时属于部署级 `bash-sandbox` 配置，记录实际值而不在 preset 重复声明。
+**决策：** professional-core 的工具面保持 11 个模型可见工具（bash 或 pwsh、read/write/edit、glob/grep、skill、ask_user_question、web_fetch、run_code、present），work-review-core 保持 7 个且无 shell/PTC/present；只删除阶段 1 已裁决的 `dsh-free-search` 残留声明（manifest 与 `PROFESSIONAL_PLUGINS`，2026-12-06 重命名前旧名为 `DISCIPLINE_PLUGINS`）。read/grep/glob 的输出上限写进 preset：read 2000 行 / 51200 字节 / 单行 2000 字符，grep 250 条 / 单行 500 字节，glob 100 条。bash 的输出与超时属于部署级 `bash-sandbox` 配置，记录实际值而不在 preset 重复声明。
 
-**理由：** 现有清单已是 discipline 的最小集合，web_search 已在阶段 1 移除；没有可安全删除的模型工具。把模型可见上限写实，避免上游默认变化导致输出膨胀；grep 单行对齐 pi 的 500 字符，减少大段日志噪声。
+**理由：** 现有清单已是 professional 的最小集合，web_search 已在阶段 1 移除；没有可安全删除的模型工具。把模型可见上限写实，避免上游默认变化导致输出膨胀；grep 单行对齐 pi 的 500 字符，减少大段日志噪声。
 
 **影响：** 读文件、grep/glob 与 PTC 程序内读取仍不受 workspace 根约束，只有写受 `writableRoots`（session cwd、/tmp、os.tmpdir）约束；DSH 没有工具结果统一脱敏；ask_user_question 有 120 秒超时兜底但 OmniDesk 没有问答卡片；preset 只在 `session/create` 选择，没有 turn 间热切换入口。这些作为缺口记录，不在本阶段修改 `runtime/`。
 
@@ -238,7 +238,7 @@
 
 **状态：** 同日再次修订（见 D-097）：恢复无 shell、可写文件的 preset；本条「不定义独立 preset」的结论失效。
 
-**决策：** 工作记录场景新建会话沿用 Profile 默认组合（discipline-core：可写/编辑文件、可执行 bash/pwsh），不再为 Work Review 单独定义只读工具面；Work Review 仍保留 agents.work-review 声明、场景 Skill 绑定、verdict 验收与事件登记。
+**决策：** 工作记录场景新建会话沿用 Profile 默认组合（professional-core：可写/编辑文件、可执行 bash/pwsh），不再为 Work Review 单独定义只读工具面；Work Review 仍保留 agents.work-review 声明、场景 Skill 绑定、verdict 验收与事件登记。
 
 **理由：** 用户指出工作记录同样需要写/编辑文件（导出、批量整理、生成产物），而 D-092a 已经确认「文案写作与表格导出需要写文件与执行脚本两条通道，只读会把能力缺失误报成产品缺陷」。同一条理由适用于工作记录场景；按会话创建时选 preset 的限制，也无法做到「按流程只读、按需写」的混合模式。
 
@@ -252,7 +252,7 @@
 
 **状态：** 只读 preset 部分已于同日撤销（见 D-096）；历史检索与 Agent 声明保留。
 
-**决策：** ①新增 work-review-core preset（order 2）：在 discipline-core 基础上把 tool-fs 的 write/edit 关掉、去掉 bash/pwsh，保留 read、fs-search、skill、compaction、ask-user、web；work-review 场景的新会话由引擎在 session/create 的 agentPreset 字段指定该 preset。②映射只对 discipline Profile 与 intent=weekly_report 生效；其它 Profile/场景一律沿用 Profile 默认，避免引用不存在的 preset。③分析记录时注入相关历史记录，只给编号/标题/日期/分类/标签/关联依据，最多 5 条、总长 ≤2000 字符；不传历史正文。④场景归属写在 scenes.ts 的 agent 字段，与 rules.json 的 agents 段对齐。
+**决策：** ①新增 work-review-core preset（order 2）：在 professional-core 基础上把 tool-fs 的 write/edit 关掉、去掉 bash/pwsh，保留 read、fs-search、skill、compaction、ask-user、web；work-review 场景的新会话由引擎在 session/create 的 agentPreset 字段指定该 preset。②映射只对 professional Profile 与 intent=weekly_report 生效；其它 Profile/场景一律沿用 Profile 默认，避免引用不存在的 preset。③分析记录时注入相关历史记录，只给编号/标题/日期/分类/标签/关联依据，最多 5 条、总长 ≤2000 字符；不传历史正文。④场景归属写在 scenes.ts 的 agent 字段，与 rules.json 的 agents 段对齐。
 
 **理由：** Work Review 的产物都由宿主落盘（记录、候选、复盘草稿），模型不需要写权限或 shell；只读工具面缩小误操作面，也让权限边界与 Agent 角色一致。历史正文若整段注入，会把未选择的记录正文发给模型，超出「分析这一条记录」的范围；元数据足够判断重复与延续。
 
@@ -302,33 +302,33 @@
 
 **复审触发：** ①用户反馈链接点击不打开或打开错文件；②生成文件未被列出（时间窗与落盘位置不一致）；③「未知工具」再次出现；④需要把链接扩展到知识库附件或历史成果。
 
-### D-092（2026-11-12，OD-PROFILE-092 已实施）：Discipline 使用精简核心 Preset，完整 standard 保留为回滚基线
+### D-092（2026-11-12，OD-PROFILE-092 已实施）：Professional 使用精简核心 Preset，完整 standard 保留为回滚基线
 
 **状态：** 用户已批准并实施；本地 Profile、seed 与仓库 sample 已更新，启动探针通过；真实模型质量未重测。
 
-**决策：** `discipline` Profile 增加 `discipline-core` Agent preset，并把 `agent-preset-registry.default` 指向它；`preset-standard` 的配置保留在 patch 中，但在活动 Profile 中 `disabled: true`，同时停用 `preset-ptc`、`preset-minimal`、`preset-cordis`。回滚依据是完整备份和标准 preset 的保留配置。核心 preset 只保留 persona、agent-instructions、time-context、tool-fs、skill-filesystem、tool-skill、compaction、tool-ask-user、tool-web（2026-11-13 修订：`tool-fs` 恢复 write/edit，并加回平台 shell 与 `tool-fs-search`，见 D-092a）。
+**决策：** `professional` Profile 增加 `professional-core` Agent preset，并把 `agent-preset-registry.default` 指向它；`preset-standard` 的配置保留在 patch 中，但在活动 Profile 中 `disabled: true`，同时停用 `preset-ptc`、`preset-minimal`、`preset-cordis`。回滚依据是完整备份和标准 preset 的保留配置。核心 preset 只保留 persona、agent-instructions、time-context、tool-fs、skill-filesystem、tool-skill、compaction、tool-ask-user、tool-web（2026-11-13 修订：`tool-fs` 恢复 write/edit，并加回平台 shell 与 `tool-fs-search`，见 D-092a）。
 
 **移除的模型可见能力：** delegation 组（`tool-subagent-control`、list-agents、`tool-subagent`、`tool-subagent-fork`、`workflow-ptc`、`tool-workflow`）、bash/pwsh、jobs、schedule、todo、goal、present、planning/plan-mode、fs-search、plugin manager/market。`skill-office`、`web-search-free`、`cost-meter` 仍在 Profile 层装配；Office Skill 按需加载。
 
 **理由：** OmniDesk 的四个业务域不需要子 Agent、通用 workflow 或 shell 集合；通用工具面会放大 Prompt/schema 成本与误调用。Profile 继续作为产品运行环境，Preset 作为模型能力面，Skill 作为流程层；不以多个 Profile 承担多个业务场景。
 
-**证据：** sample 的 `preset-standard` 有 22 个插件行，`discipline-core` 有 9 个；`--dump-config` rc=0，四个 built-in preset 均为 disabled，`agent-preset-registry.default=discipline-core`；隔离启动探针返回 web 地址。同版本空载三轮中位数：旧完整 preset RSS `377,936 KB` / footprint `334 MB`，仅 `discipline-core` RSS `361,488 KB` / footprint `316 MB`，约减 **16.1 MiB RSS / 18 MB footprint**。旧/新 Profile 均出现同一条既有 `dsh-free-search` peer import 警告；`npx tsc --noEmit`、`npm run build`、`cargo test --offline --lib profile_rules::tests`（16/16）、`verify_profile_scope_106.py`（43/43）、`verify_profile_assets_109.py`（41/41）通过。实际备份：`~/OmniDesk/runtime/dsh-home/profiles/discipline/cordis.patch.yml.bak-20261112T222209`。
+**证据：** sample 的 `preset-standard` 有 22 个插件行，`professional-core` 有 9 个；`--dump-config` rc=0，四个 built-in preset 均为 disabled，`agent-preset-registry.default=professional-core`；隔离启动探针返回 web 地址。同版本空载三轮中位数：旧完整 preset RSS `377,936 KB` / footprint `334 MB`，仅 `professional-core` RSS `361,488 KB` / footprint `316 MB`，约减 **16.1 MiB RSS / 18 MB footprint**。旧/新 Profile 均出现同一条既有 `dsh-free-search` peer import 警告；`npx tsc --noEmit`、`npm run build`、`cargo test --offline --lib profile_rules::tests`（16/16）、`verify_profile_scope_106.py`（43/43）、`verify_profile_assets_109.py`（41/41）通过。实际备份：`~/OmniDesk/runtime/dsh-home/profiles/professional/cordis.patch.yml.bak-20261112T222209`。
 
 **边界：** 不升级 DSH、不比较 Pi、不启用子 Agent、不修改 Runtime 源码、不修改用户 session/成果/知识库。该 preset 是能力选择，不是安全沙箱；Skill 仍不能替代插件或权限。本次没有删除插件包，因此整包体积不会因 preset 停用而缩小。
 
 **复审触发：** ①工作记录/复盘/写作/知识库/项目出现需要被移除工具的证据；②`selectedDefault` 或 UI preset 选择覆盖了 Profile 默认；③Skill references 因 tool-fs/fs-search 收窄而读不到；④升级 DSH 后 `agent-preset-registry` 默认或 preset 解析行为变化；⑤需要重新引入某个工具时，先加回 `tool-fs-search`/`tool-todo` 或做独立 preset，不改回完整 standard。
 
-### D-092a（2026-11-13，同 OD-PROFILE-092）：`discipline-core` 恢复写文件与平台 shell
+### D-092a（2026-11-13，同 OD-PROFILE-092）：`professional-core` 恢复写文件与平台 shell
 
 **状态：** 用户实测精简版无法导出 Excel 后选定方案 A，已实施并重建；真实模型体验待实测。
 
-**决策：** 在 `discipline-core` 内加回 `tool-bash`（win32 disabled）/ `tool-pwsh`（非 win32 disabled）、`tool-fs-search`，并把 `tool-fs` 的 `write`/`edit` 恢复为 true（`readImage` 仍为 false）。子 Agent、workflow、jobs、schedule、todo、goal、planning、present、plugin manager/market、terminal 继续不加载。
+**决策：** 在 `professional-core` 内加回 `tool-bash`（win32 disabled）/ `tool-pwsh`（非 win32 disabled）、`tool-fs-search`，并把 `tool-fs` 的 `write`/`edit` 恢复为 true（`readImage` 仍为 false）。子 Agent、workflow、jobs、schedule、todo、goal、planning、present、plugin manager/market、terminal 继续不加载。
 
 **理由：** 文案写作与表格导出属于产品自带场景，模型必须具备写文件与执行脚本两条通道；只读 preset 会把「无法导出」误报成产品缺陷。写文件与 shell 是执行能力，不是通用平台扩张，因此不必恢复完整的 standard 工具面。
 
 **未加 `tool-workspace-dependencies`：** 该包 `Config` 必填 `source`，指向 primary runtime payload，OmniDesk 没有该 payload 也不设置 `DSH_PRIMARY_RUNTIME`；上游 `dsh-sdk-app` 同名行在 payload 缺失时默认 disabled。加入会因缺少必填 config 在会话组合时失败。
 
-**证据：** 临时 `DSH_HOME` `--dump-config` rc=0 且含新工具行；剪枝 runtime 启动探针返回 web 地址、stderr 为空；7 个相关包 `import()` 通过；`npx tsc --noEmit` 0；`npm run build` 0；cargo `profile_rules::tests` 16/16；scope 43/43；assets 41/41；重建 rc=0、日志记 425.52 MiB、`du -sh` 505 MB；bundle 内 seed patch 与新配置一致。备份 `~/OmniDesk/runtime/dsh-home/profiles/discipline/cordis.patch.yml.bak-addback-20261113`。
+**证据：** 临时 `DSH_HOME` `--dump-config` rc=0 且含新工具行；剪枝 runtime 启动探针返回 web 地址、stderr 为空；7 个相关包 `import()` 通过；`npx tsc --noEmit` 0；`npm run build` 0；cargo `profile_rules::tests` 16/16；scope 43/43；assets 41/41；重建 rc=0、日志记 425.52 MiB、`du -sh` 505 MB；bundle 内 seed patch 与新配置一致。备份 `~/OmniDesk/runtime/dsh-home/profiles/professional/cordis.patch.yml.bak-addback-20261113`。
 
 **边界：** 写入受 `workspace-write` 沙箱与审批策略约束，限制在会话 cwd；runtime 与系统 python 无 openpyxl，xlsx 仍需 LibreOffice 转换或模型自带实现（未实测）。既有 open session 保留创建时的 composition。
 
@@ -1056,7 +1056,7 @@
 
 ## 当前未决事项
 - **由模型调用预制 Python 处理表格/文档/数据库、以及一般数据库接入：后置未决。** OD-ARCH-026 只实现三类场景的模型起草闭环，不实现该能力；另行规划与验收。
-- **候选方向：个人工作台与 Discipline 能力包分层（OD-ARCH-003 已校准，仍待用户确认产品边界）。** 提议底层优先解决作者个人的会话可找回、升级可控和数据自主；纪检监察领域能力作为可选且按用途单独授权的能力包。OD-ARCH-003 已明确：合规政策必须绑定下层（通用底层同样接触会话正文、配置、插件与备份），且“DSH 内部状态可丢弃”不成立（见 D-014）。方向可作为采纳候选，但**产品边界仍待用户确认**后方可冻结。来源：用户提交的《OmniDesk 综合规划 v0.4》、OD-ARCH-003（REVIEW.md）。
+- **候选方向：个人工作台与 Professional 能力包分层（OD-ARCH-003 已校准，仍待用户确认产品边界）。** 提议底层优先解决作者个人的会话可找回、升级可控和数据自主；纪检监察领域能力作为可选且按用途单独授权的能力包。OD-ARCH-003 已明确：合规政策必须绑定下层（通用底层同样接触会话正文、配置、插件与备份），且“DSH 内部状态可丢弃”不成立（见 D-014）。方向可作为采纳候选，但**产品边界仍待用户确认**后方可冻结。来源：用户提交的《OmniDesk 综合规划 v0.4》、OD-ARCH-003（REVIEW.md）。
 - **独立逐消息追加日志：维持 no-go（暂缓），非阻塞。** OD-ARCH-003 已取得锁定版本/隔离合成证据：原生持久化覆盖历史可读、可列出、可 resume、恢复后可持续写入；真正缺口是可见性（b 类）与路径身份（c 类），均无需复制正文。仅当稳定复现故障显示原生持久化 + 备份 + 元数据索引仍达不到目标，且明确需复制正文时，才重新评估；触发评估不等于自动采用。理由与风险见 REVIEW.md 顶部第 5 节。
 - 正式分发产品的最终技术栈仍未冻结。现存 Tauri/Rust/React/TypeScript/Python 工程是技术切片证据，不构成产品化批准；桌面产品化须另行满足门槛并获用户批准。
 - ~/OmniDesk（隔离运行根）与 ~/OmniDeskData（既有外部数据/旧试点路径）在历史实现文档中语义不同。不得直接改名、迁移或推断当前桌面 MVP 已统一使用该布局；具体目录迁移须单独计划。
@@ -1097,14 +1097,14 @@
 - **新口径：** 模型端点、默认模型、思考等级、凭据名与 API Key、场景声明（profile）编辑、权限开关全部在 OmniDesk 原生设置页完成；DSH 完整应用入口降级到「关于（高级）」折叠区，文案注明会打开完整 DSH 应用，默认折叠。
 - **密钥口径：** DSH 的 `llm-pi-ai` 只接受 `apiKeyEnv` 引用名，不接受明文密钥；因此 `api_key` 不再作为独立字段保存在 OmniDesk 文件里，而是经 DSH 官方 `credentials/set` RPC 写入 `$DSH_HOME/.credentials.yaml`，OmniDesk 只保存引用名。命令返回值、日志、evidence 一律不含密钥值，只显示「已配置/来源/可写」。
 - **配置文件口径：** 模型路由实际加载源是 OmniDesk 自有覆盖文件（默认 `~/OmniDesk/app/config/omnidesk-model.yml`，`OMNIDESK_APP_DATA_ROOT` 可改），由 `scripts/model-routes.mjs` 生成、以 `--patch` 传给引擎；不是 DSH Profile 里的 `cordis.patch.yml`。计划原文的预期路径按实际改正。
-- **场景声明口径：** 设置页只能打开当前 Profile 的声明（无路径参数），保存前先校验，写前留 `.bak-<epoch>` 备份，原子替换；校验失败禁止写入。仓库里的模板不因设置页保存而被改动。**路径已由 OD-ARCH-106 改为 `<数据根>/profiles/<Profile 名>/decl.yml`**（原口径是固定 `profiles/discipline.yml`，见 D-034）。
+- **场景声明口径：** 设置页只能打开当前 Profile 的声明（无路径参数），保存前先校验，写前留 `.bak-<epoch>` 备份，原子替换；校验失败禁止写入。仓库里的模板不因设置页保存而被改动。**路径已由 OD-ARCH-106 改为 `<数据根>/profiles/<Profile 名>/decl.yml`**（原口径是固定 `profiles/professional.yml`，见 D-034）。
 - **证据：** `cargo test --offline` 182 passed（lib，含 `model_settings` 7 个、`local_http` 3 个单测）；`npx tsc --noEmit` 0 错误；`npm run build` 通过；真实窗口四区截图（`tests/verification/desktop/evidence/od-arch-053/`）。
 - **复审触发：** ①用户需要直接改 DSH 原生 provider 配置（如自定义 headers、账号级参数）而原生页表达不了时，评估增加「只读展示 + 跳转原生页」而不是继续扩字段；②DSH 改动 `credentials/*` RPC 形态或 `--patch` 参数语义；③出现「原生页保存后引擎起不来」的实测反馈。
 
 ### D-028：平台中立与 Profile 规则资产化（2026-10-23，已实现；OD-ARCH-068 落地）
-- **状态：** 已实现（`desktop/src-tauri/src/profile_rules.rs`、`samples/profiles/discipline.rules.json`、设置页「规则资产」分页）。
-- **定调：** OmniDesk 是通用个人工作台（DSH 底座 + 自有 UI），纪检内容只属于 Discipline Profile。装规则包 = 纪检工作台；不装 = 纯净底座。
-- **规则外置：** 红线词表、写作铁律、各场景 rules/sections、默认思考档、隐私动作全部写在 `<应用数据根>/profiles/<Profile 名>/rules.json`（schema `omnidesk.profile-rules.v1`；OD-ARCH-106 前是固定 `profiles/discipline.rules.json`，见 D-034）。平台代码只留机制，零业务内容。
+- **状态：** 已实现（`desktop/src-tauri/src/profile_rules.rs`、`samples/profiles/professional.rules.json`、设置页「规则资产」分页）。
+- **定调：** OmniDesk 是通用个人工作台（DSH 底座 + 自有 UI），纪检内容只属于 Professional Profile。装规则包 = 纪检工作台；不装 = 纯净底座。
+- **规则外置：** 红线词表、写作铁律、各场景 rules/sections、默认思考档、隐私动作全部写在 `<应用数据根>/profiles/<Profile 名>/rules.json`（schema `omnidesk.profile-rules.v1`；OD-ARCH-106 前是固定 `profiles/professional.rules.json`，见 D-034）。平台代码只留机制，零业务内容。
 - **纯净底座口径：** 文件不存在 = 零关键词、零铁律、不掩码，界面显示「未加载（纯净底座）」。出厂默认只在仓库里编译期嵌入，**首次启动不自动创建**——用户必须在设置页显式「恢复默认规则包」，「移走文件 → 重启 → 零拦截」才是可复核行为。
 - **损坏口径：** 文件损坏（JSON 错、schema 不符、未知字段、超限）一律报错并拒绝提交（`profile_rules_invalid`），**不**静默退回纯净底座，否则等于悄悄关掉用户以为还在的保护。
 - **隐私口径：** 身份证 / 手机号默认 `mask`（保留前 3 后 2，长度不变），在宿主出站 `prompt_text` 上执行，本地会话原文不动，回执带 `privacy_masked`；用户可改回 `reject`。业务红线词命中仍拒绝。隐私关键词单独分组（`privacy_keywords`），避免 mask 模式下「关键词先拒、正则再放行」的自相矛盾。
@@ -1161,15 +1161,15 @@
 
 ### D-034（2026-10-28，OD-ARCH-106 已实现）：场景声明与规则资产随 Profile 挂载
 - **状态：** 已实现（`profile_decl.rs` / `profile_rules.rs` / `lib.rs` 的 `profile_asset_scope`，`Dock.tsx` / `HomeCanvas.tsx` / `SettingsPanel.tsx`）；窗口级证据为 `tests/verification/desktop/evidence/od-arch-106/`。
-- **决策：** 业务场景声明与规则资产属于 Profile，不属于平台。落点为 `<应用数据根>/profiles/<Profile 名>/decl.yml` 与 `.../rules.json`。基础标准 `omnidesk-base` 下两者都可以不存在：Dock 只显示平台固有入口（首页 / 历史会话 / 知识库 / 设置），对话按普通对话处理，不套场景提示词、不注入 Skill 原文、不装行业规则包。切到 `discipline` 才挂上场景入口、规则与 Skill 绑定。
+- **决策：** 业务场景声明与规则资产属于 Profile，不属于平台。落点为 `<应用数据根>/profiles/<Profile 名>/decl.yml` 与 `.../rules.json`。基础标准 `omnidesk-base` 下两者都可以不存在：Dock 只显示平台固有入口（首页 / 历史会话 / 知识库 / 设置），对话按普通对话处理，不套场景提示词、不注入 Skill 原文、不装行业规则包。切到 `professional` 才挂上场景入口、规则与 Skill 绑定。
 - **资产目录取运行中 Profile，而不是磁盘设置。** `profile_asset_scope()` 读引擎 supervisor 的内存配置（`root` / `profile` / `channel`），空 Profile 退回该通道的标准名。理由是用户刚在顶栏改 Profile、还没重启时，磁盘设置已是新名字而引擎仍是旧名字；按磁盘算会让界面提前挂上专业场景，把场景提示词与 Skill 注入到一个没有对应插件的引擎上。
 - **与官方 DSH 的关系：** 基础标准的插件面与官方 `dsh-base` 一致（本轮移除了 `skill-filesystem` / `tool-skill` 的 `disabled: true`），模型可按需加载技能；Skill 文件仍与官方 `skill-filesystem` 行为一致，只扫描 DSH home 下 `skills/` 一份，不按 Profile 复制。
-- **迁移口径：** 旧 `profiles/discipline.yml` 与 `profiles/discipline.rules.json` 一次性**复制**到 `profiles/discipline/`，目标已存在则跳过，旧文件保留作备份；标准 Profile 不迁移。迁移失败的原因分别回给声明与规则界面（规则页用 `migration_warning`，不塞进会阻断提交的 `error`）。
+- **迁移口径：** 旧 `profiles/professional.yml` 与 `profiles/professional.rules.json` 一次性**复制**到 `profiles/professional/`，目标已存在则跳过，旧文件保留作备份；标准 Profile 不迁移。迁移失败的原因分别回给声明与规则界面（规则页用 `migration_warning`，不塞进会阻断提交的 `error`）。
 - **影响：** 换 Profile 即换工作台形态，平台代码不再认识任何业务场景；「恢复默认规则包」在标准模式下被拒绝并说明原因。切 Profile 仍需重启引擎生效，本轮不做热切换。
 - **复审触发：** ①需要 Profile 热切换；②需要第三份随 Profile 的界面资产（例如自定义分类映射）；③官方 DSH 改变 `skills/` 扫描口径或 Profile 目录结构；④用户实测「顶栏切了 Profile、界面已变但模型行为未变」再次出现。
 
 ### D-035（2026-10-28，OD-ARCH-108 已实施）：Skill 绑定只表达工作流底线，其余交给模型按需加载
-- **状态：** 已实施（`samples/profiles/discipline.rules.json`、实机 `~/OmniDesk/app/profiles/discipline/rules.json`、`desktop/src/conversationPrompt.ts`、`desktop/src/shell/HomeCanvas.tsx`、`desktop/src/shell/HomeChat.tsx`、四份 SKILL.md）；真实模型按需加载的实际命中率尚未实测。
+- **状态：** 已实施（`samples/profiles/professional.rules.json`、实机 `~/OmniDesk/app/profiles/professional/rules.json`、`desktop/src/conversationPrompt.ts`、`desktop/src/shell/HomeCanvas.tsx`、`desktop/src/shell/HomeChat.tsx`、四份 SKILL.md）；真实模型按需加载的实际命中率尚未实测。
 - **决策：** `skill_bindings` 的键按**流程**而不是按场景划分，每条流程只绑它离不开的那一个 Skill：`weekly-note` → `memory-agent`，`weekly-report` → `memory-report`，`writing` → `material-writing`，`project` → `project-agent`。`anysearch`、`knowledge-search`、`document-review`、`knowledge-agent` 不进任何绑定，由模型在需要时自己读。旧键 `weekly` 保留为随手记的兼容别名（`memory-agent`），刻意不指向周报：旧规则文件在随手记路径上的行为因此不变。
 - **理由：** 用户要的是「场景绑定 skill，模型按需调用额外 skill」。原方案同一个 `weekly` 键同时服务两条流程，周报会把 `memory-agent`、`knowledge-search` 等一并背上（按实机旧绑定 `memory-agent / knowledge-search / anysearch` 计，周报引入的技能正文 4901 字，拆分后为 `memory-report` 的 1099 字），随手记则靠「只取第 1 个」的隐式顺序凑巧正确。把绑定拆到流程这一层，才既保住底线、又不再每轮多付几千字。
 - **注入实现：** 意图在提交时才判定，preset 无法事先定型，所以 `preset.skillsByFlow` 同时带出 `note` / `report` 两组，`composeConversationPrompt` 按 mode 取用（`presetSkillsFor`），缺哪一组就回落到场景键。注入位置、单条上限与 2500 字截断线均未改。
@@ -1181,7 +1181,7 @@
 
 ### D-108（2026-11-17，OD-ARCH-174 A2 已实施）：知识检索使用专用绑定键，不占场景主指针
 
-- **状态：** 已实施（`samples/profiles/discipline.rules.json`、`desktop/src/conversationPrompt.ts`、`desktop/src/shell/HomeCanvas.tsx`、`desktop/src/shell/HomeChat.tsx`、`desktop/src-tauri/src/profile_rules.rs` 的出厂规则测试）；真实模型在默认 Profile 下的检索行为未实测。
+- **状态：** 已实施（`samples/profiles/professional.rules.json`、`desktop/src/conversationPrompt.ts`、`desktop/src/shell/HomeCanvas.tsx`、`desktop/src/shell/HomeChat.tsx`、`desktop/src-tauri/src/profile_rules.rs` 的出厂规则测试）；真实模型在默认 Profile 下的检索行为未实测。
 - **决策：** `skill_bindings` 新增专用键 `knowledge` → `knowledge-search`（`max_injected: 1`）。它不参与四场景主指针的选取：`HomeCanvas` 单独读取并作为 `knowledgeSkills` 透传，`composeConversationPrompt` 只在 `knowledgeContext` 非空时于检索上下文后追加一条 151 字符检索指针（先读 `库/知识库/索引.md`、按标签定位、只加载 1–2 张卡、未命中如实说明）。无绑定或无上下文都不注入，正文不进提示词。
 - **原前提失效：** D-035 记录「知识库绑定 knowledge-search 没有注入点，只能纯按需」，当时成立的前提是绑定必然带来 4901 字技能正文。OD-ARCH-173 阶段 2 把正文注入改为 ≤260 字符指针后，注入成本降到 151 字，且 `knowledge-search` 不再需要模型自行发现；按需检索的收益（少读整库）由技能正文承担，平台只负责说清「用哪个技能、读哪张索引」。
 - **为什么不混入场景级绑定：** 知识检索是横切能力，可能发生在工作记录、写作、项目或无场景的普通对话里。混入 `preset.skills` 会挤占四场景「每轮只一个主指针」的位置，也会让写作场景的 `material-writing` 被知识技能顶掉。专用键让两套指针各自独立：场景主指针照旧，检索上下文命中时才多一条知识指针。
@@ -1192,9 +1192,9 @@
 
 ### D-036（2026-10-28，OD-ARCH-104 插件挂载已实施，待真实模型实测）：办公 Skill 随专业 Profile 挂载，基础标准保持官方插件面
 
-**状态：** 已实施（`samples/profiles/discipline.profile.patch.yml`、实机 `~/OmniDesk/runtime/dsh-home/profiles/discipline/cordis.patch.yml`、`tests/verification/desktop/verify_plugin_scope_104.py`）；office 三个技能在真实会话中的实际调用尚未实测；出厂播种缺口未修。
+**状态：** 已实施（`samples/profiles/professional.profile.patch.yml`、实机 `~/OmniDesk/runtime/dsh-home/profiles/professional/cordis.patch.yml`、`tests/verification/desktop/verify_plugin_scope_104.py`）；office 三个技能在真实会话中的实际调用尚未实测；出厂播种缺口未修。
 
-**决策：** 办公能力（Word / PowerPoint / Excel 工作流）以 `@deepseek-ai/dsh-skill-office` 的形式只挂在 `discipline` Profile 的补丁层，写作一条无 id 的顶层 `insert`。`omnidesk-base` 不加，保持「自定义 UI + DSH 官方底座」的插件面与官方 `dsh-base` 一致。
+**决策：** 办公能力（Word / PowerPoint / Excel 工作流）以 `@deepseek-ai/dsh-skill-office` 的形式只挂在 `professional` Profile 的补丁层，写作一条无 id 的顶层 `insert`。`omnidesk-base` 不加，保持「自定义 UI + DSH 官方底座」的插件面与官方 `dsh-base` 一致。
 
 **为什么是宿主层而不是 preset 层：** DSH 的补丁语义里 `config` 是整体替换，`preset-standard` 也没有 `group: true`，不存在「往 preset 的 plugins 数组追加」的路径。而 `skill` 注册表本来就留在宿主层并且是 host + per-scope 分层（`dsh-web-app/cordis.patch.yml:493-500` 有明确注释）：宿主级 provider 落 global 层，preset 的 `skill-filesystem` 落 preset 层，agent 读合并后的目录。因此把 office 挂在宿主层，preset 的 `tool-skill` 就能列到并加载它，且不用复制 preset 里 30 余条插件声明。
 
@@ -1202,9 +1202,9 @@
 
 **理由：** 用户要求「基础标准 = 自定义 UI + DSH CLI 底座，和官方 DSH-desktop 没差别；切到自定义 Profile 才加载场景、Skill 与插件」。办公插件是场景能力而不是平台能力，挂在基础标准里会让「基础 = 官方」这条边界失守。
 
-**已知缺口：** `engine_supervisor.rs::seed_profile_if_missing()` 只播种 `web` Profile，且 `package.json` 已存在即返回；没有任何安装路径把 `samples/profiles/discipline.profile.patch.yml` 复制到用户机器。所以新装与升级拿不到这条补丁，需后续计划决定补种策略。
+**已知缺口：** `engine_supervisor.rs::seed_profile_if_missing()` 只播种 `web` Profile，且 `package.json` 已存在即返回；没有任何安装路径把 `samples/profiles/professional.profile.patch.yml` 复制到用户机器。所以新装与升级拿不到这条补丁，需后续计划决定补种策略。
 
-**证据：** `verify_plugin_scope_104.py` 34/34；`dsh --dump-config` 对比 discipline（含 `skill-office`，顶格、无 disabled）与 omnidesk-base（0 次）；真实启动 `--profile discipline --no-open --port 0` 打印 web 地址且 stderr 为空；插件直连探针列出 `office-docx / office-pptx / office-xlsx` 且正文含 `Installed LibreOffice Kit`。
+**证据：** `verify_plugin_scope_104.py` 34/34；`dsh --dump-config` 对比 professional（含 `skill-office`，顶格、无 disabled）与 omnidesk-base（0 次）；真实启动 `--profile professional --no-open --port 0` 打印 web 地址且 stderr 为空；插件直连探针列出 `office-docx / office-pptx / office-xlsx` 且正文含 `Installed LibreOffice Kit`。
 
 **复审触发：** ①真实模型会话里看不到 office 三个技能，说明宿主层合并口径变了或 preset 未加载 `tool-skill`；②官方把 skill 注册表改成 per-preset 独占，需要把条目挪进 preset；③修补种逻辑时（决定出厂落盘方式）；④需要第二类办公插件（例如 PDF 或图片处理）时，评估是否合并成一条办公插件组。
 
@@ -1305,7 +1305,7 @@
 
 ### D-044（2026-10-29，OD-ARCH-116 已实施）：对话分类属于 Profile，基础标准只留「未分类」
 
-**状态：** 已实施（`settings.rs` 的 `standard_thread_categories` / `REQUIRED_CATEGORY_KEY`、新模块 `profile_categories.rs`、`samples/profiles/discipline.categories.json`、`lib.rs::profile_choice_set`、`threadCategories.ts`、`SettingsPanel.tsx`）；真实模型端到端未测。
+**状态：** 已实施（`settings.rs` 的 `standard_thread_categories` / `REQUIRED_CATEGORY_KEY`、新模块 `profile_categories.rs`、`samples/profiles/professional.categories.json`、`lib.rs::profile_choice_set`、`threadCategories.ts`、`SettingsPanel.tsx`）；真实模型端到端未测。
 
 **决策：** 对话分类表是 Profile 资产，不是全局设置。存放位置是 `<app_root>/profiles/<name>/categories.json`（schema `omnidesk.profile-categories.v1`），出厂 Profile 的清单在编译期嵌入，基础标准态只允许「未分类」（`plain`）一类。`Settings::default()` 与缺字段的旧设置文件都按「只有 plain」读回。
 

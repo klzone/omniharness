@@ -1,4 +1,4 @@
-# OmniDesk Discipline Profile Patch (OD-ARCH-104)
+# OmniDesk Professional Profile Patch (OD-ARCH-104)
 # 本层在每个 bundle 之后应用：顶层 YAML 数组，id 定向覆盖或 insert 列表。
 #
 # OmniDesk 精简 Agent preset：只暴露产品实际使用的工具面。
@@ -6,14 +6,14 @@
 - id: agent-preset-registry
   name: '@deepseek-ai/dsh-agent-preset-registry'
   config:
-    default: discipline-core
+    default: professional-core
 - insert:
-    - id: preset-discipline-core
+    - id: preset-professional-core
       name: '@deepseek-ai/dsh-agent-preset'
       config:
-        id: discipline-core
-        name: Discipline Core
-        description: OmniDesk discipline 的最小工具面
+        id: professional-core
+        name: Professional Core
+        description: OmniDesk professional 的最小工具面
         order: 0
         plugins:
           - id: persona
@@ -88,7 +88,7 @@
             config:
               fetch: true
               search: false
-          # OD-ARCH-154：discipline-core 启用 PTC 呈现，让模型以 run_code 一次往返
+          # OD-ARCH-154：professional-core 启用 PTC 呈现，让模型以 run_code 一次往返
           # 批量编排工具；PTC 运行时由 dsh-base 全局挂载，这里只声明呈现方式。
           - id: tool-presentation
             name: '@deepseek-ai/dsh-agent-tool-presentation'

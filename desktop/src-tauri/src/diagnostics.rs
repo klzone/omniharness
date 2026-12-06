@@ -21,7 +21,7 @@ const PROMPT_BUCKETS: [&str; 8] = [
     "persona",
     "web-search",
     "ptc-runtime",
-    "discipline-rules",
+    "professional-rules",
     "harness-guidance",
     "tool-guidance",
     "other",
@@ -471,7 +471,7 @@ fn classify_paragraph(paragraph: &str) -> &'static str {
         "工具选择规则",
     ];
     if RULE_PREFIXES.iter().any(|p| head.starts_with(p)) {
-        return "discipline-rules";
+        return "professional-rules";
     }
     if paragraph.contains("DeepSeek Harness Web GUI")
         || paragraph.contains("runtime context names the DeepSeek Harness")
@@ -686,7 +686,7 @@ mod tests {
     fn classify_known_heads() {
         assert_eq!(classify_paragraph("You are an AI agent powered by DeepSeek Harness\n..."), "base");
         assert_eq!(classify_paragraph("You are a coding agent powered by X"), "persona");
-        assert_eq!(classify_paragraph("检索收敛规则：\n- ..."), "discipline-rules");
+        assert_eq!(classify_paragraph("检索收敛规则：\n- ..."), "professional-rules");
         assert_eq!(classify_paragraph("interface Tool {\n..."), "ptc-runtime");
         assert_eq!(classify_paragraph("随便一段"), "other");
     }
@@ -701,10 +701,10 @@ mod tests {
 
     #[test]
     fn preset_plugins_are_limited_to_tool_declarations() {
-        let patch = "- id: agent-preset-registry\n  name: reg\n  config:\n    default: discipline-core\n- insert:\n    - id: preset-discipline-core\n      name: preset\n      config:\n        id: discipline-core\n        name: Discipline Core\n        plugins:\n          - id: persona\n            name: '@deepseek-ai/dsh-persona'\n          - id: tool-fs\n            name: '@deepseek-ai/dsh-tool-fs'\n            config:\n              read: true\n          - id: tool-web\n            name: '@deepseek-ai/dsh-tool-web'\n          - id: present\n            name: '@deepseek-ai/dsh-tool-present'\n    - id: preset-work-review-core\n      config:\n        id: work-review-core\n        plugins:\n          - id: tool-bash\n            name: bash\n";
+        let patch = "- id: agent-preset-registry\n  name: reg\n  config:\n    default: professional-core\n- insert:\n    - id: preset-professional-core\n      name: preset\n      config:\n        id: professional-core\n        name: Professional Core\n        plugins:\n          - id: persona\n            name: '@deepseek-ai/dsh-persona'\n          - id: tool-fs\n            name: '@deepseek-ai/dsh-tool-fs'\n            config:\n              read: true\n          - id: tool-web\n            name: '@deepseek-ai/dsh-tool-web'\n          - id: present\n            name: '@deepseek-ai/dsh-tool-present'\n    - id: preset-work-review-core\n      config:\n        id: work-review-core\n        plugins:\n          - id: tool-bash\n            name: bash\n";
         let (id, label, plugins) = active_preset(patch).expect("解析 preset");
-        assert_eq!(id, "discipline-core");
-        assert_eq!(label, "Discipline Core");
+        assert_eq!(id, "professional-core");
+        assert_eq!(label, "Professional Core");
         let ids: Vec<&str> = plugins.iter().map(|p| p.id.as_str()).collect();
         assert_eq!(ids, vec!["tool-fs", "tool-web", "present"]);
     }

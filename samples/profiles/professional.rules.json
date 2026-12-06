@@ -1,6 +1,6 @@
 {
   "schema": "omnidesk.profile-rules.v3",
-  "profile": "discipline",
+  "profile": "professional",
   "global": {
     "writing_rules": [
       "先判断材料用途与受众，再决定结构；没有适配的固定格式时按用途组织内容，不硬套模板。",

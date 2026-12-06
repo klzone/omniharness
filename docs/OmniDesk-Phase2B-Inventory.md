@@ -16,9 +16,9 @@
 
 | 重复组 | Phase 2 结论 | 当前实测 |
 | --- | --- | --- |
-| `templates/discipline/` vs `workstations/discipline/templates/` | 相同 | **仍完全相同**（3 文件） |
+| `templates/professional/` vs `workstations/professional/templates/` | 相同 | **仍完全相同**（3 文件） |
 | `knowledge/writing-style/` vs `workstations/.../writing-style/` | 相同 | **已分叉**：`style-guide.md` 不同，其余 4 个相同 |
-| `skills/*/SKILL.md` vs `workstations/discipline/skills/*.md` | 相同 | **已分叉**：两个文件都不同 |
+| `skills/*/SKILL.md` vs `workstations/professional/skills/*.md` | 相同 | **已分叉**：两个文件都不同 |
 
 这直接影响处置方式：分叉后的副本不能按「等价副本」处理，必须先判定哪一份是权威源、另一份是否含独有内容。
 
@@ -48,7 +48,7 @@ git ls-files -s runtime/deepseek-harness
 
 | 项 | 仓库根（权威候选） | workstation 副本 |
 | --- | --- | --- |
-| 路径 | `knowledge/writing-style/` | `workstations/discipline/knowledge/writing-style/` |
+| 路径 | `knowledge/writing-style/` | `workstations/professional/knowledge/writing-style/` |
 | 文件数 | 5 | 5（文件名集合相同） |
 | 内容 | 含铁律 1–14 | `style-guide.md` 缺铁律 11–14，其余 4 个逐字节相同 |
 | 被谁引用 | `scripts/sync-skills.sh:34`（作为资产源）；Skill 正文通过运行时 `references/` | 无脚本引用【实测：全仓 grep 仅命中文档】 |
@@ -59,10 +59,10 @@ git ls-files -s runtime/deepseek-harness
 
 | 项 | 仓库根 | workstation 副本 |
 | --- | --- | --- |
-| 路径 | `templates/discipline/` | `workstations/discipline/templates/` |
+| 路径 | `templates/professional/` | `workstations/professional/templates/` |
 | 文件数 | 3 | 3 |
 | 内容 | **逐字节相同** | 同左 |
-| 被谁引用 | `scripts/sync-skills.sh:33` | 仅 `workstations/discipline/profile.yaml` 的 `workspacePaths.templates`（该文件无人加载） |
+| 被谁引用 | `scripts/sync-skills.sh:33` | 仅 `workstations/professional/profile.yaml` 的 `workspacePaths.templates`（该文件无人加载） |
 | **独有内容** | — | **0 行** |
 | 建议 | **定为唯一权威源** | **可删除** |
 
@@ -70,15 +70,15 @@ git ls-files -s runtime/deepseek-harness
 
 | 项 | 仓库根 | workstation 副本 |
 | --- | --- | --- |
-| 路径 | `skills/material-writing/SKILL.md`、`skills/document-review/SKILL.md` | `workstations/discipline/skills/material-writing.md`、`document-review.md` |
+| 路径 | `skills/material-writing/SKILL.md`、`skills/document-review/SKILL.md` | `workstations/professional/skills/material-writing.md`、`document-review.md` |
 | 内容 | material-writing 为 **v0.3**；document-review 含资产与数据边界章节 | material-writing 为 **v0.2**；document-review 缺资产章节且仍引用旧路径 |
 | 被谁引用 | `scripts/sync-skills.sh`（唯一同步源）；DSH 实际加载 | **无任何脚本引用**；DSH 不扫描此目录 |
 | **独有内容** | — | material-writing 36 行独有，document-review 1 行独有（见下） |
 
 **逐行核对独有内容的性质**（这是「不能只因相似就删」的关键检查）：
 
-- `workstations/discipline/skills/material-writing.md` 的 36 行独有内容，全部是 **v0.2 的旧写法**：旧 description、标题「v0.2」、「三位一体参考源驱动 (Tri-Source Context Binding)」章节，以及指向 `templates/discipline/`、`knowledge/writing-style/` 的说明。这些信息在 v0.3 中以「参考资产四列表」和「写作流程」形式**已被覆盖且更完整**，不构成 v0.3 缺失的知识。
-- `workstations/discipline/skills/document-review.md` 唯 1 行独有内容，是旧路径 `knowledge/writing-style/avoid-list.md`——正是 Phase 2A 判定为「运行时无法解析」而修正掉的那一处。属**被修正掉的错误**，不是独特价值。
+- `workstations/professional/skills/material-writing.md` 的 36 行独有内容，全部是 **v0.2 的旧写法**：旧 description、标题「v0.2」、「三位一体参考源驱动 (Tri-Source Context Binding)」章节，以及指向 `templates/professional/`、`knowledge/writing-style/` 的说明。这些信息在 v0.3 中以「参考资产四列表」和「写作流程」形式**已被覆盖且更完整**，不构成 v0.3 缺失的知识。
+- `workstations/professional/skills/document-review.md` 唯 1 行独有内容，是旧路径 `knowledge/writing-style/avoid-list.md`——正是 Phase 2A 判定为「运行时无法解析」而修正掉的那一处。属**被修正掉的错误**，不是独特价值。
 
 | 建议 | **定为唯一权威源** | **可删除**（独有内容均为被取代的旧版或已修正的错误） |
 
@@ -91,9 +91,9 @@ git ls-files -s runtime/deepseek-harness
 | `meeting-materials/`、`methodology/`、`policies/`、`regulations/` | README **逐字节相同** |
 | `excellent-cases/` | **不同**：workstation 副本为旧版（无「当前尚无实际范例」声明） |
 
-`workstations/discipline/knowledge/excellent-cases/README.md` 独有 2 行（旧标题「## 包含品类」与旧 Few-shot 措辞），均为被新版取代的旧表述。
+`workstations/professional/knowledge/excellent-cases/README.md` 独有 2 行（旧标题「## 包含品类」与旧 Few-shot 措辞），均为被新版取代的旧表述。
 
-建议：`knowledge/` 为权威源，`workstations/discipline/knowledge/` 整棵**可删除**。
+建议：`knowledge/` 为权威源，`workstations/professional/knowledge/` 整棵**可删除**。
 
 ### 1.5 Profile 目录（原清单未记录）
 
@@ -107,8 +107,8 @@ git ls-files -s runtime/deepseek-harness
 
 | 项 | 观察 | 建议 |
 | --- | --- | --- |
-| `workstations/discipline/profile.yaml` | 7 个顶层键在 DSH Profile 格式中不存在；`cordisPatch` 与 omnidesk-dev 有 4 处条目重复；`workspacePaths` 指向的 `~/OmniDesk/workspaces/discipline`、`~/OmniDesk/knowledge`、`~/OmniDesk/memory` **均不存在**【实测】 | **不删除**，改为明确定位的规划文件（见第三节） |
-| `workstations/discipline/memory/usage-log/` | 仅 README；用途是 Phase 3 使用记录 | **保留**，但需澄清它属于「项目内记录」还是「外部数据层 `~/OmniDeskData/memory`」 |
+| `workstations/professional/profile.yaml` | 7 个顶层键在 DSH Profile 格式中不存在；`cordisPatch` 与 omnidesk-dev 有 4 处条目重复；`workspacePaths` 指向的 `~/OmniDesk/workspaces/professional`、`~/OmniDesk/knowledge`、`~/OmniDesk/memory` **均不存在**【实测】 | **不删除**，改为明确定位的规划文件（见第三节） |
+| `workstations/professional/memory/usage-log/` | 仅 README；用途是 Phase 3 使用记录 | **保留**，但需澄清它属于「项目内记录」还是「外部数据层 `~/OmniDeskData/memory`」 |
 | `skills/coding-agent/`、`skills/writing-agent/` | **空目录，0 文件**【实测】 | Git 不跟踪空目录，实际不存在；需补齐或删除 README 中的承诺 |
 | `data-template/` | 空目录，README/ARCHITECTURE 引用 | 补齐占位文件或修正文档 |
 | `scripts/__pycache__/` | 已被 `.gitignore` 忽略 | 无需处理 |
@@ -124,7 +124,7 @@ git ls-files -s runtime/deepseek-harness
 | 资产 | 唯一权威源（仓库） | 当前引用者 | 运行时副本（生成物） |
 | --- | --- | --- | --- |
 | Skill 正文 | `skills/<name>/SKILL.md` | `scripts/sync-skills.sh` | `~/OmniDesk/runtime/dsh-home/skills/<name>/` |
-| 模板 | `templates/discipline/` | `scripts/sync-skills.sh` | `.../skills/{material-writing,document-review}/references/templates/` |
+| 模板 | `templates/professional/` | `scripts/sync-skills.sh` | `.../skills/{material-writing,document-review}/references/templates/` |
 | 风格规则 | `knowledge/writing-style/` | `scripts/sync-skills.sh` | `.../references/writing-style/` |
 | 历史范例 | `knowledge/excellent-cases/` | `scripts/sync-skills.sh` | `.../references/excellent-cases/` |
 | 知识库分类 | `knowledge/{meeting-materials,methodology,policies,regulations}/` | 暂无脚本（供 `knowledge-search` 使用） | 未物化 |
@@ -137,12 +137,12 @@ git ls-files -s runtime/deepseek-harness
 
 | 位置 | 当前内容 | 应改为 |
 | --- | --- | --- |
-| `README.md:106` | 链接 `workstations/discipline/` 作为「工作站工作目录」 | 指向权威源；工作站目录改为「规划与说明」定位 |
+| `README.md:106` | 链接 `workstations/professional/` 作为「工作站工作目录」 | 指向权威源；工作站目录改为「规划与说明」定位 |
 | `README.md:76` | 描述 `data-template/` | 补齐该目录或删去该行 |
 | `README.md` 目录规划段 | 未列出 `templates/`、`knowledge/`、`workstations/` | 补全，与第二节映射一致 |
-| `CHANGELOG.md:10` | 「`workstations/discipline/knowledge/` 与 `knowledge/`」并列 | 收敛为单一来源表述 |
+| `CHANGELOG.md:10` | 「`workstations/professional/knowledge/` 与 `knowledge/`」并列 | 收敛为单一来源表述 |
 | `docs/archive/OmniDesk-Phase2-Plan.md:232` | 「三组逐字节相同」 | 已通过归档说明标记为历史快照；旧结论保留，不作为当前事实 |
-| `docs/OmniDesk-Web-Notice-Error-Fix.md:54` | 列 `workstations/discipline/profile.yaml` 为需同步的配置 | 改为「规划文件，不生效」 |
+| `docs/OmniDesk-Web-Notice-Error-Fix.md:54` | 列 `workstations/professional/profile.yaml` 为需同步的配置 | 改为「规划文件，不生效」 |
 
 ---
 
@@ -154,19 +154,19 @@ git ls-files -s runtime/deepseek-harness
 
 | # | 路径 | 文件数 | 删除理由 | 独有内容核实 |
 | --- | --- | --- | --- | --- |
-| 1 | `workstations/discipline/knowledge/`（整棵 6 目录） | 10 | 全部为 `knowledge/` 的等价或旧版副本；无脚本引用 | `writing-style/style-guide.md` 为旧版子集（0 行独有）；`excellent-cases/README.md` 2 行旧表述；其余逐字节相同 |
-| 2 | `workstations/discipline/templates/` | 3 | 与 `templates/discipline/` 逐字节相同 | 0 行独有 |
-| 3 | `workstations/discipline/skills/` | 2 | 旧版 Skill 副本；DSH 不扫描此目录 | material-writing v0.2 已被 v0.3 覆盖；document-review 1 行是已修正的错误路径 |
+| 1 | `workstations/professional/knowledge/`（整棵 6 目录） | 10 | 全部为 `knowledge/` 的等价或旧版副本；无脚本引用 | `writing-style/style-guide.md` 为旧版子集（0 行独有）；`excellent-cases/README.md` 2 行旧表述；其余逐字节相同 |
+| 2 | `workstations/professional/templates/` | 3 | 与 `templates/professional/` 逐字节相同 | 0 行独有 |
+| 3 | `workstations/professional/skills/` | 2 | 旧版 Skill 副本；DSH 不扫描此目录 | material-writing v0.2 已被 v0.3 覆盖；document-review 1 行是已修正的错误路径 |
 
-删除后在这些位置各放一个 `README.md`，写明「内容已收敛到仓库根 `<权威源>`，此处不再维护副本」。**保留 `workstations/discipline/` 这个工作站概念本身**，符合 Phase 2 Plan Step 6 的原始意图。
+删除后在这些位置各放一个 `README.md`，写明「内容已收敛到仓库根 `<权威源>`，此处不再维护副本」。**保留 `workstations/professional/` 这个工作站概念本身**，符合 Phase 2 Plan Step 6 的原始意图。
 
 ### 3.2 建议迁移/改定位（不删除）
 
 | # | 路径 | 处置 | 理由 |
 | --- | --- | --- | --- |
-| 4 | `workstations/discipline/profile.yaml` | 保留，但**改名并加醒目头注**，明确「本文件无加载器读取，生效配置在 `profiles/omnidesk-dev/`」 | 它有 4 处与 omnidesk-dev 重复的补丁条目，且 `workspacePaths` 指向不存在的路径，容易被误当作生效配置。作为工作站**规划声明**仍有价值 |
+| 4 | `workstations/professional/profile.yaml` | 保留，但**改名并加醒目头注**，明确「本文件无加载器读取，生效配置在 `profiles/omnidesk-dev/`」 | 它有 4 处与 omnidesk-dev 重复的补丁条目，且 `workspacePaths` 指向不存在的路径，容易被误当作生效配置。作为工作站**规划声明**仍有价值 |
 | 5 | `profiles/omnidesk-dev/package.json` 的 `name` 字段 | 改为 `dsh-profile-omnidesk-dev` | 消除「看似 Desktop」的误导 |
-| 6 | `workstations/discipline/memory/usage-log/` | 保留位置，但在 README 中写明它记录的是**项目内**工作记录，与外部数据层 `~/OmniDeskData/memory` 的长期记忆区分 | 避免两处 memory 语义混淆 |
+| 6 | `workstations/professional/memory/usage-log/` | 保留位置，但在 README 中写明它记录的是**项目内**工作记录，与外部数据层 `~/OmniDeskData/memory` 的长期记忆区分 | 避免两处 memory 语义混淆 |
 
 ### 3.3 待你定夺
 
@@ -290,7 +290,7 @@ git ls-files -s runtime/deepseek-harness
 
 可以进入实施，但有三点需要你先拍板：
 
-1. **是否同意 3.1 的三处删除**（`workstations/discipline/` 下的 knowledge、templates、skills），替换为指向说明文件；
+1. **是否同意 3.1 的三处删除**（`workstations/professional/` 下的 knowledge、templates、skills），替换为指向说明文件；
 2. **`profiles/desktop/` 是删除还是保留为参考快照**（3.3 第 7 项）；
 3. **`runtime/deepseek-harness` 采用子模块还是版本固定**（3.3 第 8 项）——这项决定新机器能否复现底座，影响最大。
 

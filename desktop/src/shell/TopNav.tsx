@@ -367,7 +367,7 @@ function ProfileBadge({ onProfileChanged }: { onProfileChanged?: () => void }) {
     if (!view) return "读取中";
     if (view.saved_out_of_whitelist) return "标准";
     if (!view.saved || view.saved === "omnidesk-base") return "标准";
-    if (view.saved === "discipline") return "专业";
+    if (view.saved === "professional") return "专业";
     // 自建 Profile 优先显示登记的中文名，徽标本身仍保持短。
     return view.custom?.find((c) => c.name === view.saved)?.label || view.saved;
   })();

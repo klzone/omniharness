@@ -3841,7 +3841,7 @@ mod tests {
     }
 
     /// 出厂纪律规则包（privacy=mask）。OD-ARCH-068 起，规则不再硬编码在代码里。
-    fn discipline_policy() -> crate::profile_rules::RulePolicy {
+    fn professional_policy() -> crate::profile_rules::RulePolicy {
         let rules = crate::profile_rules::parse_rules(crate::profile_rules::DEFAULT_RULES_JSON)
             .expect("出厂默认规则包必须能解析");
         crate::profile_rules::RulePolicy::from_rules(&rules)
@@ -3984,7 +3984,7 @@ mod tests {
     /// mask 口径（出厂默认）：不拦截隐私号码，改为出站前掩码。
     #[test]
     fn mask_policy_allows_privacy_numbers_and_masks_outbound_text() {
-        let policy = discipline_policy();
+        let policy = professional_policy();
         let text = "联系人：110101199003077777，电话：13800138000";
         assert!(
             red_line_scan_with(text, &policy).is_empty(),
@@ -4215,7 +4215,7 @@ mod tests {
     fn analysis_gate_blocks_flagged_input() {
         // OD-ARCH-068：出厂默认 privacy=mask，隐私号码不再触发分析闸门。
         let masked_case = "类别,数值\n甲,110101199003077777\n";
-        assert!(analyze_input_with(masked_case, &discipline_policy()).is_ok());
+        assert!(analyze_input_with(masked_case, &professional_policy()).is_ok());
 
         // 用户把 privacy 改回 reject 时，闸门原样生效且不回显原文。
         let policy = reject_policy();
@@ -4226,9 +4226,9 @@ mod tests {
 
         // 业务红线词（不依赖 privacy 设置）在规则包加载时仍然拦截。
         let flagged = "类别,数值\n甲,110101199003077777\n";
-        assert!(analyze_input_with(flagged, &discipline_policy()).is_ok());
+        assert!(analyze_input_with(flagged, &professional_policy()).is_ok());
         let keyword_case = "类别,数值\n甲,1\n备注,虚构案件占位\n";
-        assert!(analyze_input_with(keyword_case, &discipline_policy()).is_err());
+        assert!(analyze_input_with(keyword_case, &professional_policy()).is_err());
 
         // 干净合成输入不受影响，原有统计与指纹不回归。
         let clean = samples()[0].content;
@@ -4259,7 +4259,7 @@ mod tests {
             "desensitized_analysis",
             flagged,
             &"0".repeat(64),
-            &discipline_policy(),
+            &professional_policy(),
         )
         .unwrap_err();
         assert!(masked_err.contains("指纹不一致"), "实际：{masked_err}");

@@ -19,7 +19,7 @@ use crate::engine_ipc::{EngineChannel, EngineRpcError};
 /// OD-ARCH-070：出厂自带的 web Profile 资产。
 ///
 /// 只用于「运行时 profile 缺失时落盘」，绝不在已存在时覆盖用户改动。
-/// 与 `samples/profiles/discipline.rules.json` 同一模式：编译期嵌入，安装包自带。
+/// 与 `samples/profiles/professional.rules.json` 同一模式：编译期嵌入，安装包自带。
 pub const DEFAULT_WEB_PROFILE_JSON: &str = include_str!("../../../samples/profiles/web.profile.json");
 pub const DEFAULT_WEB_PROFILE_PATCH: &str =
     include_str!("../../../samples/profiles/web.profile.patch.yml");
@@ -364,7 +364,7 @@ impl EngineConfig {
         crate::profile_assets::reconcile_managed_skills(&scope, &standard)?;
         // 0.2.65：退役不再随产品提供的费用统计插件。老数据根里还留着它时，
         // 从托管 Profile 的 bundles 与 dependencies 同时移除并留备份；失败不阻断启动。
-        for profile in ["web", "discipline", "omnidesk-base"] {
+        for profile in ["web", "professional", "omnidesk-base"] {
             let _ = crate::capabilities::retire_package(&self.dsh_home, profile, "dsh-cost-meter");
         }
         if self.profile.trim() == standard {
@@ -986,20 +986,20 @@ mod tests {
     fn seed_home_backfills_profile_plugin_modules_without_overwriting() {
         let fixture = SeedFixture::new("modules-seed");
         let seed = fixture.base.join("repo/runtime/dsh-home-seed");
-        let seed_profile = seed.join("profiles/discipline");
+        let seed_profile = seed.join("profiles/professional");
         let seed_module = seed_profile.join("node_modules/dsh-free-search");
         std::fs::create_dir_all(&seed_module).unwrap();
         std::fs::write(seed_module.join("package.json"), "{\"name\":\"dsh-free-search\"}")
             .unwrap();
-        std::fs::write(seed_profile.join("package.json"), "{\"name\":\"seed-discipline\"}")
+        std::fs::write(seed_profile.join("package.json"), "{\"name\":\"seed-professional\"}")
             .unwrap();
 
         let home = fixture.base.join("dsh-home");
-        let user_profile = home.join("profiles/discipline");
+        let user_profile = home.join("profiles/professional");
         std::fs::create_dir_all(&user_profile).unwrap();
         std::fs::write(
             user_profile.join("package.json"),
-            "{\"name\":\"user-discipline\"}",
+            "{\"name\":\"user-professional\"}",
         )
         .unwrap();
         assert!(!user_profile.join("node_modules").exists(), "前置条件：缺插件依赖");
@@ -1017,7 +1017,7 @@ mod tests {
         assert!(
             std::fs::read_to_string(user_profile.join("package.json"))
                 .unwrap()
-                .contains("user-discipline"),
+                .contains("user-professional"),
             "用户清单不得被覆盖"
         );
     }
@@ -1131,26 +1131,26 @@ mod tests {
 
         // 出厂 Profile：配置、声明、规则、状态都补齐；Skill 依赖仓库，单独断言。
         let mut config = fixture.config("web-api");
-        config.profile = "discipline".to_string();
+        config.profile = "professional".to_string();
         assert_eq!(config.assemble_profile_assets(), Ok(true));
-        let profile_dir = fixture.base.join("dsh-home").join("profiles").join("discipline");
+        let profile_dir = fixture.base.join("dsh-home").join("profiles").join("professional");
         assert!(profile_dir.join("package.json").is_file(), "应写入 Profile 清单");
         assert!(profile_dir.join("cordis.patch.yml").is_file(), "应写入场景与插件补丁");
-        assert!(app_root.join("profiles").join("discipline").join("decl.yml").is_file());
-        assert!(app_root.join("profiles").join("discipline").join("rules.json").is_file());
+        assert!(app_root.join("profiles").join("professional").join("decl.yml").is_file());
+        assert!(app_root.join("profiles").join("professional").join("rules.json").is_file());
         assert!(
-            app_root.join("profiles").join("discipline").join(profile_assets::ASSET_STATE_FILE).is_file(),
+            app_root.join("profiles").join("professional").join(profile_assets::ASSET_STATE_FILE).is_file(),
             "应记录装配状态，后续才能三态判定"
         );
 
         // 幂等：第二次装配不产生新写入。
         let state_before = std::fs::read(
-            app_root.join("profiles").join("discipline").join(profile_assets::ASSET_STATE_FILE),
+            app_root.join("profiles").join("professional").join(profile_assets::ASSET_STATE_FILE),
         )
         .unwrap();
         assert_eq!(config.assemble_profile_assets(), Ok(true));
         let state_after = std::fs::read(
-            app_root.join("profiles").join("discipline").join(profile_assets::ASSET_STATE_FILE),
+            app_root.join("profiles").join("professional").join(profile_assets::ASSET_STATE_FILE),
         )
         .unwrap();
         assert_eq!(state_before, state_after, "幂等装配不应改动状态文件内容");

@@ -73,11 +73,11 @@ function routesWith(reasoningEfforts) {
   if (reasoningEfforts !== "missing") modelEntry.reasoningEfforts = reasoningEfforts;
   return {
     ok: true,
-    engine_profile: "discipline",
+    engine_profile: "professional",
     overlay: "",
     profiles: [
       {
-        profile: "discipline",
+        profile: "professional",
         default: null,
         providers: [
           {
@@ -138,7 +138,7 @@ async function runCase(spec) {
   invalidateEngineFactsCache();
   try {
     const result = await shell.setModelRoute({
-      sourceProfile: "discipline",
+      sourceProfile: "professional",
       provider: "acme",
       model: "flash",
       reasoningEffort: spec.requested,

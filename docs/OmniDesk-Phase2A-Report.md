@@ -21,7 +21,7 @@
 | `knowledge/writing-style/style-guide.md` | +9 | 新增流程性铁律 11–14（原有 1–10 未改动） |
 | `knowledge/excellent-cases/README.md` | +11 / -2 | 明确声明目录当前为空、禁止伪造、脱敏前置 |
 | `skills/{knowledge-agent,knowledge-search,memory-agent,project-agent}/SKILL.md` | 各 -1 | 删除无效的 `model-invocable: true`（见下「源码已证实」） |
-| `workstations/discipline/skills/{material-writing,document-review}.md` | 各 -1 | 同上 |
+| `workstations/professional/skills/{material-writing,document-review}.md` | 各 -1 | 同上 |
 
 ### 关键 diff 摘要
 
@@ -67,7 +67,7 @@
 | 用途 | 仓库权威源 | 运行时路径 | 加载方式 |
 | --- | --- | --- | --- |
 | Skill 正文 | `skills/<name>/SKILL.md` | `~/OmniDesk/runtime/dsh-home/skills/<name>/SKILL.md` | DSH 扫描 `user-dsh` 根 |
-| 写作模板 | `templates/discipline/` | `.../skills/{material-writing,document-review}/references/templates/` | Skill 用 read 工具按相对路径读取 |
+| 写作模板 | `templates/professional/` | `.../skills/{material-writing,document-review}/references/templates/` | Skill 用 read 工具按相对路径读取 |
 | 风格规则 | `knowledge/writing-style/` | `.../references/writing-style/` | 同上 |
 | 历史范例 | `knowledge/excellent-cases/` | `.../references/excellent-cases/` | 同上 |
 
@@ -163,20 +163,20 @@ or export DEEPSEEK_API_KEY in the launching environment
 ## 五、未解决问题与限制
 
 1. **模型链路无法在本机验证（主要限制）**：缺少任一模型提供商凭证，场景 1–4、6 只能做到静态验证。这四项需要你在真实运行环境中补齐凭证后复测。
-2. **重复文件树已出现分叉**：`knowledge/writing-style/style-guide.md` 与 `workstations/discipline/knowledge/writing-style/style-guide.md` 内容已不一致（后者为旧版）；`skills/material-writing/SKILL.md` 与 `workstations/discipline/skills/material-writing.md` 亦不一致（后者为 v0.2）。按本阶段约束**未做合并**，但需尽快决定唯一权威源，否则将来会出现「改了一处、另一处不生效」。
-3. **`workstations/discipline/profile.yaml` 目前是声明式的**，没有 DSH 加载器读取它；真正生效的是 `~/OmniDesk/runtime/dsh-home/profiles/omnidesk-dev`。这个落差需要澄清或补齐。
+2. **重复文件树已出现分叉**：`knowledge/writing-style/style-guide.md` 与 `workstations/professional/knowledge/writing-style/style-guide.md` 内容已不一致（后者为旧版）；`skills/material-writing/SKILL.md` 与 `workstations/professional/skills/material-writing.md` 亦不一致（后者为 v0.2）。按本阶段约束**未做合并**，但需尽快决定唯一权威源，否则将来会出现「改了一处、另一处不生效」。
+3. **`workstations/professional/profile.yaml` 目前是声明式的**，没有 DSH 加载器读取它；真正生效的是 `~/OmniDesk/runtime/dsh-home/profiles/omnidesk-dev`。这个落差需要澄清或补齐。
 4. **资产为「副本」而非「直读」**：`references/` 是同步生成的物化副本，改了仓库源必须重新同步才生效。已通过 `--check` 在启动时给出提示降低遗忘风险，但不会自动覆盖。
 5. **`skills/coding-agent/`、`skills/writing-agent/` 为空**（无 `SKILL.md`），DSH 不会发现它们；同步脚本现已会在源清单中标注。
 6. **`profiles/omnidesk-dev/package.json` 的 `name` 仍为 `dsh-profile-desktop`**（仅影响显示，未改）。
 7. **历史范例目录为空**，按设计诚实处理；在放入脱敏真实范例前，Skill 不会声称使用了历史范例。
-8. **`workstations/discipline/memory/usage-log/` 仅有 README**，尚无真实使用记录（属 Phase 3 范围）。
+8. **`workstations/professional/memory/usage-log/` 仅有 README**，尚无真实使用记录（属 Phase 3 范围）。
 
 ---
 
 ## 六、建议的下一步工作
 
 1. **补凭证后复测场景 1–4、6**：在隔离实例中配置至少一个模型提供商，用合成非敏感素材跑通这五项，取得真实运行时结果后再判定材料写作链路是否端到端可用。
-2. **确定唯一权威源并去重**（建议单独提交）：把 `workstations/discipline/knowledge/`、`workstations/discipline/templates/`、`workstations/discipline/skills/` 收敛为软链接或统一指向 `knowledge/`、`templates/discipline/`、`skills/`，避免继续分叉。
+2. **确定唯一权威源并去重**（建议单独提交）：把 `workstations/professional/knowledge/`、`workstations/professional/templates/`、`workstations/professional/skills/` 收敛为软链接或统一指向 `knowledge/`、`templates/professional/`、`skills/`，避免继续分叉。
 3. **给 `sync-skills.sh` 增加一个可选的 `--post-check`**：同步后自动执行 `--check` 自我确认收敛，使 CI 或手动流程都有闭环。
 4. **建立启动时漂移告警的可选严格模式**：例如 `OMNIDESK_STRICT_SYNC=1` 时，检查不通过就拒绝启动，供「只跑权威版本」的场景使用。
 5. **Phase 3 前置**：在补齐真实范例与使用记录目录内容后，再扩展 Golden Tasks 与知识库引用测试（本阶段未触碰）。

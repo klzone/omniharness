@@ -135,7 +135,7 @@ def main() -> int:
     check_static(cases, "types_receipt", "DailySummaryReceipt" in types)
     check_static(cases, "types_read", "DailySummaryRead" in types)
 
-    rules = (REPO / "samples" / "profiles" / "discipline.rules.json").read_text(encoding="utf-8")
+    rules = (REPO / "samples" / "profiles" / "professional.rules.json").read_text(encoding="utf-8")
     check_static(cases, "rules_binding", '"weekly-daily-summary"' in rules and '"daily-summary"' in rules)
 
     compiled_ok = True

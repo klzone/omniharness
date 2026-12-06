@@ -3,12 +3,12 @@
 
 只使用一次性数据根 + 回环合成模型端点 + 一次性 Xvfb 显示：
 
-  1. 预置声明后启动：`<数据根>/profiles/discipline/decl.yml` 生效，Dock 显示 5 个声明入口 + 内置知识库（共 6 个）；
+  1. 预置声明后启动：`<数据根>/profiles/professional/decl.yml` 生效，Dock 显示 5 个声明入口 + 内置知识库（共 6 个）；
   2. 改声明（去掉「文案写作」）后重启：Dock 上该入口消失，名称随之变化；
   3. 声明写坏后重启：界面显示错误提示并回退内置入口（不静默）。
 
 OD-ARCH-106：声明随 Profile 挂载，宿主**不再**自动创建默认声明。本脚本因此改为
-显式预置 `profiles/discipline/decl.yml`，并把原来的「首次自动创建」断言换成
+显式预置 `profiles/professional/decl.yml`，并把原来的「首次自动创建」断言换成
 「预置内容未被宿主改写」。
 
 证据等级：真实桌面窗口运行（XTEST 注入 + GDK 抓图）+ 文件事实。
@@ -36,7 +36,7 @@ from window_harness import AppSession, XSession  # noqa: E402
 EVIDENCE = HERE / "evidence" / "od-arch-051"
 SHOTS = EVIDENCE / "shots"
 
-DEFAULT_DECL = (REPO / "samples" / "profiles" / "discipline.yml").read_text(encoding="utf-8")
+DEFAULT_DECL = (REPO / "samples" / "profiles" / "professional.yml").read_text(encoding="utf-8")
 
 
 def start_xvfb(display: str) -> subprocess.Popen:
@@ -97,14 +97,14 @@ def main(argv: list[str]) -> int:
         ],
     }
     # OD-ARCH-106：声明按 Profile 目录取。harness 默认把 OMNIDESK_DSH_PROFILE 固定成
-    # `web`，这里显式切到 discipline，并用下方预置的 decl.yml 驱动 Dock。
+    # `web`，这里显式切到 professional，并用下方预置的 decl.yml 驱动 Dock。
     session = AppSession(
-        root=root, display=args.display, env_extra={"OMNIDESK_DSH_PROFILE": "discipline"}
+        root=root, display=args.display, env_extra={"OMNIDESK_DSH_PROFILE": "professional"}
     )
     try:
         session.prepare()
         xs = XSession(args.display)
-        decl_path = session.app_data / "profiles" / "discipline" / "decl.yml"
+        decl_path = session.app_data / "profiles" / "professional" / "decl.yml"
         decl_path.parent.mkdir(parents=True, exist_ok=True)
         decl_path.write_text(DEFAULT_DECL, encoding="utf-8")
 

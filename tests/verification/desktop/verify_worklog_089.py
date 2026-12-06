@@ -22,7 +22,7 @@ HERE = Path(__file__).resolve().parent
 REPO = HERE.parents[2]
 DESKTOP = REPO / "desktop"
 SRC = DESKTOP / "src"
-RULES = REPO / "samples" / "profiles" / "discipline.rules.json"
+RULES = REPO / "samples" / "profiles" / "professional.rules.json"
 SKILLS = REPO / "skills"
 
 

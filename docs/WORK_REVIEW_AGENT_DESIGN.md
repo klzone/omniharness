@@ -49,7 +49,7 @@ Work Review Agent 是 OmniDesk 第一个显式 Agent Profile：把**已存在的
 | Agent Profile | rules.json 新增 agents.work-review：绑定场景（工作记录+首页随手记）、Skill 集（memory-agent、daily-summary、period-review、按需 knowledge-search/anysearch）、工具面变体（只读+无 bash） | profile-rules.v2 → v3（向后兼容） |
 | System Guide | 场景规则（rules.json scenes.weekly.rules 已有）+ SKILL.md 绑定注入 | 现状 |
 | 专属 Skills | 上述 Skill 集；material-writing/document-review 不在集内 | skill_bindings |
-| 工具权限 | preset 变体 work-review-core：discipline-core 基础上 tool-fs write/edit=false、去 bash/pwsh/fs-search；保留 read/skill/ask-user/web | cordis.patch preset 行（D-092 模式） |
+| 工具权限 | preset 变体 work-review-core：professional-core 基础上 tool-fs write/edit=false、去 bash/pwsh/fs-search；保留 read/skill/ask-user/web | cordis.patch preset 行（D-092 模式） |
 | 上下文加载规则 | 当周索引+未完成任务（≤30）+素材 id（≤50）+历史检索命中（增量，预算 ≤2000 字符） | task_extract.rs MAX_* 先例 |
 | Memory Scope | 读：work/工作记录、work/任务、库/知识库（只读）；写：work/.candidates、work/摘要、work/复盘（经确认） | 目录 ACL=宿主命令校验 |
 | Sensors | verdict 任务候选验收器集（Harness §3.2 第一行） | verdict.v1 |

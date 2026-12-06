@@ -183,7 +183,7 @@
 
 ## 第 6 步：改 Profile 声明，验证“重启生效”（5 分钟）
 
-1. 打开 `~/OmniDesk/app/profiles/discipline/decl.yml`（声明随 Profile 挂载；基础标准下没有这份文件是正常的）。
+1. 打开 `~/OmniDesk/app/profiles/professional/decl.yml`（声明随 Profile 挂载；基础标准下没有这份文件是正常的）。
 2. 把 `display_name` 改成你想要的名字；把「文案写作」那一段（`- id: writing` 起 4 行）删掉或注释掉。
 3. 存盘，**不要关应用**。等约 5 秒。
 4. 界面上应出现一条提示：“Profile 声明已在磁盘上修改，重启应用后生效。当前仍按启动时的入口显示。”

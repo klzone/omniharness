@@ -76,9 +76,9 @@ pub struct AssetProfile {
 // 0.2.65：费用统计插件没有 OmniDesk 侧读取入口，已从出厂 Profile 移除。
 // 免 key 搜索（dsh-free-search）已在阶段 1 从补丁层移除，阶段 3 同步清掉依赖声明。
 // 办公 Skill（@deepseek-ai/dsh-skill-office）已随 0.2.47 运行时精简移除，不再声明为必需插件。
-const DISCIPLINE_PLUGINS: &[PluginRequirement] = &[];
+const PROFESSIONAL_PLUGINS: &[PluginRequirement] = &[];
 
-const DISCIPLINE_SKILLS: &[&str] = &[
+const PROFESSIONAL_SKILLS: &[&str] = &[
     "anysearch",
     "document-review",
     "knowledge-agent",
@@ -92,15 +92,15 @@ const DISCIPLINE_SKILLS: &[&str] = &[
 
 /// 出厂清单。新增 Profile = 在这里加一条 + 在 `samples/profiles/` 放资产。
 pub static PROFILES: &[AssetProfile] = &[AssetProfile {
-    name: "discipline",
+    name: "professional",
     label: "纪检专业",
     summary: "工作记录 / 文案写作 / 项目跟踪三个业务场景，含行业规则、10 个 Skill 与办公插件。",
-    manifest: include_str!("../../../samples/profiles/discipline.profile.json"),
-    patch: include_str!("../../../samples/profiles/discipline.profile.patch.yml"),
-    decl: Some(include_str!("../../../samples/profiles/discipline.yml")),
-    rules: Some(include_str!("../../../samples/profiles/discipline.rules.json")),
-    skills: DISCIPLINE_SKILLS,
-    plugins: DISCIPLINE_PLUGINS,
+    manifest: include_str!("../../../samples/profiles/professional.profile.json"),
+    patch: include_str!("../../../samples/profiles/professional.profile.patch.yml"),
+    decl: Some(include_str!("../../../samples/profiles/professional.yml")),
+    rules: Some(include_str!("../../../samples/profiles/professional.rules.json")),
+    skills: PROFESSIONAL_SKILLS,
+    plugins: PROFESSIONAL_PLUGINS,
 }];
 
 /// 按名字找清单；不是出厂 Profile 时返回 `None`（自定义 Profile 不装配）。
@@ -891,14 +891,14 @@ fn materialize_references(
 修改请回到仓库源，然后重新切换 Profile 或重新同步。\n\n\
 | 运行时路径 | 仓库权威源 |\n\
 | --- | --- |\n\
-| references/templates/ | templates/discipline/ |\n\
+| references/templates/ | templates/professional/ |\n\
 | references/writing-style/ | knowledge/writing-style/ |\n\
 | references/excellent-cases/ | knowledge/excellent-cases/ |\n\n\
 历史范例目录若仅有 README.md，说明尚无范例；Skill 必须如实说明未使用历史范例。\n";
     let pairs: [(&str, PathBuf); 3] = [
         (
             "templates",
-            PathBuf::from("templates").join("discipline"),
+            PathBuf::from("templates").join("professional"),
         ),
         (
             "writing-style",
@@ -2879,8 +2879,8 @@ mod tests {
     }
 
     #[test]
-    fn discipline_materializes_then_is_idempotent() {
-        let root = temp_root("discipline");
+    fn professional_materializes_then_is_idempotent() {
+        let root = temp_root("professional");
         let dsh_home = root.join("dsh-home");
         fs::create_dir_all(&dsh_home).unwrap();
         let app_root = root.join("app");
@@ -2888,7 +2888,7 @@ mod tests {
         let scope = Scope {
             dsh_home: &dsh_home,
             app_root: &app_root,
-            profile: "discipline",
+            profile: "professional",
             repo_root: Some(&repo),
         };
         let first = materialize(&scope, "omnidesk-base").unwrap();
@@ -2903,8 +2903,8 @@ mod tests {
                 key
             );
         }
-        assert!(dsh_home.join("profiles/discipline/package.json").is_file());
-        assert!(app_root.join("profiles/discipline/decl.yml").is_file());
+        assert!(dsh_home.join("profiles/professional/package.json").is_file());
+        assert!(app_root.join("profiles/professional/decl.yml").is_file());
         assert!(dsh_home.join("skills/memory-agent/SKILL.md").is_file());
 
         let second = materialize(&scope, "omnidesk-base").unwrap();
@@ -2925,11 +2925,11 @@ mod tests {
         let scope = Scope {
             dsh_home: &dsh_home,
             app_root: &app_root,
-            profile: "discipline",
+            profile: "professional",
             repo_root: Some(&repo),
         };
         materialize(&scope, "omnidesk-base").unwrap();
-        let rules = app_root.join("profiles/discipline/rules.json");
+        let rules = app_root.join("profiles/professional/rules.json");
         fs::write(&rules, "{\"user\":\"edited\"}").unwrap();
         let report = materialize(&scope, "omnidesk-base").unwrap();
         let item = report.items.iter().find(|i| i.key == "rules.json").unwrap();
@@ -2947,11 +2947,11 @@ mod tests {
         let scope = Scope {
             dsh_home: &dsh_home,
             app_root: &app_root,
-            profile: "discipline",
+            profile: "professional",
             repo_root: Some(&repo),
         };
         materialize(&scope, "omnidesk-base").unwrap();
-        fs::remove_file(dsh_home.join("profiles/discipline/package.json")).unwrap();
+        fs::remove_file(dsh_home.join("profiles/professional/package.json")).unwrap();
         let report = materialize(&scope, "omnidesk-base").unwrap();
         let item = report
             .items
@@ -2959,7 +2959,7 @@ mod tests {
             .find(|i| i.key == "package.json")
             .unwrap();
         assert_eq!(item.status, STATUS_CREATED);
-        assert!(dsh_home.join("profiles/discipline/package.json").is_file());
+        assert!(dsh_home.join("profiles/professional/package.json").is_file());
     }
 
     #[test]
@@ -2972,15 +2972,15 @@ mod tests {
         let scope = Scope {
             dsh_home: &dsh_home,
             app_root: &app_root,
-            profile: "discipline",
+            profile: "professional",
             repo_root: Some(&repo),
         };
         materialize(&scope, "omnidesk-base").unwrap();
         // 模拟「上一版出厂内容」：内容不是当前默认，但状态文件记着它是我们写的。
-        let patch = dsh_home.join("profiles/discipline/cordis.patch.yml");
+        let patch = dsh_home.join("profiles/professional/cordis.patch.yml");
         let old = "# old factory content\n- insert: []\n";
         fs::write(&patch, old).unwrap();
-        let state_path = app_root.join("profiles/discipline").join(ASSET_STATE_FILE);
+        let state_path = app_root.join("profiles/professional").join(ASSET_STATE_FILE);
         let mut state = load_state(&state_path);
         state.written.insert(
             "cordis.patch.yml".to_string(),
@@ -2997,7 +2997,7 @@ mod tests {
         assert_eq!(item.status, STATUS_UPDATED);
         assert_eq!(
             fs::read_to_string(&patch).unwrap(),
-            asset_profile("discipline").unwrap().patch
+            asset_profile("professional").unwrap().patch
         );
         let has_backup = fs::read_dir(patch.parent().unwrap())
             .unwrap()
@@ -3012,9 +3012,9 @@ mod tests {
         let repo = repo();
         let dsh_cli = repo.join("runtime/dsh-runtime/node_modules/@deepseek-ai/dsh/lib/bin.js");
         let dsh_home = root.join("dsh-home");
-        let profile_dir = dsh_home.join("profiles/discipline");
+        let profile_dir = dsh_home.join("profiles/professional");
         fs::create_dir_all(&profile_dir).unwrap();
-        // DISCIPLINE_PLUGINS 现在是通过 Profile 安装的依赖，不再随运行时携带。
+        // PROFESSIONAL_PLUGINS 现在是通过 Profile 安装的依赖，不再随运行时携带。
         // 用 DSH 自身的包验证「随运行时携带的插件可被探测为就绪」这条路径。
         let req = PluginRequirement {
             package: "@deepseek-ai/dsh",

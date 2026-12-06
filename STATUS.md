@@ -234,7 +234,7 @@
 
 ## 移除 dsh-cost-meter 与配套插件推荐（2026-11-27，0.2.65）
 
-- **事实核查（file fact + rg）：** dsh-cost-meter 随 omnidesk-base / web / discipline 三个出厂 Profile 声明并安装，但产品内没有任何界面读取其费用数据；它只出现在「设置 → 能力管理」插件列表与「设置 → 配套插件推荐」两处。
+- **事实核查（file fact + rg）：** dsh-cost-meter 随 omnidesk-base / web / professional 三个出厂 Profile 声明并安装，但产品内没有任何界面读取其费用数据；它只出现在「设置 → 能力管理」插件列表与「设置 → 配套插件推荐」两处。
 - **后端（file fact）：** samples/profiles 三份清单与 patch 去掉 cost-meter，lockfile 重新生成并通过 `npm ci --omit=dev`（三份均 0）；profile_assets 的 DISCIPLINE_PLUGINS 清空；engine_supervisor 启动装配新增 retire_package 调用，老数据根从托管 Profile 的 bundles 与 dependencies 移除该插件并留 .bak（新测试覆盖）。`scripts/prepare-runtime-assets.sh` 本地重建 seed 成功，seed 不再包含该插件。
 - **前端（file fact）：** 删除 companionPlugins.ts 与设置页「配套插件推荐」整块（AnySearch CLI 条目一并移除，skill 保留）；联网检索不可用时提示改为指向本机 anysearch skill 安装。
 - **验证（script，实际命令与结果）：** `cargo test --lib` → 1378 passed / 0 failed；`npx tsc --noEmit` → 0；`npm run test` → 150 passed；`npm run build` → 0；`verify_writing_094` → 77/77；`verify_writing_ui_610` → 26/26；`verify_hardening_2043` → 77/77。
@@ -391,9 +391,9 @@
 - **清理内容（~/OmniDesk/runtime/dsh-home/profiles/，备份在 /tmp/omnidesk-patch-cleanup-048r/）：**
   - `web/cordis.patch.yml`：删除 tool-schedule 行对、tool-plugin-market/tools 三行（disabled）；164 行（原 169）。
   - `omnidesk-base/cordis.patch.yml`：删除 tool-schedule 行对；160 行（原 162）。
-  - `discipline/cordis.patch.yml`：删除 skill-office 注释+insert 块、tool-schedule 行对、tool-plugin-market/tools 三行（disabled）；437 行（原 448）。
+  - `professional/cordis.patch.yml`：删除 skill-office 注释+insert 块、tool-schedule 行对、tool-plugin-market/tools 三行（disabled）；437 行（原 448）。
   - 三份文件 ruby YAML 解析均通过。
-- **实跑验证（script）：** 剪枝后 runtime + 用户隔离根实跑 `dsh --profile discipline --port 0 --no-open` → 成功打印 `dsh web: http://127.0.0.1:…`，导入失败告警 67 → **15 条**；`--profile omnidesk-base` → 启动成功，告警 66 条（来自上游 dsh-web-app bundle patch 引用被剪的 client-ui 包，属 runtime/ 内上游文件，按硬约束不修改；加载失败即跳过，不阻断启动）。discipline 剩余 15 条同源（dsh-base/web-app bundle 的 disabled 或非启用条目）。
+- **实跑验证（script）：** 剪枝后 runtime + 用户隔离根实跑 `dsh --profile professional --port 0 --no-open` → 成功打印 `dsh web: http://127.0.0.1:…`，导入失败告警 67 → **15 条**；`--profile omnidesk-base` → 启动成功，告警 66 条（来自上游 dsh-web-app bundle patch 引用被剪的 client-ui 包，属 runtime/ 内上游文件，按硬约束不修改；加载失败即跳过，不阻断启动）。professional 剩余 15 条同源（dsh-base/web-app bundle 的 disabled 或非启用条目）。
 - **macOS 构建（script）：** `cd desktop && npx tauri build` → Rust 编译与前端构建成功（2 条既有 warning：windows_opener_argv 非 Windows 未使用等）；**.app 产物正常**：`desktop/src-tauri/target/release/bundle/macos/OmniDesk.app`（438 MB，Info.plist 版本 0.2.48，含 dsh-home-seed / dsh-runtime / pnpm / python-vendor）。
 - **计划偏差：** DMG 打包在 macOS 27 的 hdiutil detach 步骤失败（`couldn't unmount disk4 - 资源忙`，系统工具兼容问题，非项目代码问题）；.app 已可用，DMG 可后续重试（残留挂载已强制弹出）。
 - **未验证：** 用户在真实窗口实测 0.2.48 app；DMG 打包重试。
@@ -404,7 +404,7 @@
 - **P1 abspath**：两个脚本的 `abspath()` 改为优先 `python3 os.path.realpath`，无 `python3` 时退回原样 `printf`。实跑：`omnidesk-dev.sh --check` EXIT=0；`sync-skills.sh --check` EXIT=1（9 个 Skill 漂移，按原 `--check` 语义）；临时根 `OMNIDESK_ROOT=/tmp/od-fix-048r-empty-root sync-skills.sh --check` 输出「隔离副本不存在……需要执行同步」EXIT=1；`omnidesk-isolation-check.sh` 由基线 15/22 回升到 37 通过 / 0 失败。
 - **计划偏差（同文件必要修正）**：`scripts/omnidesk-dev.sh:190` 另有一处直接调用 `realpath -m`，不纳入修改则 `--check` 仍失败；已改为调用 `abspath()`。这超出任务书「仅修函数体」的字面范围，行为语义不变。
 - **P2 DISCIPLINE_PLUGINS**：只保留 `dsh-cost-meter`，删除 `@deepseek-ai/dsh-skill-office`，相邻注释说明 office 已随 0.2.47 精简移除。`bundled_plugin_probe_reports_ready_and_missing` 原先拿 `DISCIPLINE_PLUGINS[0]` 当「随运行时携带」样本，P2 后该索引是 Profile 安装依赖 `dsh-cost-meter`，测试夹具改用 `@deepseek-ai/dsh`。`cargo test --lib --offline profile_assets`：29 passed / 0 failed。
-- **P2 残留（未改）**：`PROFILES` 的 discipline 简介仍写「10 个 Skill 与办公插件」。该字符串不在任务书允许的常量与相邻注释范围内，本轮未改，需下一轮决定是否同步文案。
+- **P2 残留（未改）**：`PROFILES` 的 professional 简介仍写「10 个 Skill 与办公插件」。该字符串不在任务书允许的常量与相邻注释范围内，本轮未改，需下一轮决定是否同步文案。
 - **P3**：`README.md:76` 当前版本 0.2.29 → 0.2.48。
 - **P4**：`docs/OmniDesk-Engine-Interface-Audit.md` 顶部审计对象、源 tag、commit、npm 包对齐 `runtime/RUNTIME.lock` 的 0.2.2-rc.5；增加「0.2.48 评估轮补记：文档版本对齐，审计明细仍为 0.2.1-alpha.2 时的记录，未重新审计」；原实测版本保留并标注为旧版本记录。
 - **P5**：删除 `review_store.rs` 未用函数 `weekly_text` 与未用变量 `now`；删除 `writing_section.rs` 测试 Fixture 未读字段 `config` 及其目录创建。
@@ -756,15 +756,15 @@
 
 ## OD-ARCH-174 阶段 A2：knowledge 专用绑定键（2026-11-17，待 ARCHITECT 复核）
 
-- 改动：`samples/profiles/discipline.rules.json` 新增 `"knowledge": {"skills":["knowledge-search"],"max_injected":1}`；`conversationPrompt.ts` 的 `ConversationPreset` 与组装输入增加可选 `knowledgeSkills`，知识指针改从该字段取首个非空项（不再从 `preset.skills` 找）；`HomeCanvas.tsx` 独立读取 `skill_bindings["knowledge"]` 并透传；`HomeChat.tsx` 只加字段透传。未改 `aiDraft.ts`、`runtime/`、凭证或模型路由。
+- 改动：`samples/profiles/professional.rules.json` 新增 `"knowledge": {"skills":["knowledge-search"],"max_injected":1}`；`conversationPrompt.ts` 的 `ConversationPreset` 与组装输入增加可选 `knowledgeSkills`，知识指针改从该字段取首个非空项（不再从 `preset.skills` 找）；`HomeCanvas.tsx` 独立读取 `skill_bindings["knowledge"]` 并透传；`HomeChat.tsx` 只加字段透传。未改 `aiDraft.ts`、`runtime/`、凭证或模型路由。
 - 普通对话的透传理由：未分类/自定义分类对话 `preset=null`，知识检索随时可能发生；因此 `HomeCanvas` 用独立 `useMemo` 读绑定，`HomeChat` 透传 `knowledgeSkills` 给组装器。不混入 `preset.skills`/`skillsByFlow`，四场景主指针不受影响。
 - 规则校验：`profile_rules.rs` 的绑定键校验无场景白名单（只要求非空、每场景 ≤3、总键数 ≤12），`knowledge` 键直接通过；出厂规则单测同步改为「`knowledge-search` 只进专用 `knowledge` 绑定，其余场景绑定仍不得预注入它」。设置页把非固定流程键作为额外键原样保留，整表保存不会冲掉。
 - 决策记录：`docs/decisions.md` 在 D-035 之后新增 D-108，写明指针机制使注入成本从 4901 字正文降为 151 字指针、原「没有注入点」前提失效；`knowledge` 绑定独立于四场景主指针；复审触发四条。
 - 探针（真实源码编译后 Node 调用，与 `HomeCanvas` 同构）：weekly-note 无检索 → `memory-agent`；weekly-report → `memory-report`；writing → `material-writing`；project → `project-agent`；weekly-note + 检索上下文 → 主指针仍 `memory-agent` + 知识指针（855 字符）；writing + 检索上下文 + `knowledgeSkills` → 主指针 `material-writing` + 知识指针（1115）；普通对话（`preset=null`）+ 检索上下文 + `knowledgeSkills` → 只有知识指针（235）。知识指针 151 字符。
 - 结果：`cd desktop && npx tsc --noEmit` exit 0；`verify_conversation_prompt.py` 33/33、`verify_skill_bindings_082.py` 69/69、`verify_worklog_089.py` 86/86、`verify_work_review_213.py` 25/25、`verify_skill_scope_107.py` 33/33、`verify_profile_assets_109.py` 41/41 通过；`verify_profile_rules_068.py` 26/27，唯一失败仍是既有 `16_keywords`（本地拦截词期望 16、实际 2）；`verify_capabilities_072.py` 因本机无 Xvfb 未运行；`OMNIDESK_PYTHON=/usr/bin/python3 ~/.cargo/bin/cargo test --offline --lib -- --test-threads=1` → 1200 passed / 0 failed / 1 ignored（49.02s）。
-- 未验证：真实模型检索行为；现有安装的 `~/OmniDesk/app/profiles/discipline/rules.json` 未迁移（只改仓库出厂资产，按约束不动用户数据），需「恢复默认规则包」或重装后 `knowledge` 绑定才生效；设置页不显示可勾选的 `knowledge` 固定行（仅作为额外键保留）；真实窗口提交链路未运行。
+- 未验证：真实模型检索行为；现有安装的 `~/OmniDesk/app/profiles/professional/rules.json` 未迁移（只改仓库出厂资产，按约束不动用户数据），需「恢复默认规则包」或重装后 `knowledge` 绑定才生效；设置页不显示可勾选的 `knowledge` 固定行（仅作为额外键保留）；真实窗口提交链路未运行。
 - 证据：`tests/verification/desktop/evidence/od-arch-174/stageA.md` 第 6 节与 `stageA_probe.json`（evidence 被 `.gitignore` 忽略）。
-- Git：HEAD `f1e06a3`；本阶段在阶段 A 工作树上新增 `M docs/decisions.md`、`M desktop/src/shell/HomeCanvas.tsx`、`M desktop/src/shell/HomeChat.tsx`、`M desktop/src-tauri/src/profile_rules.rs`、`M samples/profiles/discipline.rules.json`、`M verify_worklog_089.py`；未提交、未推送、未打标签。
+- Git：HEAD `f1e06a3`；本阶段在阶段 A 工作树上新增 `M docs/decisions.md`、`M desktop/src/shell/HomeCanvas.tsx`、`M desktop/src/shell/HomeChat.tsx`、`M desktop/src-tauri/src/profile_rules.rs`、`M samples/profiles/professional.rules.json`、`M verify_worklog_089.py`；未提交、未推送、未打标签。
 
 ## OD-ARCH-174 阶段 A：指针补全与绑定修正（2026-11-17，待 ARCHITECT 复核）
 
@@ -772,7 +772,7 @@
 - 选择最小改法的理由：`preset.key` 已是场景键（与 `scenes.ts`、`HomeCanvas` 一致），周报流程用宿主已传入的 `worklog`/`mode` 判定，不改 `HomeCanvas`/`HomeChat`/`aiDraft.ts`，也不新增 preset 字段。
 - 验证脚本：`verify_skill_bindings_082.py` 新增 4 条断言（writing/project 残留 `skillsByFlow.report` 时仍只取场景绑定；weekly 无 mode/worklog 用 `memory-agent`；weekly 有 worklog 用 `memory-report`）；`verify_conversation_prompt.py` 新增 7 条 knowledge 指针断言（上下文顺序、≤260、正文不入、无绑定/无上下文不注入）。旧断言全部保留。
 - 四场景直接组装（真实源码编译后 Node 调用，与 `HomeCanvas` 同构）：weekly-note → `memory-agent`（642 字符）、weekly-report → `memory-report`（918）、writing → `material-writing`（899）、project → `project-agent`（865）；knowledge（写作场景追加 `knowledge-search` 绑定 + 检索上下文）→ 主指针 `material-writing` + 检索指针 `knowledge-search`（151 字符）。
-- 结果：`cd desktop && npx tsc --noEmit` exit 0；`verify_conversation_prompt.py` 33/33、`verify_skill_bindings_082.py` 62/62、`verify_worklog_089.py` 85/85、`verify_attachments_077.py` 25/25、`verify_resume_token_savings.py` 11/11、`verify_ai_draft.py` 27/27 通过。`verify_profile_rules_068.py` 26/27，唯一失败 `16_keywords`（期望 16、实际 2）只读 `discipline.rules.json` 的本地拦截词数量，HEAD 资产即本地零拦截，属既有失效断言；`verify_skill_flow_injection_108.py` 未运行（macOS 无 Xvfb，启动即因 `/private/tmp` 路径判定拒绝清理）。
+- 结果：`cd desktop && npx tsc --noEmit` exit 0；`verify_conversation_prompt.py` 33/33、`verify_skill_bindings_082.py` 62/62、`verify_worklog_089.py` 85/85、`verify_attachments_077.py` 25/25、`verify_resume_token_savings.py` 11/11、`verify_ai_draft.py` 27/27 通过。`verify_profile_rules_068.py` 26/27，唯一失败 `16_keywords`（期望 16、实际 2）只读 `professional.rules.json` 的本地拦截词数量，HEAD 资产即本地零拦截，属既有失效断言；`verify_skill_flow_injection_108.py` 未运行（macOS 无 Xvfb，启动即因 `/private/tmp` 路径判定拒绝清理）。
 - 未验证：真实模型行为；真实窗口提交链路（`HomeCanvas` 构造与探针同构，静态比对）；默认 Profile 的 knowledge 指针尚未可达——出厂规则包没有任何 `knowledge-search` 绑定，按任务约束未改 `samples/profiles/`，需规则资产绑定后才生效；主技能指针仍带“只用这一个技能”，knowledge 检索指针追加后存在两条指引的文案张力，留待真实模型观察/阶段 C 收敛。
 - 证据：`tests/verification/desktop/evidence/od-arch-174/stageA.md`、`stageA_probe.js`、`stageA_probe.json`（evidence 被 `.gitignore` 忽略）。
 - Git：HEAD `f1e06a3`；开始时已有 `M PLANS.md`，本阶段新增 `M desktop/src/conversationPrompt.ts`、`M verify_conversation_prompt.py`、`M verify_skill_bindings_082.py`；未提交、未推送、未打标签。
@@ -794,7 +794,7 @@
 - UI/Profile 脚本：运行 54 个非 Xvfb 脚本，41 通过、13 失败；失败项全部在 `git archive HEAD` 快照复现或属 macOS 环境限制（`runtime/deepseek-harness` 子模块未初始化、`TMPDIR` 不在 /tmp、已移除的 WeeklyQuadrants.tsx），无本版本引入的失败。逐项分类见 `tests/verification/desktop/evidence/od-arch-173/stage6.md`。
 - 遗留断言更新（3 个脚本，均已通过语法检查）：`verify_skill_bindings_082.py` 把「六要素全文在提示词」改为「指针 + 读取指令在、正文不在」，证据 snippets 改为指针；58/58 通过。`verify_worklog_089.py` 把全文包含拆成指针/读取指令/正文不注入三条，剥离对象改为指针，并把 HEAD 既有失效的索引文案断言对齐为「已有记录（最近 14 天」；85/85 通过。`verify_skill_flow_injection_108.py` 探针改为「主技能：memory-agent/memory-report」，新增正文不得命中的两条断言；本机 macOS 无 Xvfb，未运行，仅 py_compile。
 - 版本与日志：`VERSION` 0.2.30；`desktop/src-tauri/tauri.conf.json` 0.2.30；`desktop/package.json` 0.2.30；`CHANGELOG.md` 的 `[Unreleased]` 收口为 `[0.2.30] - 2026-11-17`，写清效率（system 5396→2983、四动作 user 段降 61%–72%）、安全（free-search 依赖清理、输出上限、保存/切换预检）、成熟（配置解释页）与 Known limitations。
-- 播种迁移：`seed_home_from_package` 只在缺失时复制，不覆盖已有 Profile；日常装配把内容不同的文件标 drift 并保留；只有用户点「修复缺失 / 恢复出厂内容」才备份后写回。本机 `~/OmniDesk/runtime/dsh-home/profiles/discipline` 仍含 `dsh-free-search`（只读核对，未改用户数据）。发布工作流会在 tauri build 前用 `prepare-runtime-assets.sh` 重建 seed，新装包干净；现有用户需点恢复出厂或重装，记为已知事项。
+- 播种迁移：`seed_home_from_package` 只在缺失时复制，不覆盖已有 Profile；日常装配把内容不同的文件标 drift 并保留；只有用户点「修复缺失 / 恢复出厂内容」才备份后写回。本机 `~/OmniDesk/runtime/dsh-home/profiles/professional` 仍含 `dsh-free-search`（只读核对，未改用户数据）。发布工作流会在 tauri build 前用 `prepare-runtime-assets.sh` 重建 seed，新装包干净；现有用户需点恢复出厂或重装，记为已知事项。
 - 未验证：真实模型 smoke（402 余额不足）；Windows 安装器；`verify_skill_flow_injection_108.py` 真实窗口运行；配置解释页真实窗口截图；GUI/真实模型下的 Skill 读取行为。
 - 交付：release 提交 `1d07d91bba`（`docs(release): 0.2.30 OD-ARCH-173 成熟高效安全基线`），已推送 `origin/main`（`296b160d0c..1d07d91bba`）；未打标签，未 force push；提交后工作树干净，无遗漏改动。
 
@@ -802,7 +802,7 @@
 
 - 改动：新增 `desktop/src-tauri/src/diagnostics.rs` 与只读命令 `diagnostics_metadata`（`lib.rs` 模块声明/注册/命令体）；`SettingsPanel.tsx` 新增「配置解释」分页；`api.ts` 增加绑定；`types.ts` 增加 `DiagnosticsMetadata` 类型。只读展示生效路由、接口/地址、思考档位与声明档位、上下文窗口、最近会话的提示词分段字符与注入字符、工具插件声明与实际工具名、Skill 概况；每项标注来源。未改 `HomeChat.tsx`/`timelineModel.ts`、`runtime/`、模型路由、凭据、`samples/` 或时间线布局。
 - 数据口径：路由读 `config/omnidesk-model.yml`（provider/model/reasoningEffort + api/baseURL），不读 `.credentials.yaml`；提示词分段对齐 `scripts/diagnose-omnidesk.py` 的 8 类分桶与 `\n\n` 分段；会话优先 `zstd -dc`，无 `zstd` 退到未压缩 `.jsonl`；超 96 MB 不解析。返回值只含字符数、工具名与事件计数，不含提示词原文、用户正文、工具参数或凭据；单测对序列化结果断言不含正文。
-- 验证：`cd desktop && ./node_modules/.bin/tsc --noEmit` → exit 0；`npm run build` → exit 0（仅既有 chunk 体积提示）；`OMNIDESK_PYTHON=/usr/bin/python3 ~/.cargo/bin/cargo test --offline --lib -- --test-threads=1` → 1200 passed / 0 failed / 1 ignored（`diagnostics` 7 个单测 + 1 个隔离根证据测试，后者需显式环境变量）。隔离 fixture（`/tmp/od-stage5`，合成内容）跑通 `diagnostics_metadata`，输出 `stage5-metadata.json`：preset `discipline-core`、9 个工具插件、system 1551 字符/6 段、工具 3 次、审批/重试/压缩各 1 次。
+- 验证：`cd desktop && ./node_modules/.bin/tsc --noEmit` → exit 0；`npm run build` → exit 0（仅既有 chunk 体积提示）；`OMNIDESK_PYTHON=/usr/bin/python3 ~/.cargo/bin/cargo test --offline --lib -- --test-threads=1` → 1200 passed / 0 failed / 1 ignored（`diagnostics` 7 个单测 + 1 个隔离根证据测试，后者需显式环境变量）。隔离 fixture（`/tmp/od-stage5`，合成内容）跑通 `diagnostics_metadata`，输出 `stage5-metadata.json`：preset `professional-core`、9 个工具插件、system 1551 字符/6 段、工具 3 次、审批/重试/压缩各 1 次。
 - 证据：`tests/verification/desktop/evidence/od-arch-173/stage5.md`、`stage5-metadata.json`、`cargo-test-lib-stage5.log`、`tsc-stage5.log`、`build-stage5.log`（evidence 被 `.gitignore` 忽略）。
 - 未验证：当前 macOS 会话锁屏，真实窗口截图失败（`screencapture` 全黑，窗口抓图报 `could not create image from window`），也没有可用的浏览器/Playwright 环境；Tauri IPC 仅由单测直接调用 `build()` 验证，未从 WebView 点击；真实 `session.v4.jsonl.zstd` 解压、真实模型 `compat` 展示与 token 估算未验证；逐轮时间线/审批等待/缓存命中未展示（按任务说明不做时间线改版）。
 - 计划偏差：UI 截图未取得；不提 token 估算；不展示当前压缩状态，只展示 compact 事件计数；不重做任务时间线。
@@ -819,8 +819,8 @@
 
 ## OD-ARCH-173 阶段 3：工具面与安全约束（2026-11-17）
 
-- 改动：`samples/profiles/discipline.profile.json` 删除 `dsh-free-search` 依赖（保留 `dsh-cost-meter`）；`desktop/src-tauri/src/profile_assets.rs` 的 `DISCIPLINE_PLUGINS` 同步删除该插件需求；`samples/profiles/discipline.profile.patch.yml` 为 `discipline-core` 与 `work-review-core` 钉住 `tool-fs`（2000 行 / 51200 字节 / 单行 2000 字符）与 `tool-fs-search`（glob 100、grep 250 条、单行 500 字节）上限。未改 `conversationPrompt.ts`、`runtime/`、TS/React、模型路由与凭证。
-- 工具面收敛：discipline-core 保留 11 个模型可见工具（bash/pwsh 按平台二选一、read/write/edit、glob/grep、skill、ask_user_question、web_fetch、run_code、present）；work-review-core 保留 7 个且无 shell/PTC/present。逐项保留理由与参数、输出、路径、并发、安全现状、缺口见 `evidence/od-arch-173/tool-matrix.md`。
+- 改动：`samples/profiles/professional.profile.json` 删除 `dsh-free-search` 依赖（保留 `dsh-cost-meter`）；`desktop/src-tauri/src/profile_assets.rs` 的 `DISCIPLINE_PLUGINS` 同步删除该插件需求；`samples/profiles/professional.profile.patch.yml` 为 `professional-core` 与 `work-review-core` 钉住 `tool-fs`（2000 行 / 51200 字节 / 单行 2000 字符）与 `tool-fs-search`（glob 100、grep 250 条、单行 500 字节）上限。未改 `conversationPrompt.ts`、`runtime/`、TS/React、模型路由与凭证。
+- 工具面收敛：professional-core 保留 11 个模型可见工具（bash/pwsh 按平台二选一、read/write/edit、glob/grep、skill、ask_user_question、web_fetch、run_code、present）；work-review-core 保留 7 个且无 shell/PTC/present。逐项保留理由与参数、输出、路径、并发、安全现状、缺口见 `evidence/od-arch-173/tool-matrix.md`。
 - 审计结论：写盘边界为 `session cwd + /tmp + os.tmpdir`，OmniDesk 任务 cwd 即本地数据根，知识库仍走 OD-ARCH-152 暂存→宿主落库，单测无回归；读不受根约束、工具结果无统一脱敏、ask-user 无宿主卡片、preset 不在 turn 间切换，均记缺口，未改 runtime。
 - 验证：`OMNIDESK_PYTHON=/usr/bin/python3 ~/.cargo/bin/cargo test --offline --lib -- --test-threads=1` → 1187 passed / 0 failed（默认并行时有 3 个 spawn 用例因本机并发权限问题失败，单独与单线程均通过）；`run_mock_session.py` 用 sample patch+manifest 启动 excel/weekly/knowledge/tool_probe 四条会话全部 succeeded（tool_probe 实际 1 次 bash 调用）；`verify_tool_surface_154.py` 7/7、`verify_work_review_213.py` 25/25、`verify_profile_assets_109.py` 41/41、`verify_conversation_prompt.py` 26/26 通过。`verify_plugin_scope_104.py` 27/34，7 个失败均为阶段 1 或 office 包漂移造成的既有失效断言，与本阶段无关。
 - 证据：`tests/verification/desktop/evidence/od-arch-173/stage3.md`、`tool-matrix.md` 与同目录 cargo/mock/verify 日志（evidence 被 `.gitignore` 忽略）。
@@ -838,11 +838,11 @@
 
 ## OD-ARCH-173 阶段 1：提示词装配（2026-11-17）
 
-- 改动 `samples/profiles/discipline.profile.patch.yml`：移除顶层 `web-search-free` insert；`discipline-core` / `work-review-core` 的 persona prefix 换成 OmniDesk 台账助手一句；删除检索预算与 `advanced_search` 等工具选择规则；`tool-web` 保留 `fetch`、关闭 `search`；`preset-standard` 未动，作为回退基线。
+- 改动 `samples/profiles/professional.profile.patch.yml`：移除顶层 `web-search-free` insert；`professional-core` / `work-review-core` 的 persona prefix 换成 OmniDesk 台账助手一句；删除检索预算与 `advanced_search` 等工具选择规则；`tool-web` 保留 `fetch`、关闭 `search`；`preset-standard` 未动，作为回退基线。
 - 未改 `desktop/src` TS/TSX、`engine/`、`runtime/`、`omnidesk-base`、模型路由与凭证。
 - mock 复测（非真实模型）：system 提示词 5396 → 2983 字符（去掉 PTC 测量），`web-search` 段 1919 → 0，纪律规则 552 → 283；保留 PTC 时为 15252 字符，PTC 类型注入占 12098 字符，阶段 1 的 ≤1000 tokens 在保留 PTC 时不可达。
 - 日期位置：`dsh-time-context` 以 `user/message`（`time-context`）注入，不在 system 段；会话元数据 `time-context=261` 字符。未改代码。
-- 搜索入口：`desktop/src` 无 free-search/web-search UI 开关；缺口是 `discipline.profile.json` 与 `profile_assets.rs::DISCIPLINE_PLUGINS` 仍列 `dsh-free-search`（不在本阶段获批范围，未改）。
+- 搜索入口：`desktop/src` 无 free-search/web-search UI 开关；缺口是 `professional.profile.json` 与 `profile_assets.rs::DISCIPLINE_PLUGINS` 仍列 `dsh-free-search`（不在本阶段获批范围，未改）。
 - 验证：`OMNIDESK_PYTHON=/usr/bin/python3 ~/.cargo/bin/cargo test --offline --lib` → 1187 passed / 0 failed；未设该环境变量时 3 个 spawn 测试因 `python3` PATH 权限失败（环境问题）。未改 TS，`npx tsc --noEmit` 未跑。
 - 证据：`tests/verification/desktop/evidence/od-arch-173/stage1.md` 与同目录三个 mock 日志、`cargo-test-lib.log`。该 evidence 目录已被 `.gitignore` 忽略，并曾于 2026-11-17 被归档；本任务从 `MyWorkStation-archive/2026-11-17/test-and-process-evidence/` 取回 od-arch-173 后继续追加，未恢复其余截图。
 - 未提交、未推送、未打标签。
@@ -1253,7 +1253,7 @@ M tests/verification/engine-interface/adapter/test_web_api_unit.py
 
 ### 改动
 
-- 提交内容 = OD-ARCH-178 阶段 A/B/C（档位声明进发行链 + 全路径证据门 + 目录驱动选择器）+ OD-ARCH-179（discipline persona 自查收敛规则）+ D-109/D-110 决策记录 + 全部 verify 脚本。
+- 提交内容 = OD-ARCH-178 阶段 A/B/C（档位声明进发行链 + 全路径证据门 + 目录驱动选择器）+ OD-ARCH-179（professional persona 自查收敛规则）+ D-109/D-110 决策记录 + 全部 verify 脚本。
 - 版本 0.2.33 → 0.2.34（VERSION / package.json / tauri.conf.json），CHANGELOG 0.2.34 条目已写。
 
 ### 验证（发版前最终门）
@@ -1280,7 +1280,7 @@ M tests/verification/engine-interface/adapter/test_web_api_unit.py
 
 ### 改动
 
-- `runtime/dsh-home-seed/profiles/discipline/cordis.patch.yml`：discipline-core persona 追加「自查收敛规则」两条（OmniDesk 自查先读 app/config 两文件；bash 禁扫 storages/node_modules，大范围检索走 tool-fs-search）。work-review-core 无 shell 不适用。
+- `runtime/dsh-home-seed/profiles/professional/cordis.patch.yml`：professional-core persona 追加「自查收敛规则」两条（OmniDesk 自查先读 app/config 两文件；bash 禁扫 storages/node_modules，大范围检索走 tool-fs-search）。work-review-core 无 shell 不适用。
 - `docs/decisions.md`：新增 D-109（宿主已验证清单 + 证据门架构、runtime 三项上游缺口登记、复审触发条件）。
 
 ### 验证
@@ -1478,7 +1478,7 @@ M desktop/src-tauri/src/model_settings.rs（阶段 A 并行改动，非本次）
 
 ## 2026-11-19 Windows 残留 DSH node 二次修复（OD-ARCH-184，ARCHITECT 亲自执行）
 
-> 用户 0.2.42 实测：关闭 app 后仍残留 node.exe（PID 8660，父 6152，命令行 dsh-runtime bin.js --profile discipline）。核查源码发现三条真实缺口：
+> 用户 0.2.42 实测：关闭 app 后仍残留 node.exe（PID 8660，父 6152，命令行 dsh-runtime bin.js --profile professional）。核查源码发现三条真实缺口：
 
 ### 修复
 
@@ -2046,4 +2046,18 @@ M desktop/src-tauri/src/model_settings.rs（阶段 A 并行改动，非本次）
 **交付（file fact）：**
 - docs/architecture/remote-work/sync-protocol-design.md 全面修订：头部标注 2026-12-06 修订说明并明确废弃初版「中央 Authority + 只读缓存」模型与「Syncthing 仅限 workspace/库、排除 work/」评估；总体模型改为「双端对等 + 单向权威混合拓扑」；新增 1.1 节（数据分类矩阵、计算边界、落地脚本对应关系）；第 5 节 Syncthing 评估表更新为当前结论（必要性=必须）；第 6 节禁同步清单补入 .stignore 护城河全量条目；第 7 节结论重写为双端独立引擎架构表述；第 3 节补冲突处理指向 sync-conflict-playbook.md。
 - 文档矩阵与实施脚本逻辑逐条对齐：kb/writing=sendreceive、worklog/tasks=sendonly(Mac)/receiveonly(Win)、.stignore 模板路径与注入脚本行为、watcher 冷启动与冲突登记行为。
+
+## OD-RENAME-903：OmniDesk Discipline → OmniDesk Professional 全仓重命名（2026-12-06，用户指令）
+
+**需求（用户）：** 为通用性与审计需要，产品标识与 Profile 标识整体从 discipline 改为 professional，包含代码标识符、资产文件名、目录名、文档与 UI 文案。
+
+**实施（file fact）：**
+- 内容替换 88 个文件（三种大小写形式 + 词边界替换）：OmniDesk Discipline→OmniDesk Professional、dsh-profile-discipline→dsh-profile-professional、discipline-core→professional-core、discipline-rules→professional-rules、templates/discipline→templates/professional、profiles/discipline→profiles/professional、裸词 discipline→professional。
+- 文件/目录重命名：samples/profiles/discipline.* 六个文件→professional.*；templates/discipline/→templates/professional/；runtime/dsh-home-seed/profiles/discipline/→professional/（运行时种子，gitignore 未跟踪，与 git mv 路径分开处理）。
+- Rust 常量：EMBEDDED_DISCIPLINE→EMBEDDED_PROFESSIONAL、DISCIPLINE_PLUGINS/SKILLS→PROFESSIONAL_PLUGINS/SKILLS、测试函数名同步。
+- 验证脚本 check 键名：discipline_categories_*、pick_discipline、picked_discipline、discipline_window_alive、discipline_dock_is_five 等全部改用 professional 前缀。
+
+**跳过范围（与用户确认一致）：** docs/research/dsh-runtime-audit/（历史审计记录，保留 discipline 为历史事实）、CHANGELOG.md/PLANS.md/REVIEW.md（历史记录）、runtime/（DSH Runtime 本体不修改）。
+
+**保留的普通词用法（非产品名）：** engine/omnidesk_engine/test_knowledge_consolidate_plan.py 的 test_prompt_contains_integration_discipline、verify_atom_extract_201.py 的 skill_evidence_discipline、verify_consolidation_501.py 的 engine_conflict_discipline——这三处 discipline 指「整合纪律/证据纪律/冲突纪律」的普通英文语义，不是产品名。
 

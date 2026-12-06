@@ -1,4 +1,4 @@
-# OmniDesk Discipline 黄金任务验证基准集 (Golden Tasks v0.2)
+# OmniDesk Professional 黄金任务验证基准集 (Golden Tasks v0.2)
 
 本基准集收录了 **40 个** 面向纪检监察综合履职场景的**基准任务**（GT-01 ~ GT-40），是衡量工作台可靠性、升级回归及模型质检的基准依据。
 

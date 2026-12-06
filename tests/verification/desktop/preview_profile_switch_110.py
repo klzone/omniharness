@@ -3,7 +3,7 @@
 
 一轮内做三件事，全程只重开窗口一次（切换本身不重启应用）：
   1. 以 `omnidesk-base` 冷启动：干净底座，Dock 只有平台入口，没有场景声明；
-  2. 顶栏切到「纪检专业」：设置写入 discipline、资产装配到位、Dock 立刻出现专业场景；
+  2. 顶栏切到「纪检专业」：设置写入 professional、资产装配到位、Dock 立刻出现专业场景；
   3. 切回「基础标准」：设置清空、场景退回干净底座。
 
 只造合成数据，不读真实工作记录与知识库，不碰用户正在运行的实例。
@@ -222,7 +222,7 @@ def main() -> int:
         ) is None
         facts["checks"]["boot_base_no_scenes"] = "工作记录" not in base_text
         facts["checks"]["boot_base_no_assets"] = not (root / "dsh-home" / "profiles").joinpath(
-            "discipline"
+            "professional"
         ).exists()
         # OD-ARCH-116：干净底座的分类表只有「未分类」，不挂业务分类。
         facts["checks"]["boot_base_categories_only_plain"] = category_keys(root) == ["plain"]
@@ -232,11 +232,11 @@ def main() -> int:
         # --- 第 2 步：切到纪检专业 ---------------------------------------
         facts["checks"]["popover_opened"] = open_profile_popover(xs, pid, geo)
         xs.shot(SHOTS / "02-popover.png")
-        facts["checks"]["pick_discipline"] = pick_profile(xs, pid, "纪检专业", geo)
+        facts["checks"]["pick_professional"] = pick_profile(xs, pid, "纪检专业", geo)
         xs.shot(SHOTS / "03-confirm.png")
 
-        dsh = root / "dsh-home" / "profiles" / "discipline"
-        app = root / "app-data" / "profiles" / "discipline"
+        dsh = root / "dsh-home" / "profiles" / "professional"
+        app = root / "app-data" / "profiles" / "professional"
         skills = root / "dsh-home" / "skills"
 
         def switched():
@@ -249,7 +249,7 @@ def main() -> int:
             ]
             skill_dirs = list(skills.iterdir()) if skills.is_dir() else []
             return (
-                (read_settings(root) or {}).get("engine_profile") == "discipline"
+                (read_settings(root) or {}).get("engine_profile") == "professional"
                 and all(p.is_file() for p in files)
                 and len(skill_dirs) >= 8
             )
@@ -263,14 +263,14 @@ def main() -> int:
             "rules.json": (app / "rules.json").is_file(),
         }
         facts["skills"] = sorted(p.name for p in skills.iterdir()) if skills.is_dir() else []
-        facts["checks"]["discipline_categories_restored"] = bool(
+        facts["checks"]["professional_categories_restored"] = bool(
             wait_for(
                 lambda: category_keys(root) == ["plain", "weekly", "writing", "project"],
                 20.0,
                 0.5,
             )
         )
-        facts["checks"]["discipline_categories_file"] = (
+        facts["checks"]["professional_categories_file"] = (
             app / "categories.json"
         ).is_file()
 
@@ -279,7 +279,7 @@ def main() -> int:
             wait_for(lambda: "工作记录" in battle(pid), 25.0, 0.5)
         )
         facts["after_switch_text_sample"] = battle(pid)[:2500]
-        xs.shot(SHOTS / "04-dock-discipline.png")
+        xs.shot(SHOTS / "04-dock-professional.png")
 
         # --- 第 3 步：切回基础标准 ---------------------------------------
         facts["checks"]["popover_reopened"] = open_profile_popover(xs, pid, geo)

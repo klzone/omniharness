@@ -1,10 +1,10 @@
 {
-  "name": "dsh-profile-discipline",
+  "name": "dsh-profile-professional",
   "lockfileVersion": 3,
   "requires": true,
   "packages": {
     "": {
-      "name": "dsh-profile-discipline"
+      "name": "dsh-profile-professional"
     }
   }
 }

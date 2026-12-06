@@ -2,7 +2,7 @@
 """OD-ARCH-082：三大场景 Skill 绑定与提示词注入验证。
 
 验证：
-1. discipline.rules.json schema v2 结构与合法性：skill_bindings 各流程配置。
+1. professional.rules.json schema v2 结构与合法性：skill_bindings 各流程配置。
    OD-ARCH-108 之后每条流程只绑自己的底线技能：weekly-note (memory-agent)、
    weekly-report (memory-report)、writing (material-writing)、project (project-agent)，
    weekly 保留为随手记的兼容别名；其余能力由模型按需加载。
@@ -33,7 +33,7 @@ REPO = HERE.parents[2]
 DESKTOP = REPO / "desktop"
 SOURCE_CP = DESKTOP / "src" / "conversationPrompt.ts"
 SOURCE_AD = DESKTOP / "src" / "aiDraft.ts"
-RULES = REPO / "samples" / "profiles" / "discipline.rules.json"
+RULES = REPO / "samples" / "profiles" / "professional.rules.json"
 SKILLS_DIR = REPO / "skills"
 # OD-ARCH-089 改过注入内容，OD-ARCH-108 又把绑定按流程拆开——每次都落到新目录，
 # 不改写更早那一轮的历史证据。

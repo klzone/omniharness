@@ -76,7 +76,7 @@ def run(display: str, root: Path, bus_addr: str) -> dict:
             "OMNIDESK_DSH_CLI": str(
                 REPO / "runtime/dsh-runtime/node_modules/@deepseek-ai/dsh/lib/bin.js"
             ),
-            "OMNIDESK_DSH_PROFILE": "discipline",
+            "OMNIDESK_DSH_PROFILE": "professional",
         },
     )
     try:
@@ -106,13 +106,13 @@ def run(display: str, root: Path, bus_addr: str) -> dict:
             else []
         )
         facts["app_profile_files"] = (
-            sorted(p.name for p in (root / "app-data/profiles/discipline").iterdir())
-            if (root / "app-data/profiles/discipline").is_dir()
+            sorted(p.name for p in (root / "app-data/profiles/professional").iterdir())
+            if (root / "app-data/profiles/professional").is_dir()
             else []
         )
         facts["dsh_profile_files"] = (
-            sorted(p.name for p in (root / "dsh-home/profiles/discipline").iterdir())
-            if (root / "dsh-home/profiles/discipline").is_dir()
+            sorted(p.name for p in (root / "dsh-home/profiles/professional").iterdir())
+            if (root / "dsh-home/profiles/professional").is_dir()
             else []
         )
         # 内容一致性：装出来的 Skill 与仓库权威源逐字节相同（内嵌没走样）。
@@ -129,7 +129,7 @@ def run(display: str, root: Path, bus_addr: str) -> dict:
         facts["checks"]["all_skills_present"] = facts["missing_skill_md"] == []
         facts["checks"]["references_present"] = facts["missing_references"] == []
         facts["checks"]["config_present"] = (
-            "discipline" in facts["profile_dirs"]
+            "professional" in facts["profile_dirs"]
             and "package.json" in facts["dsh_profile_files"]
             and "cordis.patch.yml" in facts["dsh_profile_files"]
             and "decl.yml" in facts["app_profile_files"]

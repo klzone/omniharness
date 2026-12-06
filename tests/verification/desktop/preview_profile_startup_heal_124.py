@@ -39,7 +39,7 @@ from verify_scene_decl_linkage_055 import mount_window  # noqa: E402
 EVID = HERE / "evidence" / "od-arch-124"
 SHOTS = EVID / "shots"
 SCREEN_W, SCREEN_H = 1500, 940
-PROFILE = "discipline"
+PROFILE = "professional"
 PACKAGE = "@deepseek-ai/dsh-skill-office"
 INSTALL_LOG = "install-calls.txt"
 
@@ -182,7 +182,7 @@ def main() -> int:
         seeded = root / "dsh-home" / "profiles" / PROFILE / "package.json"
         seeded.parent.mkdir(parents=True, exist_ok=True)
         seeded.write_text(
-            json.dumps({"name": "omnidesk-discipline-profile", "dsh": {"profile": {}}}),
+            json.dumps({"name": "omnidesk-professional-profile", "dsh": {"profile": {}}}),
             encoding="utf-8",
         )
         app_settings.write_text(

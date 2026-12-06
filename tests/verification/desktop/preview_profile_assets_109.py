@@ -2,7 +2,7 @@
 """OD-ARCH-109：真实窗口里的 Profile 资产页与自装配。
 
 一次性 Xvfb + 合成端点 + /tmp 隔离数据根。两轮：
-  1. 从空数据根以 discipline 启动：引擎启动时自动装配，设置页「Profile 资产」
+  1. 从空数据根以 professional 启动：引擎启动时自动装配，设置页「Profile 资产」
      应显示配置 / 场景声明 / 规则 / Skill / 插件各项已就位或按需安装；
   2. 切回基础标准：资产页显示「不安装任何资产」，且标准目录不新建。
 
@@ -248,7 +248,7 @@ def main() -> int:
         reuse_running_dev_server=True,
         env_extra={
             "DBUS_SESSION_BUS_ADDRESS": bus_addr,
-            "OMNIDESK_DSH_PROFILE": "discipline",
+            "OMNIDESK_DSH_PROFILE": "professional",
         },
     )
     try:
@@ -258,8 +258,8 @@ def main() -> int:
         xs = XSession(args.display)
         win = mount_window(session, xs)
 
-        dsh = root / "dsh-home" / "profiles" / "discipline"
-        app = root / "app-data" / "profiles" / "discipline"
+        dsh = root / "dsh-home" / "profiles" / "professional"
+        app = root / "app-data" / "profiles" / "professional"
         skills_dir = root / "dsh-home" / "skills"
 
         def assembled():
@@ -295,13 +295,13 @@ def main() -> int:
         facts["assets_text_sample"] = text[:2000]
         facts["checks"]["assets_tab_has_heading"] = "Profile 资产" in text
         facts["checks"]["shows_ready_status"] = ("就绪" in text) or ("已就位" in text)
-        xs.shot(SHOTS / "01-assets-discipline.png")
+        xs.shot(SHOTS / "01-assets-professional.png")
     finally:
         session.close()
 
     # 第二轮必须等第一轮**进程真的退出**：单实例插件按应用标识互斥，与前一轮的数据根
     # 无关。上一版在这里只是构造了新会话，旧窗口还活着，于是第二轮被重定向到旧实例、
-    # 拿到的仍是 discipline 的数据根（实测踩到）。
+    # 拿到的仍是 professional 的数据根（实测踩到）。
     time.sleep(3.0)
     standard_root = Path(args.standard_root).resolve()
     if Path("/tmp") not in standard_root.parents:

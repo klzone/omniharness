@@ -282,7 +282,7 @@ fn write_manifest(
 /// `dependencies` 同时移除，改动前留 `.bak`。用于升级前装过该插件的老数据根，
 /// 避免它继续加载、继续出现在能力管理列表里。自定义 Profile 不动。
 pub fn retire_package(dsh_home: &Path, profile: &str, package: &str) -> Result<bool, String> {
-    const MANAGED_PROFILES: [&str; 3] = ["web", "discipline", "omnidesk-base"];
+    const MANAGED_PROFILES: [&str; 3] = ["web", "professional", "omnidesk-base"];
     if !MANAGED_PROFILES.contains(&profile) {
         return Ok(false);
     }
@@ -773,7 +773,7 @@ mod tests {
             standard: false,
             rules_loaded: true,
             rules_error: None,
-            rules_profile: Some("discipline".to_string()),
+            rules_profile: Some("professional".to_string()),
             resolved: vec!["memory-agent".to_string(), "knowledge-search".to_string()],
             scenes: vec![SceneScope {
                 scene: "weekly".to_string(),

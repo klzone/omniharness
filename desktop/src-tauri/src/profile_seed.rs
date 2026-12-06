@@ -63,9 +63,9 @@ pub static ASSETS: &[SeedAssets] = &[
     SeedAssets {
         sub: "templates",
         files: &[
-            asset_file!("report-template.md", "../../../templates/discipline/report-template.md"),
-            asset_file!("speech-template.md", "../../../templates/discipline/speech-template.md"),
-            asset_file!("work-summary-template.md", "../../../templates/discipline/work-summary-template.md"),
+            asset_file!("report-template.md", "../../../templates/professional/report-template.md"),
+            asset_file!("speech-template.md", "../../../templates/professional/speech-template.md"),
+            asset_file!("work-summary-template.md", "../../../templates/professional/work-summary-template.md"),
         ],
     },
     SeedAssets {

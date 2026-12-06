@@ -1,4 +1,4 @@
-# OmniDesk Discipline
+# OmniDesk Professional
 
 一个面向个人的本地 AI 工作台：把工作记录、复盘、任务、写作与资料整理成可追溯、可复核、可归档的工作流。数据保存在你自己的电脑上，模型只是可替换的执行引擎。
 

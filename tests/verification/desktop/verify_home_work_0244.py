@@ -45,7 +45,7 @@ def main() -> int:
     check("旧口令按随手记", "生成今日摘要" not in intent and "daily-summary" not in intent)
     check("工作记录页文案已更新", "工作记录（时间线 + 详情）" in page and "当日摘要" not in page)
     check("内置 Skill 清单已移除", "daily-summary" not in (TAURI / "profile_rules.rs").read_text(encoding="utf-8") and "daily-summary" not in (TAURI / "profile_seed.rs").read_text(encoding="utf-8") and "daily-summary" not in (TAURI / "profile_assets.rs").read_text(encoding="utf-8"))
-    check("样本规则已解绑", "daily-summary" not in (ROOT / "samples" / "profiles" / "discipline.rules.json").read_text(encoding="utf-8"))
+    check("样本规则已解绑", "daily-summary" not in (ROOT / "samples" / "profiles" / "professional.rules.json").read_text(encoding="utf-8"))
     check("摘要 Skill 文件已删除", not (ROOT / "skills" / "daily-summary" / "SKILL.md").exists())
 
     # 3. 引擎状态中文标签。

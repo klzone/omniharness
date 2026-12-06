@@ -35,7 +35,7 @@
 
 ### OD-HAR-203：Agent 声明段（profile-rules.v3）
 
-- **允许修改：** samples/profiles/discipline.rules.json、desktop/src-tauri/src/profile_rules.rs（v3+兼容 v1/v2 加载）、SettingsPanel 规则资产页（只读展示 agents 段）、verify 脚本。
+- **允许修改：** samples/profiles/professional.rules.json、desktop/src-tauri/src/profile_rules.rs（v3+兼容 v1/v2 加载）、SettingsPanel 规则资产页（只读展示 agents 段）、verify 脚本。
 - **单一动作：** rules.json 增 agents 段（id/label/scenes/skills/permission_profile 引用）；v2 文件原样可加载；首个声明 agents.work-review = 现有工作记录场景 Skill 集的别名（行为零变化）。
 - **验收命令：** `cargo test --offline --lib profile_rules`（v1/v2/v3 兼容用例）全绿；verify_profile_rules_068.py 保持全过。
 - **依赖：** 无（与 201/202 并行）。
@@ -53,8 +53,8 @@
 
 ### OD-HAR-211：work-review-core 权限变体
 
-- **允许修改：** samples/profiles/discipline.profile.patch.yml、runtime/dsh-home-seed 对应文件、数据根 patch（备份后改）、profile_choice/相关校验脚本。
-- **单一动作：** 按 D-092 模式新增 work-review-core preset（discipline-core 基础上去 write/edit/bash/pwsh/fs-search），Agent 声明引用之；--dump-config 探针确认工具面差异。
+- **允许修改：** samples/profiles/professional.profile.patch.yml、runtime/dsh-home-seed 对应文件、数据根 patch（备份后改）、profile_choice/相关校验脚本。
+- **单一动作：** 按 D-092 模式新增 work-review-core preset（professional-core 基础上去 write/edit/bash/pwsh/fs-search），Agent 声明引用之；--dump-config 探针确认工具面差异。
 - **验收命令：** 临时 DSH_HOME --dump-config rc=0 且断言工具面；verify_profile_scope_106.py 适配后全过。
 - **依赖：** OD-HAR-203。
 

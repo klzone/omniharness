@@ -12,9 +12,9 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[3]
-RULES = ROOT / "samples/profiles/discipline.rules.json"
-PATCH = ROOT / "samples/profiles/discipline.profile.patch.yml"
-SEED = ROOT / "runtime/dsh-home-seed/profiles/discipline/cordis.patch.yml"
+RULES = ROOT / "samples/profiles/professional.rules.json"
+PATCH = ROOT / "samples/profiles/professional.profile.patch.yml"
+SEED = ROOT / "runtime/dsh-home-seed/profiles/professional/cordis.patch.yml"
 SCENES = ROOT / "desktop/src/scenes.ts"
 ADAPTER = ROOT / "engine/omnidesk_engine/web_api_adapter.py"
 EXTRACT = ROOT / "engine/omnidesk_engine/task_extract.py"
@@ -68,9 +68,9 @@ def main() -> int:
     sys.path.insert(0, str(ROOT / "engine"))
     from omnidesk_engine.web_api_adapter import preset_for_intent  # noqa: E402
 
-    check("intent_maps_to_preset", preset_for_intent("weekly_report", "discipline") == "work-review-core")
+    check("intent_maps_to_preset", preset_for_intent("weekly_report", "professional") == "work-review-core")
     check("other_profile_unchanged", preset_for_intent("weekly_report", "omnidesk-base") is None)
-    check("other_intent_unchanged", preset_for_intent("material_writing", "discipline") is None)
+    check("other_intent_unchanged", preset_for_intent("material_writing", "professional") is None)
 
     scene_src = SCENES.read_text(encoding="utf-8")
     weekly_block = scene_src[scene_src.find("weekly: {") : scene_src.find("writing: {")]

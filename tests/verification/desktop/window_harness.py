@@ -488,7 +488,7 @@ class AppSession:
         """WebKitGTK 的 localStorage / 缓存根（默认在 $XDG_DATA_HOME/<identifier>）。
 
         OD-ARCH-059 S3 实测：不隔离时 App 会把线程缓存写进用户真实的
-        `~/.local/share/dev.omnidesk.discipline`，导致旧对话名漏进验收截图。
+        `~/.local/share/dev.omnidesk.professional`，导致旧对话名漏进验收截图。
         """
         return self.root / "xdg"
 

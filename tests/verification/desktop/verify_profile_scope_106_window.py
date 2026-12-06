@@ -5,7 +5,7 @@
 
   1. 基础标准（OMNIDESK_DSH_PROFILE=omnidesk-base，且数据根下没有任何 decl.yml）：
      Dock 只有 2 项（首页 / 知识库），宿主不会写默认声明；
-  2. 同一数据根切到 discipline 并预置声明：Dock 出现 5 项（4 个声明入口 + 知识库），
+  2. 同一数据根切到 professional 并预置声明：Dock 出现 5 项（4 个声明入口 + 知识库），
      证明场景是「随 Profile 挂载」而不是平台固定。
 
 入口数量由截图里 Dock 图标带自动统计（与 055 同一套量法），不依赖 DOM。
@@ -32,7 +32,7 @@ from verify_scene_decl_linkage_055 import detect_dock_centers, mount_window  # n
 
 EVIDENCE = HERE / "evidence" / "od-arch-106"
 SHOTS = EVIDENCE / "shots"
-DEFAULT_DECL = (REPO / "samples" / "profiles" / "discipline.yml").read_text(encoding="utf-8")
+DEFAULT_DECL = (REPO / "samples" / "profiles" / "professional.yml").read_text(encoding="utf-8")
 
 
 def start_xvfb(display: str) -> subprocess.Popen:
@@ -116,22 +116,22 @@ def main(argv: list[str]) -> int:
             std.stop_all()
         time.sleep(2.0)
 
-        # --- 2. 同一数据根切 discipline + 预置声明 -----------------------------
-        decl = root / "app-data" / "profiles" / "discipline" / "decl.yml"
+        # --- 2. 同一数据根切 professional + 预置声明 -----------------------------
+        decl = root / "app-data" / "profiles" / "professional" / "decl.yml"
         decl.parent.mkdir(parents=True, exist_ok=True)
         decl.write_text(DEFAULT_DECL, encoding="utf-8")
         prof = AppSession(
             root=root,
             display=args.display,
-            env_extra={"OMNIDESK_DSH_PROFILE": "discipline"},
+            env_extra={"OMNIDESK_DSH_PROFILE": "professional"},
         )
         try:
             prof.prepare()
             xs = XSession(args.display)
             prof.start()
-            report["rounds"]["discipline"] = count_dock(prof, xs, SHOTS / "02-discipline.png")
-            report["checks"]["discipline_dock_is_five"] = report["rounds"]["discipline"]["dock_bands"] == 5
-            report["checks"]["discipline_decl_untouched"] = decl.read_text(encoding="utf-8") == DEFAULT_DECL
+            report["rounds"]["professional"] = count_dock(prof, xs, SHOTS / "02-professional.png")
+            report["checks"]["professional_dock_is_five"] = report["rounds"]["professional"]["dock_bands"] == 5
+            report["checks"]["professional_decl_untouched"] = decl.read_text(encoding="utf-8") == DEFAULT_DECL
         finally:
             prof.stop_all()
     finally:

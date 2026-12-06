@@ -1,4 +1,4 @@
-# OmniDesk Discipline — 进度与功能交接（供独立检验）
+# OmniDesk Professional — 进度与功能交接（供独立检验）
 
 > 生成日：2026-10-20。仓库 `/mnt/data/Code/MyWorkStation`，远端 `github.com/klzone/omniharness`（**公开仓库**），
 > HEAD = `2b3a5b4`，本地与远端一致，工作区 0 项未提交变更。
@@ -19,7 +19,7 @@
 
 ## 1. 产品是什么
 
-面向个人工作的独立 AI 工作台（OmniDesk Discipline）：以**大模型对话**为主入口，左侧 Dock 进各场景模块，
+面向个人工作的独立 AI 工作台（OmniDesk Professional）：以**大模型对话**为主入口，左侧 Dock 进各场景模块，
 任务/成果/材料/使用记录由工作台自己持有，**DSH 只是可替换的执行引擎**（当前通过 ACP 接缝驱动）。
 
 ## 2. 怎么跑起来

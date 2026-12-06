@@ -84,14 +84,14 @@ from .acp_adapter import (
 )
 
 # OD-HAR-211（修订）：Work Review 会话使用「可写文件、无 shell」的工具面。
-# 只在 discipline Profile 内启用：其它 Profile 不一定装了该 preset。
+# 只在 professional Profile 内启用：其它 Profile 不一定装了该 preset。
 WORK_REVIEW_PRESET = "work-review-core"
 WORK_REVIEW_INTENTS = ("weekly_report",)
 
 
 def preset_for_intent(intent: Optional[str], profile: Optional[str]) -> Optional[str]:
-    """意图 → Agent preset。未知意图或非 discipline Profile 一律沿用默认。"""
-    if (profile or "").strip() != "discipline":
+    """意图 → Agent preset。未知意图或非 professional Profile 一律沿用默认。"""
+    if (profile or "").strip() != "professional":
         return None
     if (intent or "").strip() in WORK_REVIEW_INTENTS:
         return WORK_REVIEW_PRESET
