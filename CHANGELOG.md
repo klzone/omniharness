@@ -4,6 +4,11 @@ All notable changes to this project will be documented in this file.
 
 ---
 
+## [0.2.76] - 2026-12-06
+
+### 修复
+- Profile 中文标签「纪检专业」→「专业」，与 OmniDesk Professional 重命名对齐（设置弹层、Profile 切换提示、资产页徽标）。
+
 ## [0.2.75] - 2026-12-06
 
 ### 新增
