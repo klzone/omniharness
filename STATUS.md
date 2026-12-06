@@ -2103,3 +2103,11 @@ M desktop/src-tauri/src/model_settings.rs（阶段 A 并行改动，非本次）
 **与计划的微小偏差（有意决策）：**
 - 双链 [[...]] 点击跳转未在 Web 端实现（style.css 已有 .wikilink 样式但 app.js 无消费逻辑）——Phase 3 只读报告已声明「双链原样保留」为当时验收口径，点击跳转属 Phase 5 交互增强，未阻塞 Stage 1 验收。
 - 随记 ID 格式：计划书写的 wr-<YYYYMMDD>-<unix秒>-<序号> 实际实现为 wr-<unix秒>-<pid>-<序号>（与 Rust new_file_id 字节级同构，兼容性优先于计划书字面）。任务 ID 同理。
+
+## OD-REMOTE-801：通宵自治 M1-M6 六里程碑完成（2026-12-07 凌晨，用户无人值守指令）
+
+**结论：** M1 双链跳转+409 冲突恢复+移动端体验、M2 CF Service Token 机器认证、M3 服务端增量同步 API、M4 Windows 离线优先同步客户端、M5 Web 文件上传下载+同步概览、M6 全量回归+线上重启，全部完成并按里程碑独立提交推送（feature/cf-access：41b12cad62 → 0f03a4bb8d，共 5 个功能 commit + 本次文档 commit）。
+
+**验证（exec fact）：** pytest tests/gateway/ 150 passed（较 M1 前 +33）；node --check 通过；HTML 无重复 ID；M1/M5 无头验收 36/36 PASS（390×844 / 1280×800）；敏感词扫描仅命中 127.0.0.1 与 example.com 占位；com.omnidesk.web-gateway 已重启验活（HTTP 200、no-store、?v=20261207b、未授权 sync API 401）。
+
+**未验证/需人工（详 docs/remote-access/overnight-report.md）：** Cloudflare 后台创建 Service Token 并填入两端配置（生产配置按红线未动）；install-win-sync-task.ps1 未上 Windows 实机；CF 生产通道待 token 就绪后一次 --once 联测。
