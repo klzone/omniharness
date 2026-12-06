@@ -33,6 +33,10 @@ SYNC_MAX_FILES_PER_SCOPE = 5000
 # 20MB 文件的 standard base64 约 26.7MB，留出 JSON 包装余量。
 SYNC_MAX_BODY_BYTES = 32 * 1024 * 1024
 
+# 素材上传走独立的新建语义：单文件 15MB，base64 后约 20MB，留 JSON 余量。
+UPLOAD_MAX_FILE_BYTES = 15 * 1024 * 1024
+UPLOAD_MAX_BODY_BYTES = 22 * 1024 * 1024
+
 SCOPE_NAMES = ("knowledge", "writing", "worklog", "tasks", "materials")
 
 _IGNORED_DIRS = frozenset(
@@ -263,6 +267,69 @@ def write_file(
         "rel_path": rel_path,
         "sha256": digest,
         "size": len(data),
+        "mtime": float(info.st_mtime),
+    }
+
+
+def validate_root_filename(filename: Any) -> str:
+    """校验上传文件名：只允许域根下的单段文件名，不接受子目录与穿越。"""
+    if not isinstance(filename, str):
+        raise SyncPathError("filename 必须是字符串")
+    if not filename:
+        raise SyncPathError("filename 不能为空")
+    if "/" in filename or "\\" in filename:
+        raise SyncPathError("filename 不能包含路径分隔符")
+    if os.path.basename(filename) != filename:
+        raise SyncPathError("filename 必须是纯文件名")
+    return validate_sync_rel_path(filename)
+
+
+def _unique_new_target(root: Path, filename: str) -> Path:
+    """返回域根内尚未被占用的目标路径；重名按 stem-1.ext 递增。"""
+    target = _resolve_target(Path(root), filename)
+    if not os.path.lexists(str(target)):
+        return target
+    stem = target.stem
+    suffix = target.suffix
+    for counter in range(1, 10000):
+        candidate = target.with_name(stem + "-" + str(counter) + suffix)
+        if not os.path.lexists(str(candidate)):
+            return candidate
+    raise SyncPathError("同名文件过多，无法自动去重")
+
+
+def write_new_file(
+    root: Path,
+    filename: str,
+    content_b64: str,
+    *,
+    max_bytes: int = UPLOAD_MAX_FILE_BYTES,
+) -> dict:
+    """把上传内容写成一个新文件，存在同名时自动追加序号，绝不覆盖旧文件。"""
+    rel_name = validate_root_filename(filename)
+    if not isinstance(content_b64, str):
+        raise SyncPayloadError("content_b64 必须是字符串")
+    try:
+        data = base64.b64decode(content_b64, validate=True)
+    except (binascii.Error, ValueError) as exc:
+        raise SyncPayloadError("content_b64 不是合法 standard base64") from exc
+    if len(data) > max_bytes:
+        raise FileTooLarge("文件超过上传大小上限")
+
+    target = _unique_new_target(Path(root), rel_name)
+    # 竞态窗口很小：先算唯一名再原子新建，撞车时重新取一次序号。
+    try:
+        write_new_atomically(target, data)
+    except TargetExistsError:
+        target = _unique_new_target(Path(root), rel_name)
+        write_new_atomically(target, data)
+
+    info = target.stat()
+    return {
+        "ok": True,
+        "rel_path": target.name,
+        "size": len(data),
+        "sha256": hashlib.sha256(data).hexdigest(),
         "mtime": float(info.st_mtime),
     }
 

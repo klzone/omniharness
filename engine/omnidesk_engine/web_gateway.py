@@ -34,7 +34,7 @@ from http.cookies import SimpleCookie
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any, Iterable, Mapping, Optional, Union
-from urllib.parse import parse_qs, unquote, urlsplit
+from urllib.parse import parse_qs, quote, unquote, urlsplit
 
 from .contract import TERMINAL_STATES, EngineError, TaskState
 from .gateway_path_policy import PathDecision, check_input_file, check_workspace_path
@@ -42,6 +42,8 @@ from .gateway_fs import ConflictError, TargetExistsError
 from .gateway_sync import (
     SCOPE_NAMES,
     SYNC_MAX_BODY_BYTES,
+    UPLOAD_MAX_BODY_BYTES,
+    UPLOAD_MAX_FILE_BYTES,
     FileTooLarge,
     SyncConflictError,
     SyncPathError,
@@ -52,6 +54,7 @@ from .gateway_sync import (
     read_file_bytes,
     resolve_scope_root,
     write_file,
+    write_new_file,
 )
 from .gateway_kb import (
     KnowledgeVaultError,
@@ -97,6 +100,25 @@ DEFAULT_RATE_LIMIT = 60
 SYNC_RATE_LIMIT = 240
 MAX_BODY_BYTES = 1_000_000
 HEARTBEAT_SECONDS = 15.0
+
+FILES_MAX_FILE_BYTES = UPLOAD_MAX_FILE_BYTES
+FILES_MAX_BODY_BYTES = UPLOAD_MAX_BODY_BYTES
+FILES_LIST_SCOPES = ("materials", "writing")
+FILES_DOWNLOAD_SCOPES = ("materials", "writing", "knowledge")
+UPLOAD_BLOCKED_SUFFIXES = (
+    ".sh",
+    ".bat",
+    ".exe",
+    ".command",
+    ".app",
+    ".ps1",
+    ".cmd",
+    ".js",
+    ".jar",
+    ".com",
+    ".scr",
+    ".vbs",
+)
 
 
 def _log(message: str) -> None:
@@ -859,6 +881,12 @@ def resolve_route(segments: list[str]) -> Optional[_Route]:
         return _Route("sync-file", frozenset({"GET", "POST"}))
     if segments == ["api", "sync", "delete"]:
         return _Route("sync-delete", frozenset({"POST"}))
+    if segments == ["api", "files", "list"]:
+        return _Route("files-list", frozenset({"GET"}))
+    if segments == ["api", "files", "upload"]:
+        return _Route("files-upload", frozenset({"POST"}))
+    if segments == ["api", "files", "download"]:
+        return _Route("files-download", frozenset({"GET"}))
     if segments == ["api", "auth", "login"]:
         return _Route("login", frozenset({"POST"}))
     if segments == ["api", "auth", "csrf"]:
@@ -968,6 +996,26 @@ def _parse_bool(value: str, name: str) -> bool:
     if lowered in ("0", "false", "no", "off", ""):
         return False
     raise GatewayError(400, "invalid_argument", name + " 必须是布尔值")
+
+
+def _request_body_limit(kind: str) -> int:
+    if kind == "files-upload":
+        return FILES_MAX_BODY_BYTES
+    if kind.startswith("sync-"):
+        return SYNC_MAX_BODY_BYTES
+    return MAX_BODY_BYTES
+
+
+def _attachment_header(rel_path: str) -> str:
+    name = rel_path.rsplit("/", 1)[-1]
+    fallback = "".join(
+        char if 0x20 <= ord(char) < 0x7F and char not in '"\\' else "_"
+        for char in name
+    )
+    value = 'attachment; filename="' + fallback + '"'
+    if fallback != name:
+        value += "; filename*=UTF-8''" + quote(name, safe="")
+    return value
 
 
 def _positive_int(value: Any, name: str, *, default: int, maximum: int = 1000) -> int:
@@ -1157,9 +1205,7 @@ class GatewayRequestHandler(BaseHTTPRequestHandler):
                     if method != "GET":
                         self._require_csrf(session)
                     if method == "POST":
-                        body = self._read_json_object(
-                            max_bytes=SYNC_MAX_BODY_BYTES if route.kind.startswith("sync-") else MAX_BODY_BYTES
-                        )
+                        body = self._read_json_object(max_bytes=_request_body_limit(route.kind))
             elif route.kind == "login":
                 # 本地/备用通道：静态 Token 登录（限流 5/min）。
                 if method == "POST":
@@ -1174,9 +1220,7 @@ class GatewayRequestHandler(BaseHTTPRequestHandler):
                     self._require_csrf(session)
                 # 认证通过后才读取请求体（未认证请求不消费 body）。
                 if method == "POST":
-                    body = self._read_json_object(
-                        max_bytes=SYNC_MAX_BODY_BYTES if route.kind.startswith("sync-") else MAX_BODY_BYTES
-                    )
+                    body = self._read_json_object(max_bytes=_request_body_limit(route.kind))
 
             self._dispatch(route, body, parsed.query, session)
         except GatewayError as exc:
@@ -1317,6 +1361,89 @@ class GatewayRequestHandler(BaseHTTPRequestHandler):
         result = delete_file(root, rel_path, expected)
         self._send_json(200, result)
 
+    def _files_scope_root(self, scope: Any, allowed: tuple[str, ...]) -> Optional[Path]:
+        if not isinstance(scope, str) or not scope:
+            raise GatewayError(400, "invalid_argument", "scope 必须是字符串")
+        if scope not in allowed:
+            raise GatewayError(400, "invalid_argument", "该 scope 不支持文件操作：" + scope)
+        return resolve_scope_root(self.app.config.paths, scope)
+
+    def _files_list(self, query: str) -> None:
+        values = parse_qs(query, keep_blank_values=True)
+        scope = values.get("scope", [""])[-1]
+        root = self._files_scope_root(scope, FILES_LIST_SCOPES)
+        if root is None or not root.is_dir():
+            self._send_json(200, {"items": []})
+            return
+        self._send_json(200, {"items": build_manifest(root, scope)})
+
+    def _files_upload(self, body: Mapping[str, Any]) -> None:
+        filename = body.get("filename")
+        content_b64 = body.get("content_b64")
+        if not isinstance(filename, str) or not filename:
+            raise GatewayError(400, "invalid_argument", "filename 必须是非空字符串")
+        if "/" in filename or "\\" in filename or os.path.basename(filename) != filename:
+            raise GatewayError(400, "invalid_argument", "filename 必须是纯文件名")
+        if filename in (".", "..") or "\x00" in filename:
+            raise GatewayError(400, "invalid_argument", "filename 含非法字符")
+        if Path(filename).suffix.lower() in UPLOAD_BLOCKED_SUFFIXES:
+            raise GatewayError(400, "invalid_argument", "不允许的文件类型")
+        if not isinstance(content_b64, str):
+            raise GatewayError(400, "invalid_argument", "content_b64 必须是字符串")
+
+        root = self._files_scope_root("materials", FILES_LIST_SCOPES)
+        if root is None:
+            raise GatewayError(400, "invalid_argument", "素材域未配置")
+        result = write_new_file(
+            root,
+            filename,
+            content_b64,
+            max_bytes=FILES_MAX_FILE_BYTES,
+        )
+        self._send_json(200, result)
+
+    def _files_download(self, query: str) -> None:
+        values = parse_qs(query, keep_blank_values=True)
+        scope = values.get("scope", [""])[-1]
+        rel_path = values.get("path", [""])[-1]
+        if not rel_path:
+            raise GatewayError(400, "invalid_argument", "path 是必填参数")
+        root = self._files_scope_root(scope, FILES_DOWNLOAD_SCOPES)
+        if root is None:
+            raise GatewayError(400, "invalid_argument", "同步域未配置：" + scope)
+        raw, sha256, _mtime = read_file_bytes(root, rel_path)
+        self._send_bytes(
+            200,
+            raw,
+            headers={
+                "X-Omni-SHA256": sha256,
+                "Content-Disposition": _attachment_header(rel_path),
+            },
+        )
+
+    def _dispatch_files(self, kind: str, body: Mapping[str, Any], query: str) -> None:
+        try:
+            if kind == "files-list":
+                self._files_list(query)
+            elif kind == "files-upload":
+                self._files_upload(body)
+            elif kind == "files-download":
+                self._files_download(query)
+            else:
+                raise GatewayError(404, "NOT_FOUND", "文件路由不存在")
+        except SyncPathError as exc:
+            raise GatewayError(403, "FORBIDDEN", str(exc))
+        except FileTooLarge as exc:
+            raise GatewayError(413, "PAYLOAD_TOO_LARGE", str(exc))
+        except SyncPayloadError as exc:
+            raise GatewayError(400, "invalid_argument", str(exc))
+        except SyncScopeTooLarge as exc:
+            raise GatewayError(400, "invalid_argument", str(exc))
+        except FileNotFoundError as exc:
+            raise GatewayError(404, "NOT_FOUND", str(exc))
+        except TargetExistsError as exc:
+            raise GatewayError(409, "CONFLICT", str(exc))
+
     def _dispatch_sync(self, kind: str, body: Mapping[str, Any], query: str) -> None:
         try:
             if kind == "sync-manifest":
@@ -1357,6 +1484,9 @@ class GatewayRequestHandler(BaseHTTPRequestHandler):
         kind = route.kind
         if kind.startswith("sync-"):
             self._dispatch_sync(kind, body, query)
+            return
+        if kind.startswith("files-"):
+            self._dispatch_files(kind, body, query)
             return
         if kind == "login":
             self._login(body)

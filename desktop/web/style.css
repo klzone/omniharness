@@ -330,6 +330,23 @@ pre { margin: 0; }
   background: var(--od-neu-sunken); box-shadow: var(--od-shadow-sunken);
 }
 .detail-block .button-row button:disabled { opacity: .4; }
+.detail-block-wide { grid-column: 1 / -1; }
+.files-upload-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 8px; }
+.files-upload-row input[type="file"] { max-width: 100%; font: inherit; font-size: 12.5px; color: var(--od-neu-ink-2); }
+.files-upload-row button {
+  padding: 5px 14px; border-radius: var(--od-radius-pill); font-size: 12.5px;
+  background: var(--od-neu-sunken); box-shadow: var(--od-shadow-sunken);
+}
+.files-upload-row button:disabled { opacity: .4; }
+.files-subhead { font-size: 12px; color: var(--od-neu-ink-3); margin: 10px 0 4px; }
+.files-list { display: flex; flex-direction: column; gap: 2px; max-height: 150px; overflow-y: auto; }
+.file-row {
+  display: flex; align-items: center; gap: 10px; padding: 4px 8px;
+  border-bottom: 1px dashed var(--od-neu-sunken-deep); font-size: 12.5px; min-width: 0;
+}
+.file-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.file-meta { flex: none; color: var(--od-neu-ink-3); font-size: 11.5px; }
+.file-link { flex: none; color: var(--od-neu-accent); font-size: 12px; text-decoration: none; }
 .result-text { font-size: 12.5px; max-height: 220px; overflow-y: auto; white-space: pre-wrap; }
 .event-log { font-size: 11.5px; max-height: 160px; overflow-y: auto; font-family: ui-monospace, monospace; color: var(--od-neu-ink-2); }
 .event-log div { padding: 2px 0; border-bottom: 1px dashed var(--od-neu-sunken-deep); }

@@ -4,8 +4,8 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>OmniDesk 远程工作台</title>
-  <link rel="stylesheet" href="/style.css?v=20261207a">
-  <script src="/app.js?v=20261207a" defer></script>
+  <link rel="stylesheet" href="/style.css?v=20261207b">
+  <script src="/app.js?v=20261207b" defer></script>
 </head>
 <body>
   <!-- 启动过渡视图：等待 /api/auth/csrf 确认身份，避免公网通道闪现或误停在 Token 表单 -->
@@ -141,6 +141,19 @@
               <section class="detail-block">
                 <h3>事件流 <span id="event-count" class="count">0</span></h3>
                 <div id="event-log" class="event-log sunken-well"></div>
+              </section>
+              <section id="files-block" class="detail-block detail-block-wide">
+                <h3>素材与同步</h3>
+                <div class="files-upload-row">
+                  <input id="files-input" type="file" multiple>
+                  <button id="files-upload-button" type="button">上传到素材</button>
+                </div>
+                <div class="files-subhead">素材</div>
+                <div id="files-materials" class="files-list"></div>
+                <div class="files-subhead">写作目录</div>
+                <div id="files-writing" class="files-list"></div>
+                <div class="files-subhead">同步状态</div>
+                <div id="files-sync" class="files-list"></div>
               </section>
             </div>
           </div>

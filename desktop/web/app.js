@@ -19,6 +19,7 @@
     pendingIdem: null,
     pendingIdemSig: null,
     workspaces: [],
+    filesLoaded: false,
     kbLoaded: false,
     taskItemsLoaded: false,
     worklogLoaded: false,
@@ -190,6 +191,7 @@
 
   async function enterApp(csrf) {
     state.csrf = csrf;
+    state.filesLoaded = false;
     state.appVisible = true;
     var bootView = $("boot-view");
     if (bootView) bootView.hidden = true;
@@ -488,6 +490,170 @@
     });
   }
 
+  var SYNC_SCOPE_LABELS = [
+    ["knowledge", "知识库"],
+    ["writing", "写作"],
+    ["worklog", "工作记录"],
+    ["tasks", "任务"],
+    ["materials", "素材"]
+  ];
+
+  function fileDownloadUrl(scope, relPath) {
+    return "/api/files/download?scope=" + encodeURIComponent(scope) +
+      "&path=" + encodeURIComponent(relPath);
+  }
+
+  function formatFileSize(size) {
+    var value = Number(size);
+    if (!isFinite(value) || value < 0) return "0 KB";
+    if (value >= 1024 * 1024) return (value / (1024 * 1024)).toFixed(1) + " MB";
+    return (value / 1024).toFixed(1) + " KB";
+  }
+
+  function relativeEpochTime(epochSeconds) {
+    var value = Number(epochSeconds);
+    if (!isFinite(value) || value <= 0) return "";
+    var seconds = Math.max(0, Date.now() / 1000 - value);
+    if (seconds < 60) return "刚刚";
+    if (seconds < 3600) return Math.floor(seconds / 60) + " 分钟前";
+    if (seconds < 86400) return Math.floor(seconds / 3600) + " 小时前";
+    if (seconds < 86400 * 7) return Math.floor(seconds / 86400) + " 天前";
+    var date = new Date(value * 1000);
+    return (date.getMonth() + 1) + "月" + date.getDate() + "日";
+  }
+
+  function renderFiles(rootId, scope, items) {
+    var root = $(rootId);
+    if (!root) return;
+    root.textContent = "";
+    if (!items.length) {
+      root.appendChild(el("div", "side-empty", "暂无文件"));
+      return;
+    }
+    items.forEach(function (item) {
+      var row = el("div", "file-row");
+      var name = el("span", "file-name", item.rel_path);
+      var link = el("a", "file-link", "下载");
+      link.href = fileDownloadUrl(scope, item.rel_path);
+      link.setAttribute("download", "");
+      row.appendChild(name);
+      row.appendChild(el("span", "file-meta", formatFileSize(item.size)));
+      row.appendChild(link);
+      root.appendChild(row);
+    });
+  }
+
+  async function loadSyncOverview() {
+    var root = $("files-sync");
+    if (!root) return;
+    root.textContent = "";
+    root.appendChild(el("div", "side-empty", "正在读取同步状态…"));
+    var payload = null;
+    try {
+      var response = await fetch("/api/sync/manifest", {
+        method: "GET",
+        headers: { "Accept": "application/json" },
+        credentials: "same-origin"
+      });
+      if (!response.ok) throw new Error("HTTP " + response.status);
+      payload = await response.json();
+    } catch (error) {
+      root.textContent = "";
+      root.appendChild(el("div", "side-empty", "同步状态不可用"));
+      return;
+    }
+    var scopes = payload && payload.scopes ? payload.scopes : {};
+    root.textContent = "";
+    SYNC_SCOPE_LABELS.forEach(function (entry) {
+      var scope = entry[0];
+      var items = Array.isArray(scopes[scope]) ? scopes[scope] : [];
+      var latest = 0;
+      items.forEach(function (item) {
+        var mtime = Number(item && item.mtime);
+        if (isFinite(mtime) && mtime > latest) latest = mtime;
+      });
+      var row = el("div", "file-row sync-row");
+      row.appendChild(el("span", "file-name", entry[1]));
+      var detail = items.length + " 个文件";
+      if (latest) detail += " · 最近写入 " + relativeEpochTime(latest);
+      row.appendChild(el("span", "file-meta", detail));
+      root.appendChild(row);
+    });
+  }
+
+  async function loadFilesOverview(force) {
+    if (state.filesLoaded && !force) return;
+    state.filesLoaded = true;
+    var materials = $("files-materials");
+    var writing = $("files-writing");
+    if (materials) materials.textContent = "正在读取素材…";
+    if (writing) writing.textContent = "正在读取写作目录…";
+    var results = await Promise.allSettled([
+      request("GET", "/api/files/list?scope=materials"),
+      request("GET", "/api/files/list?scope=writing")
+    ]);
+    var materialItems = [];
+    var writingItems = [];
+    if (results[0].status === "fulfilled") {
+      materialItems = Array.isArray(results[0].value.items) ? results[0].value.items : [];
+    } else if (results[0].reason && results[0].reason.status !== 401) {
+      showToast("素材列表加载失败：" + results[0].reason.message, "error");
+    }
+    if (results[1].status === "fulfilled") {
+      writingItems = Array.isArray(results[1].value.items) ? results[1].value.items : [];
+    } else if (results[1].reason && results[1].reason.status !== 401) {
+      showToast("写作目录加载失败：" + results[1].reason.message, "error");
+    }
+    renderFiles("files-materials", "materials", materialItems);
+    renderFiles("files-writing", "writing", writingItems);
+    await loadSyncOverview();
+  }
+
+  function fileToBase64(file) {
+    return new Promise(function (resolve, reject) {
+      var reader = new FileReader();
+      reader.onload = function () {
+        var text = String(reader.result || "");
+        var comma = text.indexOf(",");
+        resolve(comma >= 0 ? text.slice(comma + 1) : "");
+      };
+      reader.onerror = function () { reject(reader.error || new Error("读取文件失败")); };
+      reader.readAsDataURL(file);
+    });
+  }
+
+  async function uploadSelectedFiles() {
+    var input = $("files-input");
+    var files = input && input.files ? Array.from(input.files) : [];
+    if (!files.length) {
+      showToast("请先选择文件", "error");
+      return;
+    }
+    var button = $("files-upload-button");
+    var uploaded = false;
+    if (button) button.disabled = true;
+    try {
+      for (var index = 0; index < files.length; index += 1) {
+        var file = files[index];
+        try {
+          var contentB64 = await fileToBase64(file);
+          var data = await request("POST", "/api/files/upload", {
+            filename: file.name,
+            content_b64: contentB64
+          });
+          showToast("已上传：" + (data.rel_path || file.name));
+          uploaded = true;
+        } catch (error) {
+          showToast("上传失败 " + file.name + "：" + error.message, "error");
+        }
+      }
+    } finally {
+      if (button) button.disabled = false;
+      if (input) input.value = "";
+    }
+    if (uploaded) await loadFilesOverview(true);
+  }
+
   function showKnowledgeNote(note) {
     var root = $("kb-detail");
     if (!root) return;
@@ -499,6 +665,12 @@
     var editBtn = el("button", "accent", "编辑");
     editBtn.type = "button";
     editBtn.addEventListener("click", function () { enterKbEditMode(note); });
+    var downloadBtn = el("button", null, "下载 .md");
+    downloadBtn.type = "button";
+    downloadBtn.dataset.url = fileDownloadUrl("knowledge", note.rel_path || note.path);
+    downloadBtn.addEventListener("click", function () {
+      window.location.assign(downloadBtn.dataset.url);
+    });
     var deleteBtn = el("button", "danger", "删除");
     deleteBtn.type = "button";
     deleteBtn.addEventListener("click", function () {
@@ -516,7 +688,7 @@
         } catch (error) { handleWriteError(error); }
       });
     });
-    actions.appendChild(editBtn); actions.appendChild(deleteBtn);
+    actions.appendChild(editBtn); actions.appendChild(downloadBtn); actions.appendChild(deleteBtn);
     card.appendChild(actions);
     var head = el("div", "worklog-head");
     head.appendChild(el("h2", null, note.title || note.path));
@@ -1159,6 +1331,7 @@
     panel.hidden = !show;
     btn.setAttribute("aria-expanded", show ? "true" : "false");
     btn.textContent = show ? "运行详情 ▴" : "运行详情 ▾";
+    if (show) loadFilesOverview(false);
   }
 
   function syncWorkspaceSelects() {
@@ -1485,6 +1658,7 @@
     on("drawer-button", "click", openDrawer);
     on("drawer-mask", "click", closeDrawer);
     on("detail-toggle", "click", toggleDetail);
+    on("files-upload-button", "click", uploadSelectedFiles);
     on("goto-tasks-button", "click", function () { switchView("tasks"); });
     document.querySelectorAll("#task-quadrant-filter .chip").forEach(function (chip) {
       chip.addEventListener("click", function () {
