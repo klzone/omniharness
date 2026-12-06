@@ -251,16 +251,16 @@ def main(argv: list[str]) -> int:
             json.loads(settings_path.read_text(encoding="utf-8")) if settings_path.is_file() else None
         )
 
-        # 选「纪检专业」：按无障碍文字定位，不依赖列表排序后的固定像素。
-        option = ax.find("纪检专业", contains=True)
+        # 选「专业」：按无障碍文字定位，不依赖列表排序后的固定像素。
+        option = ax.find("专业", contains=True)
         if option is None:
-            raise RuntimeError("弹层里找不到「纪检专业」选项")
+            raise RuntimeError("弹层里找不到「专业」选项")
         ax.invoke(option)
         time.sleep(1.2)
         time.sleep(1.0)
         xs.shot(EVID / "16-profile-confirm.png")
         labels_confirm = "\n".join(ax.labels())
-        confirm_shown = "切换到「纪检专业」？" in labels_confirm
+        confirm_shown = "切换到「专业」？" in labels_confirm
         facts["steps"]["profile_confirm"] = {
             "screenshot": str(EVID / "16-profile-confirm.png"),
             "confirm_shown": confirm_shown,

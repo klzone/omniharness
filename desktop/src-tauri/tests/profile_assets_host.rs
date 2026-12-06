@@ -93,7 +93,7 @@ fn professional_materializes_full_asset_set_on_empty_root() {
     let report = profile_assets::materialize(&fx.scope("professional", Some(&repo)), "omnidesk-base")
         .expect("professional 装配应成功");
     assert!(!report.standard);
-    assert_eq!(report.label, "纪检专业");
+    assert_eq!(report.label, "专业");
 
     // 配置与补丁落在 DSH_HOME。
     let profile_dir = fx.dsh_home.join("profiles/professional");

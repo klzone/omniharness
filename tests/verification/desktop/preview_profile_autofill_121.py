@@ -171,7 +171,7 @@ def main() -> int:
 
         # --- 路径 1：开关默认开启 → 后台自动补齐 -------------------------
         facts["checks"]["popover_opened"] = open_profile_popover(xs, pid, geo)
-        facts["checks"]["picked_professional"] = pick_profile(xs, pid, "纪检专业", geo)
+        facts["checks"]["picked_professional"] = pick_profile(xs, pid, "专业", geo)
         facts["checks"]["switch_saved"] = bool(
             wait_for(lambda: (read_settings(root) or {}).get("engine_profile") == "professional", 45.0, 0.5)
         )
@@ -224,7 +224,7 @@ def main() -> int:
             wait_for(lambda: (read_settings(root) or {}).get("engine_profile") is None, 30.0, 0.5)
         )
         facts["checks"]["popover_reopened"] = open_profile_popover(xs, pid, geo)
-        facts["checks"]["picked_professional_again"] = pick_profile(xs, pid, "纪检专业", geo)
+        facts["checks"]["picked_professional_again"] = pick_profile(xs, pid, "专业", geo)
         facts["checks"]["switched_again"] = bool(
             wait_for(lambda: (read_settings(root) or {}).get("engine_profile") == "professional", 45.0, 0.5)
         )

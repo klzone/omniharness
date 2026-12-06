@@ -57,7 +57,7 @@ pub fn standard_profile(channel: &str) -> &'static str {
 pub fn friendly_label(name: &str) -> &'static str {
     match name {
         "omnidesk-base" => "基础标准",
-        "professional" => "纪检专业",
+        "professional" => "专业",
         "acp" => "ACP 协议通道",
         _ => "未知 Profile",
     }
@@ -65,7 +65,7 @@ pub fn friendly_label(name: &str) -> &'static str {
 
 /// 列出隔离 DSH_HOME 下受白名单约束且真实存在的 Profile。
 ///
-/// 只读：以白名单为准返回固定友好名称（如「基础标准」「纪检专业」），
+/// 只读：以白名单为准返回固定友好名称（如「基础标准」「专业」），
 /// 不再从 package.json 的 name（如 dsh-profile-*）取名，避免技术包名泄漏到界面。
 pub fn list(_dsh_home: &Path, channel: &str) -> Vec<ProfileOption> {
     let standard = standard_profile(channel);
@@ -228,7 +228,7 @@ mod tests {
 
         let disc = items.iter().find(|i| i.name == "professional").unwrap();
         assert!(!disc.standard);
-        assert_eq!(disc.label, "纪检专业");
+        assert_eq!(disc.label, "专业");
 
         for item in &items {
             assert!(!item.label.contains("dsh-profile-"), "友好名不得包含 dsh-profile-：{}", item.label);

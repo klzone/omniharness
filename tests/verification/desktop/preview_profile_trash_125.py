@@ -64,7 +64,7 @@ POPOVER_MARK = "选择引擎 Profile"
 def popover_showing(pid: int) -> bool:
     """弹层是否真的展开。
 
-    不能沿用 110 的 `popover_open`：它认「基础标准 / 纪检专业」，而设置页正文里
+    不能沿用 110 的 `popover_open`：它认「基础标准 / 专业」，而设置页正文里
     本来就有「基础标准」这几个字，人还在设置页时会误判成弹层已开（OD-ARCH-125
     实测踩到过）。这里只认弹层自己的表头文案。
     """

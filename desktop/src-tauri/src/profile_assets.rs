@@ -93,7 +93,7 @@ const PROFESSIONAL_SKILLS: &[&str] = &[
 /// 出厂清单。新增 Profile = 在这里加一条 + 在 `samples/profiles/` 放资产。
 pub static PROFILES: &[AssetProfile] = &[AssetProfile {
     name: "professional",
-    label: "纪检专业",
+    label: "专业",
     summary: "工作记录 / 文案写作 / 项目跟踪三个业务场景，含行业规则、10 个 Skill 与办公插件。",
     manifest: include_str!("../../../samples/profiles/professional.profile.json"),
     patch: include_str!("../../../samples/profiles/professional.profile.patch.yml"),

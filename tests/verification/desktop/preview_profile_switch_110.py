@@ -3,7 +3,7 @@
 
 一轮内做三件事，全程只重开窗口一次（切换本身不重启应用）：
   1. 以 `omnidesk-base` 冷启动：干净底座，Dock 只有平台入口，没有场景声明；
-  2. 顶栏切到「纪检专业」：设置写入 professional、资产装配到位、Dock 立刻出现专业场景；
+  2. 顶栏切到「专业」：设置写入 professional、资产装配到位、Dock 立刻出现专业场景；
   3. 切回「基础标准」：设置清空、场景退回干净底座。
 
 只造合成数据，不读真实工作记录与知识库，不碰用户正在运行的实例。
@@ -94,7 +94,7 @@ def battle(pid: int) -> str:
 def popover_open(pid: int) -> bool:
     """弹层是否已展开：列表项文字是可靠的可见信号。"""
     text = battle(pid)
-    return "纪检专业" in text or "通道默认" in text or "基础标准" in text
+    return "专业" in text or "通道默认" in text or "基础标准" in text
 
 
 def open_profile_popover(xs: XSession, pid: int, geo) -> bool:
@@ -229,10 +229,10 @@ def main() -> int:
         facts["base_categories"] = category_keys(root)
         xs.shot(SHOTS / "01-base-dock.png")
 
-        # --- 第 2 步：切到纪检专业 ---------------------------------------
+        # --- 第 2 步：切到专业 ---------------------------------------
         facts["checks"]["popover_opened"] = open_profile_popover(xs, pid, geo)
         xs.shot(SHOTS / "02-popover.png")
-        facts["checks"]["pick_professional"] = pick_profile(xs, pid, "纪检专业", geo)
+        facts["checks"]["pick_professional"] = pick_profile(xs, pid, "专业", geo)
         xs.shot(SHOTS / "03-confirm.png")
 
         dsh = root / "dsh-home" / "profiles" / "professional"

@@ -2061,3 +2061,16 @@ M desktop/src-tauri/src/model_settings.rs（阶段 A 并行改动，非本次）
 
 **保留的普通词用法（非产品名）：** engine/omnidesk_engine/test_knowledge_consolidate_plan.py 的 test_prompt_contains_integration_discipline、verify_atom_extract_201.py 的 skill_evidence_discipline、verify_consolidation_501.py 的 engine_conflict_discipline——这三处 discipline 指「整合纪律/证据纪律/冲突纪律」的普通英文语义，不是产品名。
 
+## OD-RENAME-904：中文「纪检专业」→「专业」（2026-12-06，用户指出）
+
+**问题（用户）：** 903 只改了英文，中文 UI 文案「纪检专业」还是旧语义残留，应同步改为「专业」。
+
+**改动（file fact）：** profile_choice.rs 友好名称映射与测试断言、profile_assets.rs Profile label、profile_assets_host.rs 测试断言、5 个验证脚本的 UI 定位字符串（preview_profile_switch_110 / preview_profile_autofill_121 / preview_profile_startup_heal_124 / preview_profile_trash_125 / verify_home_layout_072）——「纪检专业」全部改为「专业」。docs/decisions.md 历史决策记录中的「纪检专业」（如 D-116「只对纪检专业成立」）保留原文不回溯改写。
+
+**验证（script）：** cargo test --lib 1559 passed / 2 ignored；tsc 0。
+
+**用户实机反馈排查（exec fact，2026-12-06 20:20-20:40）：**
+1. 「范围/全局/整个知识库/档位/预算/修改/解除范围」一行是 0.2.75 引入的 KUI-01 ContextIndicator（commit 771c3f5f1f，KUI 专项第 1 项），常驻显示当前 AI 检索范围与预算，点「解除范围」可清空当前线程的范围设置；「以前没有」是因为该功能 12 月 1 日才合入。用户若确认不要常驻展示，可改为仅在有显式范围时显示（待用户裁决）。
+2. Windows 端记一条工作、Mac 看不到更新——根因是双端文件同步尚未真正建成：本机 Syncthing（com.omnidesk.central.syncthing，runtime/central/syncthing）配置里 0 个文件夹、只有本机设备（6KWCBZO…），Task 1 的 syncthing_setup.sh 从未在真实服务上执行过；Windows 侧 Syncthing 未配置。工作记录当前从 Windows 写入的路径是 Windows 浏览器经 CF 隧道写 Mac gateway（记录本体在 Mac 本地，与 Syncthing 无关）；Windows 桌面 App 本地写入则落在 %USERPROFILE%\OmniDesk\work，因无同步通道，Mac 端看不到。
+3. 同步机制说明：设计为 Syncthing 文件级双向/单向同步 + 两端各自独立建库（本地 SQLite 索引），脚本（scripts/syncthing_setup.sh / syncthing_setup_win.ps1）负责幂等下发配置；当前仅完成代码与模板交付，双端真实配对与目录挂载待执行。
+
