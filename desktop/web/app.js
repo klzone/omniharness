@@ -31,7 +31,8 @@
     cursors: loadCursors(),
     es: null,
     eventErrors: 0,
-    toastTimer: null
+    toastTimer: null,
+    activeDetail: null
   };
 
   var renderMessagesQueued = false;
@@ -490,8 +491,10 @@
   function showKnowledgeNote(note) {
     var root = $("kb-detail");
     if (!root) return;
+    state.activeDetail = { kind: "kb", id: note.rel_path || note.path };
     root.textContent = "";
     var card = el("div", "detail-card");
+    card.appendChild(detailBackButton(root));
     var actions = el("div", "detail-actions");
     var editBtn = el("button", "accent", "编辑");
     editBtn.type = "button";
@@ -507,6 +510,7 @@
           });
           showToast("已移入回收站");
           root.textContent = "";
+          state.activeDetail = null;
           state.kbLoaded = false;
           await loadKnowledge();
         } catch (error) { handleWriteError(error); }
@@ -522,9 +526,65 @@
     if (meta.date) metaBits.push(meta.date);
     head.appendChild(el("span", "item-meta", metaBits.join(" · ") || note.path));
     card.appendChild(head);
-    var body = el("pre", "worklog-body", note.body || "");
+    var body = el("pre", "worklog-body");
+    renderWikilinks(body, note.body || "");
     card.appendChild(body);
     root.appendChild(card);
+  }
+
+  function renderWikilinks(container, text) {
+    String(text).split(/(\[\[[^\]]+\]\])/g).forEach(function (part) {
+      if (!part) return;
+      var match = /^\[\[([^\]]+)\]\]$/.exec(part);
+      if (!match) {
+        container.appendChild(document.createTextNode(part));
+        return;
+      }
+      var inner = match[1];
+      var separator = inner.indexOf("|");
+      var target = (separator >= 0 ? inner.slice(0, separator) : inner).trim();
+      var label = (separator >= 0 ? inner.slice(separator + 1) : target).trim() || target;
+      if (!target) {
+        container.appendChild(document.createTextNode(part));
+        return;
+      }
+      var link = el("button", "wikilink", label);
+      link.type = "button";
+      link.dataset.target = target;
+      link.addEventListener("click", function () { openWikilink(target); });
+      container.appendChild(link);
+    });
+  }
+
+  function findKnowledgeNote(target) {
+    var notes = Array.isArray(state.kbNotes) ? state.kbNotes : [];
+    var byPath = notes.find(function (note) {
+      return String(note.rel_path || note.path || "") === target;
+    });
+    if (byPath) return byPath;
+    var byTitle = notes.find(function (note) { return String(note.title || "") === target; });
+    if (byTitle) return byTitle;
+    return notes.find(function (note) { return noteStem(note) === target; });
+  }
+
+  function noteStem(note) {
+    var relPath = String(note.rel_path || note.path || "");
+    var name = relPath.split("/").pop() || "";
+    return name.replace(/\.[^./]+$/, "");
+  }
+
+  async function openWikilink(target) {
+    var note = findKnowledgeNote(target);
+    if (!note) {
+      showToast("未找到笔记：" + target, "error");
+      return;
+    }
+    try {
+      var data = await request("GET", "/api/knowledge/" + encodeURIComponent(note.rel_path || note.path));
+      showKnowledgeNote(data.note);
+    } catch (error) {
+      showToast("读取笔记失败：" + error.message, "error");
+    }
   }
 
   async function searchKnowledge(keyword) {
@@ -582,8 +642,10 @@
   function showTaskItem(task) {
     var root = $("taskitem-detail");
     if (!root) return;
+    state.activeDetail = { kind: "task", id: task.id };
     root.textContent = "";
     var card = el("div", "detail-card");
+    card.appendChild(detailBackButton(root));
     var actions = el("div", "detail-actions");
     var editBtn = el("button", "accent", "编辑");
     editBtn.type = "button";
@@ -669,8 +731,10 @@
   function showWorkRecord(record) {
     var root = $("worklog-detail");
     if (!root) return;
+    state.activeDetail = { kind: "worklog", id: record.id };
     root.textContent = "";
     var card = el("div", "detail-card");
+    card.appendChild(detailBackButton(root));
     var actions = el("div", "detail-actions");
     var editBtn = el("button", "accent", "编辑");
     editBtn.type = "button";
@@ -1587,9 +1651,65 @@ function confirmDialog(message, onConfirm) {
 function handleWriteError(error) {
   if (error && error.status === 409) {
     showToast("文件已在其他端更新，请刷新后重试", "error");
+    showConflictBanner();
     return;
   }
   showToast((error && error.message) ? error.message : "操作失败", "error");
+}
+
+function detailBackButton(root) {
+  var back = el("button", "detail-back mobile-only", "‹ 返回列表");
+  back.type = "button";
+  back.addEventListener("click", function () {
+    root.textContent = "";
+    state.activeDetail = null;
+  });
+  return back;
+}
+
+function activeDetailTarget() {
+  var detail = state.activeDetail;
+  if (!detail) return null;
+  var activeView = document.querySelector(".view.active");
+  var viewKinds = { "view-kb": "kb", "view-tasks": "task", "view-notes": "worklog" };
+  var activeKind = activeView ? viewKinds[activeView.id] : null;
+  if (!activeKind || activeKind !== detail.kind) return null;
+  var containerIds = { kb: "kb-detail", task: "taskitem-detail", worklog: "worklog-detail" };
+  var root = $(containerIds[detail.kind]);
+  if (!root) return null;
+  return { kind: detail.kind, id: detail.id, root: root };
+}
+
+function showConflictBanner() {
+  var target = activeDetailTarget();
+  if (!target) return;
+  target.root.querySelectorAll(".conflict-banner").forEach(function (node) { node.remove(); });
+  var banner = el("div", "conflict-banner");
+  banner.appendChild(el("span", null, "文件已在其他端更新"));
+  var reload = el("button", null, "加载最新版本");
+  reload.type = "button";
+  reload.addEventListener("click", function () { loadLatestDetail(target, reload); });
+  banner.appendChild(reload);
+  target.root.insertBefore(banner, target.root.firstChild);
+}
+
+async function loadLatestDetail(target, button) {
+  button.disabled = true;
+  try {
+    if (target.kind === "kb") {
+      var noteData = await request("GET", "/api/knowledge/" + encodeURIComponent(target.id));
+      showKnowledgeNote(noteData.note);
+    } else if (target.kind === "task") {
+      var taskData = await request("GET", "/api/task-items/" + encodeURIComponent(target.id));
+      showTaskItem(taskData.task);
+    } else if (target.kind === "worklog") {
+      var recordData = await request("GET", "/api/work-records/" + encodeURIComponent(target.id));
+      showWorkRecord(recordData.record);
+    }
+  } catch (error) {
+    showToast("加载最新版本失败：" + error.message, "error");
+    button.disabled = false;
+  }
 }
 
 /* ---------- 任务 ---------- */
@@ -1721,6 +1841,7 @@ function deleteTaskItem(task) {
       });
       showToast("已移入回收站");
       $("taskitem-detail").textContent = "";
+      state.activeDetail = null;
       await loadTaskItems();
     } catch (error) { handleWriteError(error); }
   });
@@ -1811,6 +1932,7 @@ function enterKbEditMode(note) {
         });
         showToast("已移入回收站");
         $("kb-detail").textContent = "";
+        state.activeDetail = null;
         state.kbLoaded = false;
         await loadKnowledge();
       } catch (error) { handleWriteError(error); }
@@ -1924,6 +2046,7 @@ function deleteWorkRecord(record) {
       });
       showToast("已移入回收站");
       $("worklog-detail").textContent = "";
+      state.activeDetail = null;
       await loadWorkRecords();
     } catch (error) { handleWriteError(error); }
   });
