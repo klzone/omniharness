@@ -18,7 +18,7 @@ import hmac
 import json
 import time
 import urllib.request
-from typing import Any, Mapping, Optional
+from typing import Any, Mapping, Optional, Sequence
 
 DER_SHA256_PREFIX = bytes.fromhex("3031300d060960864801650304020105000420")
 
@@ -107,7 +107,9 @@ class JwksCache:
 
 
 def verify_rs256(token: str, jwks: JwksCache, *, team_domain: str, aud: str,
-                 allowed_emails: list[str], now: Optional[float] = None,
+                 allowed_emails: list[str],
+                 allowed_service_tokens: Sequence[str] = (),
+                 now: Optional[float] = None,
                  clock_skew_seconds: int = 60) -> dict:
     """严格验签 + claims 校验；返回 payload。失败抛 CfAccessError。"""
     now = now if now is not None else time.time()
@@ -173,7 +175,10 @@ def verify_rs256(token: str, jwks: JwksCache, *, team_domain: str, aud: str,
     if isinstance(nbf, (int, float)) and nbf > now + clock_skew_seconds:
         raise CfAccessError("token 未生效")
     email = payload.get("email")
-    if not isinstance(email, str) or email.lower() not in {e.lower() for e in allowed_emails}:
-        raise CfAccessError("邮箱不在允许列表")
-
-    return payload
+    if isinstance(email, str) and email.lower() in {e.lower() for e in allowed_emails}:
+        return payload
+    # Service Token 签发的 JWT 不带 email，身份标识在 common_name（值=Client ID）。
+    common_name = payload.get("common_name")
+    if isinstance(common_name, str) and common_name in allowed_service_tokens:
+        return payload
+    raise CfAccessError("邮箱不在允许列表" if isinstance(email, str) else "身份不在允许列表")

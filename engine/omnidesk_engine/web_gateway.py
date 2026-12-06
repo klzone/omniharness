@@ -113,6 +113,8 @@ class PathConfig:
     result_root: str
     knowledge_root: str = ""
     reject_symlinks: bool = True
+    writing_root: str = ""
+    materials_root: str = ""
 
 
 @dataclass(frozen=True)
@@ -129,6 +131,7 @@ class CfAccessConfig:
     team_domain: str = ""
     aud: str = ""
     allowed_emails: tuple[str, ...] = ()
+    allowed_service_tokens: tuple[str, ...] = ()
     jwks_cache_ttl_seconds: int = 21600
     clock_skew_seconds: int = 60
 
@@ -245,6 +248,8 @@ def load_config(
         raise ConfigError("paths.input_roots 必须是数组")
     result_root = _path_from(paths_data, "result_root", base) or result_dir
     knowledge_root = _path_from(paths_data, "knowledge_root", base) or ""
+    writing_root = _path_from(paths_data, "writing_root", base) or ""
+    materials_root = _path_from(paths_data, "materials_root", base) or ""
     reject_symlinks = _boolean(paths_data.get("reject_symlinks"), default=True)
 
     auth_data = data.get("auth") or {}
@@ -281,6 +286,10 @@ def load_config(
     if not isinstance(cf_emails_raw, list) or any(not isinstance(e, str) for e in cf_emails_raw):
         raise ConfigError("cf_access.allowed_emails 必须是字符串数组")
     cf_emails = tuple(e.strip() for e in cf_emails_raw if e.strip())
+    cf_tokens_raw = cf_data.get("allowed_service_tokens") or []
+    if not isinstance(cf_tokens_raw, list) or any(not isinstance(t, str) for t in cf_tokens_raw):
+        raise ConfigError("cf_access.allowed_service_tokens 必须是字符串数组")
+    cf_service_tokens = tuple(t for t in cf_tokens_raw if t)
     if cf_enabled:
         # 任务书防呆：启用时四项必填 + cookie_secure 必须开。
         if not cf_hostname or not cf_team or not cf_aud or not cf_emails:
@@ -328,6 +337,8 @@ def load_config(
             result_root=result_root,
             knowledge_root=knowledge_root,
             reject_symlinks=reject_symlinks,
+            writing_root=writing_root,
+            materials_root=materials_root,
         ),
         auth=AuthConfig(
             cookie_name=cookie_name,
@@ -343,6 +354,7 @@ def load_config(
             team_domain=cf_team,
             aud=cf_aud,
             allowed_emails=cf_emails,
+            allowed_service_tokens=cf_service_tokens,
             jwks_cache_ttl_seconds=int(cf_data.get("jwks_cache_ttl_seconds") or 21600),
             clock_skew_seconds=int(cf_data.get("clock_skew_seconds") or 60),
         ),
@@ -823,6 +835,12 @@ def _valid_identifier(value: str) -> bool:
 
 
 def resolve_route(segments: list[str]) -> Optional[_Route]:
+    if segments == ["api", "sync", "manifest"]:
+        return _Route("sync-manifest", frozenset({"GET"}))
+    if segments == ["api", "sync", "file"]:
+        return _Route("sync-file", frozenset({"GET", "POST"}))
+    if segments == ["api", "sync", "delete"]:
+        return _Route("sync-delete", frozenset({"POST"}))
     if segments == ["api", "auth", "login"]:
         return _Route("login", frozenset({"POST"}))
     if segments == ["api", "auth", "csrf"]:
@@ -1045,7 +1063,8 @@ class GatewayRequestHandler(BaseHTTPRequestHandler):
                 if route.kind == "login":
                     allowed, retry_after = self.app.limiter.allow_login((self._client_ip(), "login"))
                 else:
-                    allowed, retry_after = self.app.limiter.allow((self._client_ip(), route.kind))
+                    bucket = "sync" if route.kind.startswith("sync-") else route.kind
+                    allowed, retry_after = self.app.limiter.allow((self._client_ip(), bucket))
                 if not allowed:
                     raise GatewayError(
                         429,
@@ -1080,6 +1099,7 @@ class GatewayRequestHandler(BaseHTTPRequestHandler):
                                 team_domain=cf_cfg.team_domain,
                                 aud=cf_cfg.aud,
                                 allowed_emails=list(cf_cfg.allowed_emails),
+                                allowed_service_tokens=list(cf_cfg.allowed_service_tokens),
                                 clock_skew_seconds=cf_cfg.clock_skew_seconds,
                             )
                         except CfAccessError:
@@ -1087,34 +1107,45 @@ class GatewayRequestHandler(BaseHTTPRequestHandler):
                 if cf_claims is None:
                     raise GatewayError(401, "CF_ACCESS_REQUIRED", "需要 Cloudflare Access 认证")
 
-                if route.kind == "login":
-                    # 公网通道不接受静态 Token 登录（免二次输口令由自动换发承担）。
-                    raise GatewayError(401, "CF_ACCESS_REQUIRED", "公网通道无需静态 Token 登录")
-
-                # 无有效 Cookie 时自动创建绑定 CF 身份的本地会话（无感换发）；
-                # 已有会话时校验 email 一致并滑动续期。
-                try:
-                    session = self._require_session()
-                    if str(session.get("email") or "") != str(cf_claims.get("email") or ""):
-                        # 身份变更：撤销旧会话，强制新建。
-                        self.app.sessions.revoke(str(getattr(self, "_session_id", "") or ""))
+                auth_kind = "user" if cf_claims.get("email") else "service_token"
+                if auth_kind == "service_token":
+                    # Service Token 仅能访问同步接口，且不进入浏览器会话/CSRF 流程。
+                    if not route.kind.startswith("sync-"):
+                        raise GatewayError(403, "FORBIDDEN", "Service Token 仅允许访问同步接口")
+                    if method == "POST":
+                        body = self._read_json_object()
+                else:
+                    if route.kind == "login":
+                        # 公网通道不接受静态 Token 登录（免二次输口令由自动换发承担）。
+                        raise GatewayError(401, "CF_ACCESS_REQUIRED", "公网通道无需静态 Token 登录")
+                    # 无有效 Cookie 时自动创建绑定 CF 身份的本地会话（无感换发）；
+                    # 已有会话时校验 email 一致并滑动续期。
+                    try:
+                        session = self._require_session()
+                        if str(session.get("email") or "") != str(cf_claims.get("email") or ""):
+                            # 身份变更：撤销旧会话，强制新建。
+                            self.app.sessions.revoke(str(getattr(self, "_session_id", "") or ""))
+                            session = None
+                    except GatewayError:
                         session = None
-                except GatewayError:
-                    session = None
-                if session is None:
-                    # 元数据在 SessionStore.create 锁内构造（审计修正：不再锁外写私有字典）。
-                    session = self.app.sessions.create(
-                        email=str(cf_claims.get("email") or ""),
-                        auth_source="cf_access",
-                    )
-                    self._session_id = session["id"]
-                    self._cf_issue_cookie = session["id"]
-                if method != "GET":
-                    self._require_csrf(session)
-                if method == "POST":
-                    body = self._read_json_object()
+                    if session is None:
+                        # 元数据在 SessionStore.create 锁内构造（审计修正：不再锁外写私有字典）。
+                        session = self.app.sessions.create(
+                            email=str(cf_claims.get("email") or ""),
+                            auth_source="cf_access",
+                        )
+                        self._session_id = session["id"]
+                        self._cf_issue_cookie = session["id"]
+                    if method != "GET":
+                        self._require_csrf(session)
+                    if method == "POST":
+                        body = self._read_json_object()
             elif route.kind == "login":
                 # 本地/备用通道：静态 Token 登录（限流 5/min）。
+                if method == "POST":
+                    body = self._read_json_object()
+            elif route.kind.startswith("sync-") and self._bearer_authorized():
+                # 本地/备用通道的同步接口测试通道：静态 Bearer Token，跳过会话/CSRF。
                 if method == "POST":
                     body = self._read_json_object()
             else:
@@ -1162,6 +1193,8 @@ class GatewayRequestHandler(BaseHTTPRequestHandler):
         session: Optional[Mapping[str, Any]],
     ) -> None:
         kind = route.kind
+        if kind.startswith("sync-"):
+            raise GatewayError(501, "NOT_IMPLEMENTED", "同步接口尚未实现")
         if kind == "login":
             self._login(body)
             return
@@ -1408,6 +1441,16 @@ class GatewayRequestHandler(BaseHTTPRequestHandler):
         expected = str(session.get("csrf") or "")
         if not provided or not expected or not hmac.compare_digest(provided, expected):
             raise GatewayError(403, "CSRF_INVALID", "缺少或错误的 X-Omni-CSRF 头")
+
+    def _bearer_authorized(self) -> bool:
+        header = self.headers.get("Authorization") or ""
+        scheme, _, token = header.partition(" ")
+        token = token.strip()
+        if scheme.lower() != "bearer" or not token:
+            return False
+        return hmac.compare_digest(
+            token.encode("utf-8"), self.app.config.token.encode("utf-8")
+        )
 
     def _check_origin(self) -> None:
         origin = self.headers.get("Origin")
