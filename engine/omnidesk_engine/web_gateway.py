@@ -38,7 +38,21 @@ from urllib.parse import parse_qs, unquote, urlsplit
 
 from .contract import TERMINAL_STATES, EngineError, TaskState
 from .gateway_path_policy import PathDecision, check_input_file, check_workspace_path
-from .gateway_fs import ConflictError
+from .gateway_fs import ConflictError, TargetExistsError
+from .gateway_sync import (
+    SCOPE_NAMES,
+    SYNC_MAX_BODY_BYTES,
+    FileTooLarge,
+    SyncConflictError,
+    SyncPathError,
+    SyncPayloadError,
+    SyncScopeTooLarge,
+    build_manifest,
+    delete_file,
+    read_file_bytes,
+    resolve_scope_root,
+    write_file,
+)
 from .gateway_kb import (
     KnowledgeVaultError,
     create_note,
@@ -80,6 +94,7 @@ from .serve import PROTOCOL_VERSION, EngineService
 DEFAULT_COOKIE_NAME = "omni_session_gateway"
 DEFAULT_SESSION_TTL = 7 * 24 * 60 * 60
 DEFAULT_RATE_LIMIT = 60
+SYNC_RATE_LIMIT = 240
 MAX_BODY_BYTES = 1_000_000
 HEARTBEAT_SECONDS = 15.0
 
@@ -531,7 +546,10 @@ class SlidingWindowLimiter:
         self._hits: dict[tuple[str, str], deque[float]] = {}
 
     def allow(self, key: tuple[str, str]) -> tuple[bool, int]:
-        return self._allow(key, self._limit)
+        # 增同步客户端是批量文件操作，配置的通用 rpm 往往偏低；sync 桶
+        # 至少保留 240 req/min，其他路由继续沿用配置值。
+        limit = max(self._limit, SYNC_RATE_LIMIT) if key[1] == "sync" else self._limit
+        return self._allow(key, limit)
 
     def allow_login(self, key: tuple[str, str]) -> tuple[bool, int]:
         """登录端点单独收紧（Gemini 审计建议：5 req/min 防口令爆破）。"""
@@ -1113,7 +1131,7 @@ class GatewayRequestHandler(BaseHTTPRequestHandler):
                     if not route.kind.startswith("sync-"):
                         raise GatewayError(403, "FORBIDDEN", "Service Token 仅允许访问同步接口")
                     if method == "POST":
-                        body = self._read_json_object()
+                        body = self._read_json_object(max_bytes=SYNC_MAX_BODY_BYTES)
                 else:
                     if route.kind == "login":
                         # 公网通道不接受静态 Token 登录（免二次输口令由自动换发承担）。
@@ -1139,7 +1157,9 @@ class GatewayRequestHandler(BaseHTTPRequestHandler):
                     if method != "GET":
                         self._require_csrf(session)
                     if method == "POST":
-                        body = self._read_json_object()
+                        body = self._read_json_object(
+                            max_bytes=SYNC_MAX_BODY_BYTES if route.kind.startswith("sync-") else MAX_BODY_BYTES
+                        )
             elif route.kind == "login":
                 # 本地/备用通道：静态 Token 登录（限流 5/min）。
                 if method == "POST":
@@ -1147,14 +1167,16 @@ class GatewayRequestHandler(BaseHTTPRequestHandler):
             elif route.kind.startswith("sync-") and self._bearer_authorized():
                 # 本地/备用通道的同步接口测试通道：静态 Bearer Token，跳过会话/CSRF。
                 if method == "POST":
-                    body = self._read_json_object()
+                    body = self._read_json_object(max_bytes=SYNC_MAX_BODY_BYTES)
             else:
                 session = self._require_session()
                 if method != "GET":
                     self._require_csrf(session)
                 # 认证通过后才读取请求体（未认证请求不消费 body）。
                 if method == "POST":
-                    body = self._read_json_object()
+                    body = self._read_json_object(
+                        max_bytes=SYNC_MAX_BODY_BYTES if route.kind.startswith("sync-") else MAX_BODY_BYTES
+                    )
 
             self._dispatch(route, body, parsed.query, session)
         except GatewayError as exc:
@@ -1185,6 +1207,146 @@ class GatewayRequestHandler(BaseHTTPRequestHandler):
                     },
                 )
 
+    def _send_bytes(
+        self,
+        status: int,
+        data: bytes,
+        *,
+        headers: Optional[Mapping[str, str]] = None,
+    ) -> None:
+        if getattr(self, "_in_sse", False):
+            return
+        self.send_response(status)
+        self._security_headers()
+        issue = getattr(self, "_cf_issue_cookie", None)
+        if issue and "Set-Cookie" not in (headers or {}):
+            cookie = self._session_cookie(issue, same_site_lax=True)
+            self.send_header("Set-Cookie", cookie)
+            self._cf_issue_cookie = None
+        self.send_header("Content-Type", "application/octet-stream")
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("Content-Length", str(len(data)))
+        for key, value in (headers or {}).items():
+            self.send_header(key, value)
+        self.end_headers()
+        if self.command != "HEAD":
+            self.wfile.write(data)
+
+    def _sync_scope_root(self, scope: Any) -> Path:
+        if not isinstance(scope, str) or not scope:
+            raise GatewayError(400, "invalid_argument", "scope 必须是字符串")
+        if scope not in SCOPE_NAMES:
+            raise GatewayError(400, "invalid_argument", "未知的同步域：" + scope)
+        root = resolve_scope_root(self.app.config.paths, scope)
+        if root is None:
+            raise GatewayError(400, "invalid_argument", "同步域未配置：" + scope)
+        return root
+
+    def _sync_expected_sha(self, value: Any) -> Optional[str]:
+        if value is None:
+            return None
+        if isinstance(value, bool) or not isinstance(value, str):
+            raise GatewayError(400, "invalid_argument", "expected_sha256 必须是字符串或 null")
+        if value == "":
+            return ""
+        if not re.fullmatch(r"[0-9a-fA-F]{64}", value):
+            raise GatewayError(400, "invalid_argument", "expected_sha256 必须是 64 位十六进制字符串")
+        return value.lower()
+
+    def _sync_manifest(self, query: str) -> None:
+        values = parse_qs(query, keep_blank_values=True)
+        requested = values.get("scope")
+        if requested is not None:
+            scope = requested[-1]
+            if not scope:
+                raise GatewayError(400, "invalid_argument", "scope 不能为空")
+            root = self._sync_scope_root(scope)
+            if not root.is_dir():
+                raise GatewayError(400, "invalid_argument", "同步域根不存在：" + scope)
+            files = build_manifest(root, scope)
+            self._send_json(200, {"server_time": time.time(), "scopes": {scope: files}})
+            return
+        scopes: dict[str, list[dict]] = {}
+        for name in SCOPE_NAMES:
+            root = resolve_scope_root(self.app.config.paths, name)
+            if root is None or not root.is_dir():
+                continue
+            scopes[name] = build_manifest(root, name)
+        self._send_json(200, {"server_time": time.time(), "scopes": scopes})
+
+    def _sync_file_get(self, query: str) -> None:
+        values = parse_qs(query, keep_blank_values=True)
+        scope = values.get("scope", [""])[-1]
+        rel_path = values.get("path", [""])[-1]
+        if not scope:
+            raise GatewayError(400, "invalid_argument", "scope 是必填参数")
+        if not rel_path:
+            raise GatewayError(400, "invalid_argument", "path 是必填参数")
+        root = self._sync_scope_root(scope)
+        raw, sha256, mtime = read_file_bytes(root, rel_path)
+        self._send_bytes(
+            200,
+            raw,
+            headers={"X-Omni-SHA256": sha256, "X-Omni-Mtime": str(mtime)},
+        )
+
+    def _sync_file_post(self, body: Mapping[str, Any]) -> None:
+        scope = body.get("scope")
+        rel_path = body.get("rel_path")
+        content_b64 = body.get("content_b64")
+        if not isinstance(scope, str) or not scope:
+            raise GatewayError(400, "invalid_argument", "scope 必须是字符串")
+        if not isinstance(rel_path, str) or not rel_path:
+            raise GatewayError(400, "invalid_argument", "rel_path 必须是字符串")
+        if not isinstance(content_b64, str):
+            raise GatewayError(400, "invalid_argument", "content_b64 必须是字符串")
+        expected = self._sync_expected_sha(body.get("expected_sha256"))
+        root = self._sync_scope_root(scope)
+        result = write_file(root, rel_path, content_b64, expected)
+        self._send_json(200, result)
+
+    def _sync_delete(self, body: Mapping[str, Any]) -> None:
+        scope = body.get("scope")
+        rel_path = body.get("rel_path")
+        if not isinstance(scope, str) or not scope:
+            raise GatewayError(400, "invalid_argument", "scope 必须是字符串")
+        if not isinstance(rel_path, str) or not rel_path:
+            raise GatewayError(400, "invalid_argument", "rel_path 必须是字符串")
+        expected = self._sync_expected_sha(body.get("expected_sha256"))
+        root = self._sync_scope_root(scope)
+        result = delete_file(root, rel_path, expected)
+        self._send_json(200, result)
+
+    def _dispatch_sync(self, kind: str, body: Mapping[str, Any], query: str) -> None:
+        try:
+            if kind == "sync-manifest":
+                self._sync_manifest(query)
+            elif kind == "sync-file":
+                if self.command == "GET":
+                    self._sync_file_get(query)
+                else:
+                    self._sync_file_post(body)
+            elif kind == "sync-delete":
+                self._sync_delete(body)
+            else:
+                raise GatewayError(404, "NOT_FOUND", "同步路由不存在")
+        except SyncPathError as exc:
+            raise GatewayError(403, "FORBIDDEN", str(exc))
+        except FileTooLarge as exc:
+            raise GatewayError(413, "PAYLOAD_TOO_LARGE", str(exc))
+        except SyncScopeTooLarge as exc:
+            raise GatewayError(400, "invalid_argument", str(exc))
+        except SyncPayloadError as exc:
+            raise GatewayError(400, "invalid_argument", str(exc))
+        except SyncConflictError as exc:
+            raise GatewayError(409, "CONFLICT", str(exc), detail={"current_sha256": exc.current_sha256})
+        except TargetExistsError as exc:
+            raise GatewayError(409, "CONFLICT", str(exc))
+        except ConflictError as exc:
+            raise GatewayError(409, "CONFLICT", str(exc))
+        except FileNotFoundError as exc:
+            raise GatewayError(404, "NOT_FOUND", str(exc))
+
     def _dispatch(
         self,
         route: _Route,
@@ -1194,7 +1356,8 @@ class GatewayRequestHandler(BaseHTTPRequestHandler):
     ) -> None:
         kind = route.kind
         if kind.startswith("sync-"):
-            raise GatewayError(501, "NOT_IMPLEMENTED", "同步接口尚未实现")
+            self._dispatch_sync(kind, body, query)
+            return
         if kind == "login":
             self._login(body)
             return
@@ -1485,7 +1648,7 @@ class GatewayRequestHandler(BaseHTTPRequestHandler):
         # 但直接 loopback 访问可任意伪造（L §7 修订：以 TCP 对端为准）。
         return str(self.client_address[0])
 
-    def _read_json_object(self) -> Mapping[str, Any]:
+    def _read_json_object(self, *, max_bytes: int = MAX_BODY_BYTES) -> Mapping[str, Any]:
         raw_length = self.headers.get("Content-Length")
         if raw_length is None:
             return {}
@@ -1493,7 +1656,7 @@ class GatewayRequestHandler(BaseHTTPRequestHandler):
             length = int(raw_length)
         except ValueError:
             raise GatewayError(400, "invalid_argument", "Content-Length 无效")
-        if length < 0 or length > MAX_BODY_BYTES:
+        if length < 0 or length > max_bytes:
             raise GatewayError(400, "invalid_argument", "请求体过大")
         if length == 0:
             return {}
