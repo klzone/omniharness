@@ -2085,3 +2085,21 @@ M desktop/src-tauri/src/model_settings.rs（阶段 A 并行改动，非本次）
 
 **验证（script）：** tsc 0；npm test 208/208；npm run build 0。未验证：真实 Tauri 窗口视觉（铃铛红点在首页顶栏的实际观感待用户实机确认）。
 
+## OD-AUDIT-906：full-crud-alignment-plan Stage 1 完成度核查（2026-12-06，用户指令）
+
+**结论：** Stage 1（随记 + 任务 + 知识库完整增删改 + 原子写/软删/SHA-256 乐观锁基础设施）已全部完成，commit 2d39e0c480（2026-12-05）交付，全部验证通过。
+
+**逐项核对（file fact + exec fact）：**
+- gateway_fs.py 五件套齐备：content_sha256 / write_new_atomically / write_replace_atomically / soft_delete_to_trash / check_optimistic_lock + ConflictError。
+- 任务写层 gateway_tasks.py：create/update/transition/progress/delete；_ALLOWED_NEXT 与 task_store.rs::allowed_next 状态机逐条一致。
+- 随记写层 gateway_worklog.py：create/update/delete + revisions.jsonl 追加 + JSON 标量 json.dumps(ensure_ascii=False)。
+- 知识库写层 gateway_kb.py：create/save/delete + 白名单扩展名 + 深度/大小限制 + .. 与隐藏段与 symlink 拒绝。
+- web_gateway.py 10 条 POST 写路由齐备；409 CONFLICT 映射与前端 handleWriteError 提示齐备。
+- 前端 desktop/web：三视图新建按钮 + 新拟物弹窗（手机端底部抽屉 + 44px 热区 + safe-area-inset-bottom）；任务详情状态胶囊/进展追加/编辑/删除二次确认；知识库阅读/编辑双态（raw 全文保真编辑）；随记编辑/删除。
+- 测试（exec fact 复跑）：pytest tests/gateway/ 117 passed（tasks_write 9 / worklog_write 5 / kb_write 6 / write_routes_http 5 全 PASSED）；node --check 通过；HTML 无重复 ID。
+- 无头浏览器双视口验收记录（/tmp/headless_out.txt + /tmp/omnidesk_headless_test.py）：390x844 手机与 1280x800 平板各 12 项共 24/24 PASS（新建-列表可见-详情-进展-状态流转-编辑-删除二次确认 全闭环，登录走真实 gateway 8787）；测试脚本在 /tmp 未入库（含真实 token 读取路径，不宜入 Git）。
+- 线上（exec fact）：com.omnidesk.web-gateway 8787 存活；版本号 ?v= 已从 20261205d 递增至 20261206a。
+
+**与计划的微小偏差（有意决策）：**
+- 双链 [[...]] 点击跳转未在 Web 端实现（style.css 已有 .wikilink 样式但 app.js 无消费逻辑）——Phase 3 只读报告已声明「双链原样保留」为当时验收口径，点击跳转属 Phase 5 交互增强，未阻塞 Stage 1 验收。
+- 随记 ID 格式：计划书写的 wr-<YYYYMMDD>-<unix秒>-<序号> 实际实现为 wr-<unix秒>-<pid>-<序号>（与 Rust new_file_id 字节级同构，兼容性优先于计划书字面）。任务 ID 同理。
