@@ -4,6 +4,15 @@ All notable changes to this project will be documented in this file.
 
 ---
 
+## [0.2.75] - 2026-12-06
+
+### 新增
+- 双端高可用同步架构：Syncthing 四目录矩阵（知识库/写作双向对等，工作记录/任务 Mac 单向权威），Syncthing 初始化脚本与 .stignore 护城河模板，知识库文件监听器（冷启动全量重建 + debounced 增量热更新 + 同步冲突登记）。
+
+### 变更
+- 产品标识重命名：OmniDesk Discipline → OmniDesk Professional，Profile ID discipline → professional，资产文件名、目录名、预设 ID、UI 文案、tauri identifier 同步更新。已安装旧版本的实机升级后首启为全新数据根，需重新登录/配置。
+- 架构文档 sync-protocol-design.md 修订为双端独立引擎模型，废弃中央 Authority 只读缓存评估。
+
 ## [0.2.74] - 2026-12-01
 
 ### Changed
