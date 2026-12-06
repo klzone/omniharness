@@ -4446,11 +4446,13 @@ export function HomeChat({
         </div>
       ) : null}
       <ContextIndicator
+        compact
         threadId={threadKey}
         mode={knowledgeMeta?.mode ?? null}
         budgetUsed={knowledgeMeta?.budgetUsed ?? null}
         budgetCap={knowledgeMeta?.budgetCap ?? null}
         onModify={() => onNavigate("knowledge")}
+        onOpenDetail={() => onNavigate("knowledge")}
       />
       {maskerWarning ? (
         <div

@@ -2074,3 +2074,14 @@ M desktop/src-tauri/src/model_settings.rs（阶段 A 并行改动，非本次）
 2. Windows 端记一条工作、Mac 看不到更新——根因是双端文件同步尚未真正建成：本机 Syncthing（com.omnidesk.central.syncthing，runtime/central/syncthing）配置里 0 个文件夹、只有本机设备（6KWCBZO…），Task 1 的 syncthing_setup.sh 从未在真实服务上执行过；Windows 侧 Syncthing 未配置。工作记录当前从 Windows 写入的路径是 Windows 浏览器经 CF 隧道写 Mac gateway（记录本体在 Mac 本地，与 Syncthing 无关）；Windows 桌面 App 本地写入则落在 %USERPROFILE%\OmniDesk\work，因无同步通道，Mac 端看不到。
 3. 同步机制说明：设计为 Syncthing 文件级双向/单向同步 + 两端各自独立建库（本地 SQLite 索引），脚本（scripts/syncthing_setup.sh / syncthing_setup_win.ps1）负责幂等下发配置；当前仅完成代码与模板交付，双端真实配对与目录挂载待执行。
 
+## OD-KUI-905：首页检索范围条改铃铛红标（2026-12-06，用户指令）
+
+**需求（用户）：** 首页那一行「范围/全局/档位/预算」常驻提示不要显示，改为铃铛红标提示。
+
+**改动（file fact）：**
+- ContextIndicator 新增 compact 模式：顶栏渲染为一个铃铛图标（复用 Icon bell 与 NotificationCenter 同尺寸风格），仅当用户显式设置过范围（scope≠global）或已锁定时亮红点（bg-error 2px 圆点）+ 提升不透明度；默认整库范围时铃铛半透明、无红点，不干扰首页。
+- 紧凑铃铛 aria-label 与 hover 提示保留完整范围摘要（范围/细节/档位/预算）；点击 onOpenDetail 跳转知识库页查看与编辑范围。
+- HomeChat 首页对话流与 KnowledgeResearch 研究页顶栏两处接入点均切换 compact 模式，完整信息条不再常驻版面；完整条组件保留（非 compact 调用路径仍可用）。
+
+**验证（script）：** tsc 0；npm test 208/208；npm run build 0。未验证：真实 Tauri 窗口视觉（铃铛红点在首页顶栏的实际观感待用户实机确认）。
+

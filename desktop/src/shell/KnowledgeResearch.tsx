@@ -979,6 +979,7 @@ function ResearchHeader({
       </div>
       <div className="mt-2">
         <ContextIndicator
+          compact
           threadId={RESEARCH_THREAD_ID}
           mode={meta?.mode ?? null}
           budgetUsed={meta?.used ?? null}

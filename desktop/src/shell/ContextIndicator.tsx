@@ -7,6 +7,7 @@
 
 import { useSyncExternalStore } from "react";
 
+import { Icon } from "../components/Icon";
 import {
   knowledgeContextStore,
   topicTitleFromPath,
@@ -57,6 +58,10 @@ export interface ContextIndicatorProps {
   /** 打开范围编辑入口（当前指向知识库资产页）。 */
   onModify?: () => void;
   store?: KnowledgeContextStore;
+  /** 紧凑铃铛模式：只在顶栏渲染一个带红点的铃铛，完整条放进通知中心。 */
+  compact?: boolean;
+  /** 紧凑模式点开铃铛时的展开内容（由调用方渲染弹层）。 */
+  onOpenDetail?: () => void;
 }
 
 export function ContextIndicator({
@@ -66,6 +71,8 @@ export function ContextIndicator({
   budgetCap = null,
   onModify,
   store = knowledgeContextStore,
+  compact = false,
+  onOpenDetail,
 }: ContextIndicatorProps) {
   const state = useSyncExternalStore(
     store.subscribe,
@@ -76,6 +83,31 @@ export function ContextIndicator({
       ? `${budgetUsed}/${budgetCap}`
       : "—";
   const modeLabel = mode === "deep" ? "deep" : mode === "fast" ? "fast" : "—";
+
+  if (compact) {
+    // 首页顶栏紧凑态：只在用户显式设置过范围（非 global）或已锁定时亮红点，
+    // 默认整库范围不打扰首页。点开交给调用方弹层（通知中心聚合项）。
+    const hasExplicitScope = state.scope !== "global" || state.locked;
+    return (
+      <button
+        type="button"
+        onClick={onOpenDetail}
+        className={"neu-icon-btn relative w-8 h-8 rounded-full text-on-surface-variant hover:text-on-surface flex items-center justify-center " + (hasExplicitScope ? "" : "opacity-70")}
+        aria-label={`知识检索范围：${SCOPE_LABELS[state.scope]}；${scopeDetail(state)}；档位 ${modeLabel}；预算 ${budget}`}
+        data-testid="knowledge-context-indicator"
+        data-has-scope={hasExplicitScope ? "true" : "false"}
+        data-hover-hint={`检索范围：${SCOPE_LABELS[state.scope]} · ${scopeDetail(state)}`}
+      >
+        <Icon name="bell" className="w-[19px] h-[19px]" />
+        {hasExplicitScope ? (
+          <span
+            className="absolute -right-0.5 -top-0.5 h-2 w-2 rounded-full bg-error"
+            data-testid="knowledge-context-red-dot"
+          />
+        ) : null}
+      </button>
+    );
+  }
 
   return (
     <div
