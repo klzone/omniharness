@@ -1,0 +1,1238 @@
+#!/usr/bin/env python3
+"""OmniDesk 离线优先三方增量同步客户端（夜间规划 M4）。
+
+单文件、纯 Python 3 标准库，Windows / macOS / Linux 通用。
+
+同步模型：
+  * local    = 本机同步域目录的当前内容
+  * remote   = Gateway /api/sync/manifest 返回的内容
+  * snapshot = 上一次成功同步后的状态（state_file）
+
+三方比较用于区分「新增 / 修改 / 删除 / 冲突」，不依赖 mtime。
+所有本地写入都先在隐藏临时文件中完成并 fsync，再 os.replace 原子发布；
+每个域的网络操作全部成功后才执行本地落盘，断网时本地文件与快照保持不变。
+删除一律软删：远端走 /api/sync/delete，本地移入 <scope_root>/.trash/。
+"""
+
+from __future__ import annotations
+
+import argparse
+import base64
+import hashlib
+import json
+import os
+import shutil
+import signal
+import socket
+import stat
+import sys
+import tempfile
+import threading
+import time
+from dataclasses import dataclass
+from datetime import datetime
+from pathlib import Path
+from typing import Any, Dict, List, Optional, Tuple
+from urllib.error import HTTPError, URLError
+from urllib.parse import urlencode, urlsplit
+from urllib.request import Request, urlopen
+
+SCOPE_NAMES = ("knowledge", "writing", "worklog", "tasks", "materials")
+SYNC_MAX_FILE_BYTES = 20 * 1024 * 1024
+HTTP_TIMEOUT_SECONDS = 30.0
+OFFLINE_HTTP_STATUS = frozenset({502, 503, 504, 521, 522, 523, 524, 530})
+CONFLICT_HISTORY_LIMIT = 500
+
+# 与服务端 gateway_sync.py 的忽略清单保持对齐。
+IGNORED_DIRS = frozenset(
+    {".trash", ".history", ".candidates", ".git", ".obsidian", "node_modules", "target", "dist"}
+)
+IGNORED_NAMES = frozenset(
+    {
+        ".ds_store",
+        "thumbs.db",
+        "desktop.ini",
+        "owner.json",
+        "events.jsonl",
+        "credentials",
+        "dsh-home",
+        "agents-home",
+        "engine-state",
+    }
+)
+IGNORED_SUFFIXES = (".sqlite", ".db")
+
+
+class SyncError(Exception):
+    """同步客户端可预期错误基类。"""
+
+
+class ConfigError(SyncError):
+    """配置文件缺失或字段非法。"""
+
+
+class OfflineError(SyncError):
+    """网络不可用、连接失败或服务端离线。"""
+
+
+class AuthError(SyncError):
+    """401/403，凭证或 Cloudflare Access 配置有问题。"""
+
+
+class NotFoundError(SyncError):
+    """远端文件不存在（404）。"""
+
+
+class IntegrityError(SyncError):
+    """下载内容与服务器声明或本地计算出的 SHA-256 不一致。"""
+
+
+class MissingScopeError(SyncError):
+    """服务端未配置该同步域（通常域根目录不存在）。"""
+
+
+class ConflictError(SyncError):
+    """409 乐观锁冲突。"""
+
+    def __init__(self, message: str, *, current_sha256: str = "") -> None:
+        super().__init__(message)
+        self.current_sha256 = current_sha256
+
+
+class ApiError(SyncError):
+    """其余非预期 HTTP 响应。"""
+
+    def __init__(self, message: str, *, status: int = 0, code: str = "") -> None:
+        super().__init__(message)
+        self.status = status
+        self.code = code
+
+
+@dataclass
+class SyncConfig:
+    server_url: str
+    scopes: Dict[str, str]
+    state_file: Path
+    interval_seconds: int
+    cf_client_id: str
+    cf_client_secret: str
+    bearer_token: str
+
+    def request_headers(self) -> Dict[str, str]:
+        headers = {
+            "Accept": "application/json, */*",
+            "User-Agent": "OmniDeskSync/1.0",
+        }
+        # 生产通道优先使用 Cloudflare Service Token；本地/测试通道用 Bearer。
+        if self.cf_client_id and self.cf_client_secret:
+            headers["CF-Access-Client-Id"] = self.cf_client_id
+            headers["CF-Access-Client-Secret"] = self.cf_client_secret
+        elif self.bearer_token:
+            headers["Authorization"] = "Bearer " + self.bearer_token
+        return headers
+
+
+def _is_ignored_segment(segment: str) -> bool:
+    """与服务端一致的忽略判定：隐藏项、运行时数据与数据库文件。"""
+    if not segment or segment.startswith("."):
+        return True
+    lowered = segment.lower()
+    if lowered in IGNORED_DIRS or lowered in IGNORED_NAMES:
+        return True
+    return any(lowered.endswith(suffix) for suffix in IGNORED_SUFFIXES)
+
+
+def _sha256_bytes(data: bytes) -> str:
+    return hashlib.sha256(data).hexdigest()
+
+
+def _sha256_file(path: Path) -> str:
+    digest = hashlib.sha256()
+    with path.open("rb") as handle:
+        for chunk in iter(lambda: handle.read(1024 * 1024), b""):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
+def _safe_local_path(root: Path, rel_path: str) -> Path:
+    """把服务端相对路径映射到本地绝对路径，拒绝越界与忽略项。"""
+    if not rel_path or rel_path.startswith(("/", "\\")) or "\x00" in rel_path:
+        raise SyncError("非法的同步相对路径：" + repr(rel_path))
+    parsed_segments = rel_path.split("/")
+    for segment in parsed_segments:
+        if segment in ("", ".", "..") or _is_ignored_segment(segment):
+            raise SyncError("非法的同步路径段：" + repr(rel_path))
+    return root.joinpath(*parsed_segments)
+
+
+def _fsync_directory(directory: Path) -> None:
+    try:
+        fd = os.open(str(directory), os.O_RDONLY)
+    except OSError:
+        return
+    try:
+        os.fsync(fd)
+    except OSError:
+        pass
+    finally:
+        os.close(fd)
+
+
+def _atomic_write_bytes(path: Path, data: bytes) -> None:
+    """同目录临时文件 + fsync + os.replace，跨平台原子写入。"""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    fd, temp_name = tempfile.mkstemp(prefix="." + path.name + ".", suffix=".tmp", dir=str(path.parent))
+    temp = Path(temp_name)
+    try:
+        with os.fdopen(fd, "wb") as handle:
+            handle.write(data)
+            handle.flush()
+            os.fsync(handle.fileno())
+        os.replace(temp, path)
+    except OSError:
+        try:
+            temp.unlink()
+        except OSError:
+            pass
+        raise
+    _fsync_directory(path.parent)
+
+
+def _stage_bytes(target: Path, data: bytes) -> Path:
+    """把下载内容写到目标同目录的隐藏临时文件，暂不发布。"""
+    target.parent.mkdir(parents=True, exist_ok=True)
+    fd, temp_name = tempfile.mkstemp(prefix="." + target.name + ".", suffix=".tmp", dir=str(target.parent))
+    temp = Path(temp_name)
+    try:
+        with os.fdopen(fd, "wb") as handle:
+            handle.write(data)
+            handle.flush()
+            os.fsync(handle.fileno())
+    except OSError:
+        try:
+            temp.unlink()
+        except OSError:
+            pass
+        raise
+    return temp
+
+
+def _expand_path(value: str) -> Path:
+    expanded = os.path.expandvars(os.path.expanduser(value))
+    return Path(os.path.abspath(expanded))
+
+
+def load_config(path: Path) -> SyncConfig:
+    try:
+        raw = path.read_text(encoding="utf-8")
+    except FileNotFoundError as exc:
+        raise ConfigError(
+            "配置文件不存在：" + str(path) + "。请参考 docs/remote-access/win-sync-setup.md 创建。"
+        ) from exc
+    except OSError as exc:
+        raise ConfigError("无法读取配置文件：" + str(path) + "（" + str(exc) + "）") from exc
+    try:
+        data = json.loads(raw)
+    except ValueError as exc:
+        raise ConfigError("配置文件不是合法 JSON：" + str(path)) from exc
+    if not isinstance(data, dict):
+        raise ConfigError("配置文件顶层必须是 JSON 对象")
+
+    server_url = data.get("server_url")
+    if not isinstance(server_url, str) or not server_url.strip():
+        raise ConfigError("server_url 必须是非空字符串")
+    server_url = server_url.strip().rstrip("/")
+    parsed_url = urlsplit(server_url)
+    if parsed_url.scheme not in ("http", "https") or not parsed_url.netloc:
+        raise ConfigError("server_url 必须是 http:// 或 https:// 开头的完整地址")
+
+    scopes_raw = data.get("scopes")
+    if not isinstance(scopes_raw, dict) or not scopes_raw:
+        raise ConfigError("scopes 必须是非空对象：scope 名 -> 本地目录")
+    scopes: Dict[str, str] = {}
+    for scope, local_dir in scopes_raw.items():
+        if scope not in SCOPE_NAMES:
+            raise ConfigError(
+                "未知同步域 " + repr(scope) + "，只允许：" + " / ".join(SCOPE_NAMES)
+            )
+        if not isinstance(local_dir, str) or not local_dir.strip():
+            raise ConfigError("同步域 " + scope + " 的本地目录必须是非空字符串")
+        scopes[scope] = str(_expand_path(local_dir.strip()))
+
+    state_value = data.get("state_file")
+    if state_value in (None, ""):
+        state_file = path.with_name("sync-state.json")
+    elif isinstance(state_value, str):
+        state_file = _expand_path(state_value.strip())
+    else:
+        raise ConfigError("state_file 必须是字符串")
+
+    interval = data.get("interval_seconds", 1800)
+    if isinstance(interval, bool) or not isinstance(interval, int) or interval <= 0:
+        raise ConfigError("interval_seconds 必须是正整数秒")
+
+    cf_client_id = data.get("cf_client_id") or ""
+    cf_client_secret = data.get("cf_client_secret") or ""
+    bearer_token = data.get("bearer_token") or ""
+    for name, value in (
+        ("cf_client_id", cf_client_id),
+        ("cf_client_secret", cf_client_secret),
+        ("bearer_token", bearer_token),
+    ):
+        if not isinstance(value, str):
+            raise ConfigError(name + " 必须是字符串")
+    cf_client_id = cf_client_id.strip()
+    cf_client_secret = cf_client_secret.strip()
+    bearer_token = bearer_token.strip()
+    if (cf_client_id and not cf_client_secret) or (cf_client_secret and not cf_client_id):
+        raise ConfigError("cf_client_id 与 cf_client_secret 必须同时配置")
+    if not (bearer_token or (cf_client_id and cf_client_secret)):
+        raise ConfigError("必须配置 bearer_token，或同时配置 cf_client_id 与 cf_client_secret")
+
+    return SyncConfig(
+        server_url=server_url,
+        scopes=scopes,
+        state_file=state_file,
+        interval_seconds=interval,
+        cf_client_id=cf_client_id,
+        cf_client_secret=cf_client_secret,
+        bearer_token=bearer_token,
+    )
+
+
+def _empty_state() -> Dict[str, Any]:
+    return {"last_sync": 0.0, "snapshots": {}, "conflicts": []}
+
+
+def _backup_corrupt_state(path: Path) -> Optional[Path]:
+    stamp = int(time.time())
+    candidate = path.with_name(path.name + ".corrupt-" + str(stamp))
+    attempt = 0
+    while candidate.exists():
+        attempt += 1
+        candidate = path.with_name(path.name + ".corrupt-" + str(stamp) + "-" + str(attempt))
+    try:
+        shutil.copy2(path, candidate)
+    except OSError as exc:
+        print("[warning] 无法备份损坏的状态文件：" + str(exc))
+        return None
+    return candidate
+
+
+def load_state(path: Path, *, repair: bool) -> Dict[str, Any]:
+    """读取状态；不存在或损坏时按首次同步处理，不终止同步。"""
+    if not path.exists():
+        return _empty_state()
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+        if not isinstance(data, dict):
+            raise ValueError("状态文件顶层不是对象")
+        snapshots = data.get("snapshots")
+        conflicts = data.get("conflicts")
+        if not isinstance(snapshots, dict) or not isinstance(conflicts, list):
+            raise ValueError("状态文件缺少 snapshots/conflicts")
+        for scope_files in snapshots.values():
+            if not isinstance(scope_files, dict):
+                raise ValueError("快照域内容不是对象")
+            for item in scope_files.values():
+                if not isinstance(item, dict) or not isinstance(item.get("sha256"), str):
+                    raise ValueError("快照条目缺少 sha256")
+        if any(not isinstance(item, dict) for item in conflicts):
+            raise ValueError("冲突记录格式非法")
+        last_sync = float(data.get("last_sync") or 0.0)
+    except (OSError, ValueError, TypeError) as exc:
+        if repair:
+            backup = _backup_corrupt_state(path)
+            if backup is not None:
+                print("[warning] 状态文件损坏，已备份到 " + str(backup))
+            else:
+                print("[warning] 状态文件损坏，按首次同步处理")
+        else:
+            print("[warning] 状态文件损坏，按空状态显示：" + str(exc))
+        return _empty_state()
+    return {"last_sync": last_sync, "snapshots": snapshots, "conflicts": conflicts}
+
+
+def save_state(path: Path, state: Dict[str, Any]) -> None:
+    payload = json.dumps(state, ensure_ascii=False, indent=2, sort_keys=True).encode("utf-8")
+    _atomic_write_bytes(path, payload)
+
+
+class SyncTransport:
+    """urllib 封装：统一认证头、错误分类与响应校验。"""
+
+    def __init__(self, config: SyncConfig) -> None:
+        self.base_url = config.server_url.rstrip("/")
+        self.headers = config.request_headers()
+
+    def _open(
+        self,
+        method: str,
+        path: str,
+        *,
+        query: Optional[Dict[str, str]] = None,
+        payload: Optional[Dict[str, Any]] = None,
+    ) -> Tuple[bytes, Dict[str, str]]:
+        url = self.base_url + path
+        if query:
+            url += "?" + urlencode(query)
+        headers = dict(self.headers)
+        data: Optional[bytes] = None
+        if payload is not None:
+            data = json.dumps(payload, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+            headers["Content-Type"] = "application/json; charset=utf-8"
+        request = Request(url, data=data, headers=headers, method=method)
+        try:
+            with urlopen(request, timeout=HTTP_TIMEOUT_SECONDS) as response:
+                raw = response.read()
+                response_headers = {key.lower(): value for key, value in response.headers.items()}
+                return raw, response_headers
+        except HTTPError as exc:
+            body = b""
+            try:
+                body = exc.read()
+            except OSError:
+                pass
+            self._raise_http_error(exc.code, body)
+            raise ApiError("HTTP " + str(exc.code)) from exc
+        except (URLError, socket.timeout, TimeoutError, ConnectionError, OSError) as exc:
+            reason = getattr(exc, "reason", exc)
+            raise OfflineError(str(reason)) from exc
+
+    @staticmethod
+    def _raise_http_error(status: int, raw_body: bytes) -> None:
+        message = ""
+        code = ""
+        detail: Dict[str, Any] = {}
+        try:
+            parsed = json.loads(raw_body.decode("utf-8"))
+            error = parsed.get("error") if isinstance(parsed, dict) else None
+            if isinstance(error, dict):
+                message = str(error.get("message") or "")
+                code = str(error.get("code") or "")
+                if isinstance(error.get("detail"), dict):
+                    detail = error["detail"]
+        except (ValueError, UnicodeDecodeError):
+            message = raw_body.decode("utf-8", errors="replace")[:200]
+        suffix = "：" + message if message else ""
+        if status in (401, 403):
+            raise AuthError("HTTP " + str(status) + " " + code + suffix)
+        if status in OFFLINE_HTTP_STATUS:
+            raise OfflineError("HTTP " + str(status) + suffix)
+        if status == 409:
+            raise ConflictError(message or "远端文件已被修改", current_sha256=str(detail.get("current_sha256") or ""))
+        if status == 404:
+            raise NotFoundError(message or "远端文件不存在")
+        raise ApiError("HTTP " + str(status) + " " + code + suffix, status=status, code=code)
+
+    def json_request(
+        self,
+        method: str,
+        path: str,
+        *,
+        query: Optional[Dict[str, str]] = None,
+        payload: Optional[Dict[str, Any]] = None,
+    ) -> Dict[str, Any]:
+        raw, _headers = self._open(method, path, query=query, payload=payload)
+        if not raw:
+            return {}
+        try:
+            parsed = json.loads(raw.decode("utf-8"))
+        except (ValueError, UnicodeDecodeError) as exc:
+            raise ApiError("服务端返回了非 JSON 响应") from exc
+        if not isinstance(parsed, dict):
+            raise ApiError("服务端 JSON 响应不是对象")
+        return parsed
+
+    def download(self, scope: str, rel_path: str) -> Tuple[bytes, str]:
+        raw, headers = self._open("GET", "/api/sync/file", query={"scope": scope, "path": rel_path})
+        digest = _sha256_bytes(raw)
+        declared = headers.get("x-omni-sha256", "").strip().lower()
+        if declared and declared != digest:
+            raise IntegrityError(
+                "下载内容 SHA-256 与响应头不一致：" + scope + "/" + rel_path
+            )
+        return raw, digest
+
+    def fetch_manifest(self, scope: str) -> Dict[str, Dict[str, Any]]:
+        try:
+            payload = self.json_request("GET", "/api/sync/manifest", query={"scope": scope})
+        except ApiError as exc:
+            if exc.status == 400 and ("不存在" in str(exc) or "未配置" in str(exc)):
+                raise MissingScopeError(str(exc)) from exc
+            raise
+        scopes = payload.get("scopes")
+        if not isinstance(scopes, dict) or scope not in scopes:
+            raise MissingScopeError("服务端 manifest 未返回同步域：" + scope)
+        items = scopes.get(scope)
+        if not isinstance(items, list):
+            return {}
+        return _normalize_manifest(items, scope, warn=True)
+
+
+def _normalize_manifest(items: List[Any], scope: str, *, warn: bool) -> Dict[str, Dict[str, Any]]:
+    normalized: Dict[str, Dict[str, Any]] = {}
+    for item in items:
+        if not isinstance(item, dict):
+            continue
+        rel_path = item.get("rel_path")
+        digest = item.get("sha256")
+        if not isinstance(rel_path, str) or not isinstance(digest, str) or len(digest) != 64:
+            continue
+        try:
+            _safe_local_path(Path("."), rel_path)
+        except SyncError:
+            if warn:
+                print("[warning] 忽略服务端返回的非法路径：" + scope + "/" + repr(rel_path))
+            continue
+        normalized[rel_path] = {
+            "sha256": digest.lower(),
+            "size": int(item.get("size") or 0),
+            "mtime": float(item.get("mtime") or 0.0),
+        }
+    return normalized
+
+
+def scan_local(root: Path) -> Dict[str, Dict[str, Any]]:
+    files: Dict[str, Dict[str, Any]] = {}
+    if not root.is_dir():
+        return files
+    for current, dirnames, filenames in os.walk(str(root), followlinks=False):
+        current_path = Path(current)
+        dirnames[:] = [
+            name
+            for name in dirnames
+            if not _is_ignored_segment(name) and not os.path.islink(os.path.join(current, name))
+        ]
+        for name in filenames:
+            if _is_ignored_segment(name):
+                continue
+            full = current_path / name
+            if full.is_symlink():
+                continue
+            try:
+                info = full.stat()
+            except OSError:
+                continue
+            if not stat.S_ISREG(info.st_mode):
+                continue
+            try:
+                digest = _sha256_file(full)
+            except OSError:
+                continue
+            relative = full.relative_to(root).as_posix()
+            files[relative] = {
+                "sha256": digest,
+                "size": int(info.st_size),
+                "mtime": float(info.st_mtime),
+            }
+    return files
+
+
+@dataclass
+class PlannedChange:
+    action: str
+    rel_path: str
+    expected_local_sha: Optional[str] = None
+    expected_remote_sha: Optional[str] = None
+    make_conflict_copy: bool = False
+    is_conflict: bool = False
+
+
+@dataclass
+class ScopePlan:
+    scope: str
+    changes: List[PlannedChange]
+    refresh: List[Dict[str, Any]]
+    forget: List[str]
+    warnings: List[str]
+
+
+def build_plan(
+    scope: str,
+    local: Dict[str, Dict[str, Any]],
+    remote: Dict[str, Dict[str, Any]],
+    snapshot: Dict[str, Dict[str, Any]],
+) -> ScopePlan:
+    changes: List[PlannedChange] = []
+    refresh: List[Dict[str, Any]] = []
+    forget: List[str] = []
+    warnings: List[str] = []
+    for rel_path in sorted(set(local) | set(remote) | set(snapshot)):
+        local_item = local.get(rel_path)
+        remote_item = remote.get(rel_path)
+        snapshot_item = snapshot.get(rel_path)
+        local_sha = local_item.get("sha256") if local_item else None
+        remote_sha = remote_item.get("sha256") if remote_item else None
+        snapshot_sha = snapshot_item.get("sha256") if snapshot_item else None
+
+        if remote_item and not local_item:
+            if snapshot_item is None:
+                changes.append(PlannedChange("pull", rel_path))
+            elif remote_sha == snapshot_sha:
+                changes.append(
+                    PlannedChange("remote-delete", rel_path, expected_remote_sha=snapshot_sha)
+                )
+            else:
+                changes.append(
+                    PlannedChange(
+                        "conflict",
+                        rel_path,
+                        expected_local_sha=None,
+                        expected_remote_sha=remote_sha,
+                        make_conflict_copy=False,
+                        is_conflict=True,
+                    )
+                )
+            continue
+
+        if local_item and not remote_item:
+            if snapshot_item is None:
+                if local_item.get("size", 0) > SYNC_MAX_FILE_BYTES:
+                    warnings.append("本地文件超过 20MB 上限，跳过上传：" + rel_path)
+                    continue
+                changes.append(PlannedChange("push", rel_path))
+            elif local_sha == snapshot_sha:
+                changes.append(
+                    PlannedChange("local-trash", rel_path, expected_local_sha=snapshot_sha)
+                )
+            else:
+                if local_item.get("size", 0) > SYNC_MAX_FILE_BYTES:
+                    warnings.append("本地文件超过 20MB 上限，跳过上传：" + rel_path)
+                    continue
+                changes.append(PlannedChange("push", rel_path, expected_remote_sha=None))
+            continue
+
+        if local_item and remote_item:
+            if local_sha == remote_sha:
+                refresh.append({**remote_item, "rel_path": rel_path})
+            elif snapshot_item is None:
+                changes.append(
+                    PlannedChange(
+                        "conflict",
+                        rel_path,
+                        expected_local_sha=local_sha,
+                        expected_remote_sha=remote_sha,
+                        make_conflict_copy=True,
+                        is_conflict=True,
+                    )
+                )
+            elif local_sha == snapshot_sha:
+                changes.append(PlannedChange("pull", rel_path, expected_local_sha=local_sha))
+            elif remote_sha == snapshot_sha:
+                if local_item.get("size", 0) > SYNC_MAX_FILE_BYTES:
+                    warnings.append("本地文件超过 20MB 上限，跳过上传：" + rel_path)
+                    continue
+                changes.append(
+                    PlannedChange("push", rel_path, expected_remote_sha=remote_sha)
+                )
+            else:
+                changes.append(
+                    PlannedChange(
+                        "conflict",
+                        rel_path,
+                        expected_local_sha=local_sha,
+                        expected_remote_sha=remote_sha,
+                        make_conflict_copy=True,
+                        is_conflict=True,
+                    )
+                )
+            continue
+
+        # 只在快照中出现：两端都已删除，清掉快照记录即可。
+        if snapshot_item is not None:
+            forget.append(rel_path)
+
+    return ScopePlan(
+        scope=scope,
+        changes=changes,
+        refresh=refresh,
+        forget=forget,
+        warnings=warnings,
+    )
+
+
+def _conflict_copy_path(target: Path) -> Path:
+    stamp = datetime.now().strftime("%Y%m%d-%H%M%S")
+    base = target.stem + ".win-conflict-" + stamp
+    candidate = target.parent / (base + target.suffix)
+    attempt = 0
+    while candidate.exists():
+        attempt += 1
+        candidate = target.parent / (base + "-" + str(attempt) + target.suffix)
+    return candidate
+
+
+def _trash_path(trash_dir: Path, target: Path) -> Path:
+    stamp = int(time.time())
+    base = target.stem + "." + str(stamp)
+    candidate = trash_dir / (base + target.suffix)
+    attempt = 0
+    while candidate.exists():
+        attempt += 1
+        candidate = trash_dir / (base + "-" + str(attempt) + target.suffix)
+    return candidate
+
+
+@dataclass
+class PendingDownload:
+    scope: str
+    change: PlannedChange
+    target: Path
+    temp: Path
+    remote_item: Dict[str, Any]
+
+
+@dataclass
+class PendingTrash:
+    change: PlannedChange
+    target: Path
+    expected_sha: str
+
+
+@dataclass
+class ScopeExecution:
+    plan: ScopePlan
+    root: Path
+    snapshot: Dict[str, Dict[str, Any]]
+    counters: Dict[str, int]
+    downloads: List[PendingDownload]
+    trashes: List[PendingTrash]
+
+
+def _record_conflict(conflicts: List[Dict[str, Any]], scope: str, rel_path: str) -> None:
+    conflicts.append({"scope": scope, "rel_path": rel_path, "at": time.time()})
+
+
+def _finalize_download(
+    pending: PendingDownload,
+    snapshot: Dict[str, Dict[str, Any]],
+    counters: Dict[str, int],
+    conflicts: List[Dict[str, Any]],
+) -> None:
+    target = pending.target
+    expected = pending.change.expected_local_sha
+    if expected is None:
+        if target.exists() or target.is_symlink():
+            print("[warning] 同步期间本地新建了同名文件，本轮跳过覆盖：" + pending.change.rel_path)
+            return
+    else:
+        if not target.is_file() or target.is_symlink():
+            print("[warning] 同步期间本地文件已变化，本轮跳过覆盖：" + pending.change.rel_path)
+            return
+        try:
+            current_sha = _sha256_file(target)
+        except OSError:
+            print("[warning] 无法读取本地文件，本轮跳过覆盖：" + pending.change.rel_path)
+            return
+        if current_sha != expected:
+            print("[warning] 同步期间本地文件已变化，本轮跳过覆盖：" + pending.change.rel_path)
+            return
+
+    if pending.change.is_conflict:
+        if pending.change.make_conflict_copy:
+            try:
+                local_bytes = target.read_bytes()
+                conflict_path = _conflict_copy_path(target)
+                _atomic_write_bytes(conflict_path, local_bytes)
+                print("[conflict] 本地版本已另存：" + str(conflict_path))
+            except OSError as exc:
+                print("[warning] 冲突副本写入失败，保留本地文件：" + str(exc))
+                return
+        _record_conflict(conflicts, pending.scope, pending.change.rel_path)
+        counters["conflicts"] += 1
+
+    os.replace(pending.temp, target)
+    _fsync_directory(target.parent)
+    snapshot[pending.change.rel_path] = dict(pending.remote_item)
+    counters["pulled"] += 1
+
+
+def _execute_network_phase(
+    transport: SyncTransport,
+    config: SyncConfig,
+    plan: ScopePlan,
+    snapshot: Dict[str, Dict[str, Any]],
+    counters: Dict[str, int],
+) -> ScopeExecution:
+    root = Path(config.scopes[plan.scope])
+    pending_downloads: List[PendingDownload] = []
+    pending_trash: List[PendingTrash] = []
+
+    def stage_remote(change: PlannedChange) -> None:
+        target = _safe_local_path(root, change.rel_path)
+        raw, digest = transport.download(plan.scope, change.rel_path)
+        temp = _stage_bytes(target, raw)
+        pending_downloads.append(
+            PendingDownload(
+                scope=plan.scope,
+                change=change,
+                target=target,
+                temp=temp,
+                remote_item={
+                    "sha256": digest,
+                    "size": len(raw),
+                    "mtime": time.time(),
+                },
+            )
+        )
+
+    try:
+        for change in plan.changes:
+            if change.action in ("pull", "conflict"):
+                try:
+                    stage_remote(change)
+                except NotFoundError:
+                    if change.expected_local_sha:
+                        pending_trash.append(
+                            PendingTrash(
+                                change=PlannedChange(
+                                    "local-trash",
+                                    change.rel_path,
+                                    expected_local_sha=change.expected_local_sha,
+                                ),
+                                target=_safe_local_path(root, change.rel_path),
+                                expected_sha=change.expected_local_sha,
+                            )
+                        )
+                    else:
+                        snapshot.pop(change.rel_path, None)
+                        print("[warning] 远端文件在同步期间消失，已跳过：" + change.rel_path)
+                continue
+
+            if change.action == "push":
+                target = _safe_local_path(root, change.rel_path)
+                if target.is_symlink():
+                    print("[warning] 本地文件是 symlink，跳过上传：" + change.rel_path)
+                    continue
+                try:
+                    raw = target.read_bytes()
+                except OSError as exc:
+                    print("[warning] 无法读取本地文件，跳过上传：" + change.rel_path + "（" + str(exc) + "）")
+                    continue
+                if len(raw) > SYNC_MAX_FILE_BYTES:
+                    print("[warning] 本地文件超过 20MB 上限，跳过上传：" + change.rel_path)
+                    continue
+                digest = _sha256_bytes(raw)
+                payload = {
+                    "scope": plan.scope,
+                    "rel_path": change.rel_path,
+                    "content_b64": base64.b64encode(raw).decode("ascii"),
+                    "expected_sha256": change.expected_remote_sha,
+                }
+                try:
+                    result = transport.json_request("POST", "/api/sync/file", payload=payload)
+                except ConflictError:
+                    try:
+                        conflict_change = PlannedChange(
+                            "conflict",
+                            change.rel_path,
+                            expected_local_sha=digest,
+                            expected_remote_sha=None,
+                            make_conflict_copy=True,
+                            is_conflict=True,
+                        )
+                        stage_remote(conflict_change)
+                    except NotFoundError:
+                        # 远端在 409 之后又被删除：按新建重试一次。
+                        result = transport.json_request(
+                            "POST",
+                            "/api/sync/file",
+                            payload={**payload, "expected_sha256": None},
+                        )
+                    else:
+                        continue
+                else:
+                    snapshot[change.rel_path] = {
+                        "sha256": str(result.get("sha256") or digest),
+                        "size": int(result.get("size") or len(raw)),
+                        "mtime": float(result.get("mtime") or time.time()),
+                    }
+                    counters["pushed"] += 1
+                    continue
+                snapshot[change.rel_path] = {
+                    "sha256": str(result.get("sha256") or digest),
+                    "size": int(result.get("size") or len(raw)),
+                    "mtime": float(result.get("mtime") or time.time()),
+                }
+                counters["pushed"] += 1
+                continue
+
+            if change.action == "remote-delete":
+                try:
+                    transport.json_request(
+                        "POST",
+                        "/api/sync/delete",
+                        payload={
+                            "scope": plan.scope,
+                            "rel_path": change.rel_path,
+                            "expected_sha256": change.expected_remote_sha,
+                        },
+                    )
+                except NotFoundError:
+                    snapshot.pop(change.rel_path, None)
+                    counters["deleted"] += 1
+                    continue
+                except ConflictError:
+                    try:
+                        conflict_change = PlannedChange(
+                            "conflict",
+                            change.rel_path,
+                            expected_local_sha=None,
+                            expected_remote_sha=None,
+                            make_conflict_copy=False,
+                            is_conflict=True,
+                        )
+                        stage_remote(conflict_change)
+                    except NotFoundError:
+                        snapshot.pop(change.rel_path, None)
+                        counters["deleted"] += 1
+                    continue
+                snapshot.pop(change.rel_path, None)
+                counters["deleted"] += 1
+                continue
+
+            if change.action == "local-trash":
+                pending_trash.append(
+                    PendingTrash(
+                        change=change,
+                        target=_safe_local_path(root, change.rel_path),
+                        expected_sha=change.expected_local_sha or "",
+                    )
+                )
+
+    except BaseException:
+        for pending in pending_downloads:
+            if pending.temp.exists():
+                try:
+                    pending.temp.unlink()
+                except OSError:
+                    pass
+        raise
+
+    return ScopeExecution(
+        plan=plan,
+        root=root,
+        snapshot=snapshot,
+        counters=counters,
+        downloads=pending_downloads,
+        trashes=pending_trash,
+    )
+
+
+def _commit_scope(execution: ScopeExecution, conflicts: List[Dict[str, Any]]) -> None:
+    """所有域的网络阶段都成功后，才执行本地原子写入与快照更新。"""
+    root = execution.root
+    for pending in execution.downloads:
+        _finalize_download(pending, execution.snapshot, execution.counters, conflicts)
+
+    for pending in execution.trashes:
+        target = pending.target
+        if not target.is_file() or target.is_symlink():
+            print("[warning] 本地文件在同步期间已变化，跳过软删：" + pending.change.rel_path)
+            continue
+        try:
+            current_sha = _sha256_file(target)
+        except OSError:
+            print("[warning] 无法读取本地文件，跳过软删：" + pending.change.rel_path)
+            continue
+        if current_sha != pending.expected_sha:
+            print("[warning] 本地文件在同步期间已变化，跳过软删：" + pending.change.rel_path)
+            continue
+        trash_dir = root / ".trash"
+        trash_dir.mkdir(parents=True, exist_ok=True)
+        destination = _trash_path(trash_dir, target)
+        try:
+            os.rename(target, destination)
+        except OSError as exc:
+            print("[warning] 本地软删失败：" + pending.change.rel_path + "（" + str(exc) + "）")
+            continue
+        _fsync_directory(trash_dir)
+        execution.snapshot.pop(pending.change.rel_path, None)
+        execution.counters["deleted"] += 1
+
+    for item in execution.plan.refresh:
+        rel_path = str(item.get("rel_path") or "")
+        if not rel_path:
+            continue
+        # 使用计划阶段的哈希，而不是提交时重新读取；二者一致才进入 refresh。
+        execution.snapshot[rel_path] = {
+            "sha256": str(item.get("sha256") or ""),
+            "size": int(item.get("size") or 0),
+            "mtime": float(item.get("mtime") or 0.0),
+        }
+
+    for rel_path in execution.plan.forget:
+        execution.snapshot.pop(rel_path, None)
+
+
+def _count_plan(plan: ScopePlan) -> Dict[str, int]:
+    counts = {"pulled": 0, "pushed": 0, "deleted": 0, "conflicts": 0}
+    for change in plan.changes:
+        if change.action == "pull":
+            counts["pulled"] += 1
+        elif change.action == "push":
+            counts["pushed"] += 1
+        elif change.action == "remote-delete":
+            counts["deleted"] += 1
+        elif change.action == "local-trash":
+            counts["deleted"] += 1
+        elif change.action == "conflict":
+            counts["pulled"] += 1
+            counts["conflicts"] += 1
+    return counts
+
+
+def _format_counts(counts: Dict[str, int]) -> str:
+    return (
+        "拉取 " + str(counts["pulled"])
+        + " / 推送 " + str(counts["pushed"])
+        + " / 软删 " + str(counts["deleted"])
+        + " / 冲突 " + str(counts["conflicts"])
+    )
+
+
+def _print_warnings(warnings: List[str]) -> None:
+    for warning in warnings:
+        print("[warning] " + warning)
+
+
+def run_dry_run(
+    config: SyncConfig,
+    state: Dict[str, Any],
+    remote_manifests: Dict[str, Dict[str, Dict[str, Any]]],
+    warnings: List[str],
+) -> int:
+    total = {"pulled": 0, "pushed": 0, "deleted": 0, "conflicts": 0}
+    print("[plan] 只计算变更计划，不写盘、不发 POST、不修改快照")
+    _print_warnings(warnings)
+    for scope, remote in remote_manifests.items():
+        local = scan_local(Path(config.scopes[scope]))
+        snapshot = state["snapshots"].get(scope) or {}
+        if not isinstance(snapshot, dict):
+            snapshot = {}
+        plan = build_plan(scope, local, remote, snapshot)
+        _print_warnings(plan.warnings)
+        for change in plan.changes:
+            print("[plan] " + change.action + " " + scope + " " + change.rel_path)
+        counts = _count_plan(plan)
+        print("[plan] " + scope + "：" + _format_counts(counts))
+        for key in total:
+            total[key] += counts[key]
+    print("[plan] 合计：" + _format_counts(total))
+    return 0
+
+
+def run_sync(
+    config: SyncConfig,
+    *,
+    dry_run: bool,
+    state: Dict[str, Any],
+    transport: SyncTransport,
+) -> int:
+    remote_manifests: Dict[str, Dict[str, Dict[str, Any]]] = {}
+    warnings: List[str] = []
+    for scope in config.scopes:
+        try:
+            remote_manifests[scope] = transport.fetch_manifest(scope)
+        except MissingScopeError:
+            warnings.append("服务端未配置同步域 " + scope + "（域根不存在），本轮跳过该域")
+
+    if dry_run:
+        return run_dry_run(config, state, remote_manifests, warnings)
+
+    _print_warnings(warnings)
+    total = {"pulled": 0, "pushed": 0, "deleted": 0, "conflicts": 0}
+    per_scope: Dict[str, Dict[str, int]] = {}
+    new_conflicts: List[Dict[str, Any]] = list(state["conflicts"])
+    executions: List[ScopeExecution] = []
+    try:
+        for scope, remote in remote_manifests.items():
+            local_root = Path(config.scopes[scope])
+            local = scan_local(local_root)
+            snapshot_value = state["snapshots"].get(scope) or {}
+            if not isinstance(snapshot_value, dict):
+                snapshot_value = {}
+            snapshot: Dict[str, Dict[str, Any]] = dict(snapshot_value)
+            plan = build_plan(scope, local, remote, snapshot)
+            _print_warnings(plan.warnings)
+            counters = {"pulled": 0, "pushed": 0, "deleted": 0, "conflicts": 0}
+            executions.append(
+                _execute_network_phase(transport, config, plan, snapshot, counters)
+            )
+
+        # 所有域的网络阶段都成功后才统一落盘，断网时本地文件与快照保持原样。
+        for execution in executions:
+            _commit_scope(execution, new_conflicts)
+            scope = execution.plan.scope
+            state["snapshots"][scope] = execution.snapshot
+            per_scope[scope] = execution.counters
+            for key in total:
+                total[key] += execution.counters[key]
+
+        state["conflicts"] = new_conflicts[-CONFLICT_HISTORY_LIMIT:]
+        state["last_sync"] = time.time()
+        save_state(config.state_file, state)
+
+        print("[summary] " + _format_counts(total))
+        for scope, counts in per_scope.items():
+            print("  " + scope + "：" + _format_counts(counts))
+        if not per_scope:
+            print("  没有可同步的域，已只更新时间戳")
+        return 0
+    finally:
+        for execution in executions:
+            for pending in execution.downloads:
+                if pending.temp.exists():
+                    try:
+                        pending.temp.unlink()
+                    except OSError:
+                        pass
+
+
+def run_sync_guarded(config: SyncConfig, *, dry_run: bool) -> int:
+    try:
+        state = load_state(config.state_file, repair=not dry_run)
+        transport = SyncTransport(config)
+        return run_sync(config, dry_run=dry_run, state=state, transport=transport)
+    except AuthError as exc:
+        print(
+            "[auth_error] 认证失败：" + str(exc)
+            + "。请检查 bearer_token 或 CF-Access Service Token，并确认设备时间正确。"
+        )
+        return 3
+    except OfflineError as exc:
+        print("[offline_skipped] 网络不可用或服务端离线：" + str(exc) + "；本轮未修改本地文件与快照。")
+        return 2
+    except IntegrityError as exc:
+        print("[error] 文件校验失败：" + str(exc))
+        return 1
+    except ConfigError as exc:
+        print("[config_error] " + str(exc))
+        return 1
+    except ApiError as exc:
+        print("[error] 服务端返回错误：" + str(exc))
+        return 1
+    except (OSError, SyncError) as exc:
+        print("[error] 同步失败：" + str(exc))
+        return 1
+
+
+def run_status(config: SyncConfig) -> int:
+    state = load_state(config.state_file, repair=False)
+    last_sync = float(state.get("last_sync") or 0.0)
+    if last_sync:
+        stamp = datetime.fromtimestamp(last_sync).strftime("%Y-%m-%d %H:%M:%S")
+    else:
+        stamp = "从未同步"
+    print("[status] 上次同步：" + stamp)
+    print("[status] 状态文件：" + str(config.state_file))
+    snapshots = state.get("snapshots") or {}
+    for scope in config.scopes:
+        items = snapshots.get(scope) or {}
+        print("  " + scope + "：" + str(len(items)) + " 个文件")
+    conflicts = state.get("conflicts") or []
+    print("[status] 最近冲突（最多 10 条）：")
+    if conflicts:
+        for item in conflicts[-10:]:
+            if not isinstance(item, dict):
+                continue
+            when = float(item.get("at") or 0.0)
+            stamp = datetime.fromtimestamp(when).strftime("%Y-%m-%d %H:%M:%S") if when else "时间未知"
+            print("  - " + stamp + " " + str(item.get("scope")) + " " + str(item.get("rel_path")))
+    else:
+        print("  无")
+    return 0
+
+
+def _install_signal_handlers(stop_event: threading.Event) -> List[Tuple[int, Any]]:
+    def _handler(_signum: int, _frame: Any) -> None:
+        stop_event.set()
+
+    installed: List[Tuple[int, Any]] = []
+    for name in ("SIGINT", "SIGTERM"):
+        number = getattr(signal, name, None)
+        if number is None:
+            continue
+        try:
+            previous = signal.signal(number, _handler)
+        except (OSError, ValueError):
+            continue
+        installed.append((number, previous))
+    return installed
+
+
+def _restore_signal_handlers(installed: List[Tuple[int, Any]]) -> None:
+    for number, previous in installed:
+        try:
+            signal.signal(number, previous)
+        except (OSError, ValueError):
+            pass
+
+
+def run_watch(config: SyncConfig) -> int:
+    stop_event = threading.Event()
+    installed = _install_signal_handlers(stop_event)
+    print(
+        "[watch] 已启动，每 " + str(config.interval_seconds) + " 秒同步一次；"
+        "按 Ctrl+C 优雅退出。"
+    )
+    try:
+        while not stop_event.is_set():
+            run_sync_guarded(config, dry_run=False)
+            if stop_event.is_set():
+                break
+            stop_event.wait(config.interval_seconds)
+    finally:
+        _restore_signal_handlers(installed)
+    print("[watch] 已退出")
+    return 0
+
+
+def _resolve_config_path(value: Optional[str]) -> Path:
+    if value:
+        return Path(value)
+    from_env = os.environ.get("OMNIDESK_SYNC_CONFIG", "").strip()
+    if from_env:
+        return Path(from_env)
+    raise ConfigError(
+        "未指定配置文件。请使用 --config PATH，或设置环境变量 OMNIDESK_SYNC_CONFIG。"
+    )
+
+
+def build_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(
+        description="OmniDesk 离线优先三方增量同步客户端（Windows / macOS / Linux）。",
+        epilog="配置文件与状态文件包含访问凭证或设备状态，均不应提交到 Git。",
+    )
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--once", action="store_true", help="执行一次同步后退出（默认）")
+    mode.add_argument("--watch", action="store_true", help="常驻运行，按 interval_seconds 循环同步")
+    mode.add_argument("--status", action="store_true", help="只读取状态文件，输出上次同步与冲突摘要")
+    parser.add_argument("--dry-run", action="store_true", help="只计算并打印变更计划，不写盘、不发 POST")
+    parser.add_argument(
+        "--config",
+        metavar="PATH",
+        help="配置文件路径；省略时读取环境变量 OMNIDESK_SYNC_CONFIG",
+    )
+    return parser
+
+
+def main(argv: Optional[List[str]] = None) -> int:
+    parser = build_parser()
+    args = parser.parse_args(argv)
+    try:
+        config = load_config(_resolve_config_path(args.config))
+    except ConfigError as exc:
+        print("[config_error] " + str(exc))
+        return 1
+
+    if args.status:
+        return run_status(config)
+    if args.watch:
+        return run_watch(config)
+    return run_sync_guarded(config, dry_run=args.dry_run)
+
+
+if __name__ == "__main__":
+    sys.exit(main())
