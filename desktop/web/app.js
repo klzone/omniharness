@@ -805,14 +805,18 @@
     state.filesLoaded = true;
     var materials = $("files-materials");
     var writing = $("files-writing");
+    var deliverables = $("files-deliverables");
     if (materials) materials.textContent = "正在读取素材…";
     if (writing) writing.textContent = "正在读取写作目录…";
+    if (deliverables) deliverables.textContent = "正在读取交付物…";
     var results = await Promise.allSettled([
       request("GET", "/api/files/list?scope=materials"),
-      request("GET", "/api/files/list?scope=writing")
+      request("GET", "/api/files/list?scope=writing"),
+      request("GET", "/api/files/list?scope=deliverables")
     ]);
     var materialItems = [];
     var writingItems = [];
+    var deliverableItems = [];
     if (results[0].status === "fulfilled") {
       materialItems = Array.isArray(results[0].value.items) ? results[0].value.items : [];
     } else if (results[0].reason && results[0].reason.status !== 401) {
@@ -823,6 +827,12 @@
     } else if (results[1].reason && results[1].reason.status !== 401) {
       showToast("写作目录加载失败：" + results[1].reason.message, "error");
     }
+    if (results[2].status === "fulfilled") {
+      deliverableItems = Array.isArray(results[2].value.items) ? results[2].value.items : [];
+    } else if (results[2].reason && results[2].reason.status !== 401) {
+      showToast("交付物加载失败：" + results[2].reason.message, "error");
+    }
+    renderFiles("files-deliverables", "deliverables", deliverableItems);
     renderFiles("files-materials", "materials", materialItems);
     renderFiles("files-writing", "writing", writingItems);
     await loadSyncOverview();

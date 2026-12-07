@@ -203,3 +203,42 @@ def test_upload_target_outside_rejected(files_env, tmp_path: Path) -> None:
     assert payload["error"]["code"] == "invalid_argument"
     assert not (tmp_path / "evil.md").exists()
     assert not (tmp_path / "materials" / ".." / "evil.md").exists()
+
+
+def test_deliverables_list_and_download(files_env) -> None:
+    harness, client = files_env
+    workspace = Path(harness.app.config.paths.workspace_roots[0])
+    (workspace / "演示.pptx").write_bytes(b"pptx-bytes")
+    (workspace / "答辩.md").write_bytes(b"# notes")
+    (workspace / "sub").mkdir()
+    (workspace / "sub" / "report.pdf").write_bytes(b"%PDF")
+    (workspace / "run.sh").write_bytes(b"echo hi")
+    (workspace / ".hidden.pptx").write_bytes(b"hidden")
+
+    status, payload, _headers = client.request("GET", "/api/files/list?scope=deliverables")
+    assert status == 200
+    names = sorted(item["rel_path"] for item in payload["items"])
+    assert names == ["sub/report.pdf", "演示.pptx", "答辩.md"]
+
+    status, raw, headers = _raw(
+        harness,
+        client,
+        "/api/files/download?" + urlencode({"scope": "deliverables", "path": "演示.pptx"}),
+    )
+    assert status == 200
+    assert raw == b"pptx-bytes"
+    assert "attachment" in headers.get("content-disposition", "")
+
+    status, _raw_bytes, _h = _raw(
+        harness,
+        client,
+        "/api/files/download?" + urlencode({"scope": "deliverables", "path": "run.sh"}),
+    )
+    assert status == 403
+
+    status, _raw_bytes, _h = _raw(
+        harness,
+        client,
+        "/api/files/download?" + urlencode({"scope": "deliverables", "path": "../outside.pptx"}),
+    )
+    assert status in (403, 400)

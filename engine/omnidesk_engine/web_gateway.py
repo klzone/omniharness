@@ -108,8 +108,12 @@ CATEGORY_SCHEMA = "omnidesk.profile-categories.v1"
 
 FILES_MAX_FILE_BYTES = UPLOAD_MAX_FILE_BYTES
 FILES_MAX_BODY_BYTES = UPLOAD_MAX_BODY_BYTES
-FILES_LIST_SCOPES = ("materials", "writing")
-FILES_DOWNLOAD_SCOPES = ("materials", "writing", "knowledge")
+FILES_LIST_SCOPES = ("materials", "writing", "deliverables")
+FILES_DOWNLOAD_SCOPES = ("materials", "writing", "knowledge", "deliverables")
+DELIVERABLE_SUFFIXES = (
+    ".pptx", ".ppt", ".docx", ".doc", ".pdf", ".md", ".txt",
+    ".xlsx", ".xls", ".csv", ".png", ".jpg", ".jpeg", ".zip",
+)
 UPLOAD_BLOCKED_SUFFIXES = (
     ".sh",
     ".bat",
@@ -1450,6 +1454,9 @@ class GatewayRequestHandler(BaseHTTPRequestHandler):
             raise GatewayError(400, "invalid_argument", "scope 必须是字符串")
         if scope not in allowed:
             raise GatewayError(400, "invalid_argument", "该 scope 不支持文件操作：" + scope)
+        if scope == "deliverables":
+            roots = self.app.config.paths.workspace_roots
+            return Path(roots[0]) if roots else None
         return resolve_scope_root(self.app.config.paths, scope)
 
     def _files_list(self, query: str) -> None:
@@ -1459,7 +1466,15 @@ class GatewayRequestHandler(BaseHTTPRequestHandler):
         if root is None or not root.is_dir():
             self._send_json(200, {"items": []})
             return
-        self._send_json(200, {"items": build_manifest(root, scope)})
+        items = build_manifest(root, scope)
+        if scope == "deliverables":
+            items = [
+                item for item in items
+                if Path(item["rel_path"]).suffix.lower() in DELIVERABLE_SUFFIXES
+            ]
+            items.sort(key=lambda item: float(item.get("mtime") or 0), reverse=True)
+            items = items[:100]
+        self._send_json(200, {"items": items})
 
     def _files_upload(self, body: Mapping[str, Any]) -> None:
         filename = body.get("filename")
@@ -1495,6 +1510,8 @@ class GatewayRequestHandler(BaseHTTPRequestHandler):
         root = self._files_scope_root(scope, FILES_DOWNLOAD_SCOPES)
         if root is None:
             raise GatewayError(400, "invalid_argument", "同步域未配置：" + scope)
+        if scope == "deliverables" and Path(rel_path).suffix.lower() not in DELIVERABLE_SUFFIXES:
+            raise GatewayError(403, "FORBIDDEN", "该文件类型不属于交付物")
         raw, sha256, _mtime = read_file_bytes(root, rel_path)
         self._send_bytes(
             200,
