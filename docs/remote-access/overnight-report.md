@@ -57,10 +57,9 @@
 
 ## 未验证事项与需用户 2 分钟收尾动作
 
-1. **Service Token 生产凭证（必须人工）**：Cloudflare Zero Trust 后台（Access → Service Auth → Service Tokens）创建 Service Token，并在 Access Application Policy 中放行该 token；Client ID/Secret 只显示一次，填入 Windows 端 sync-config.json（cf_client_id / cf_client_secret）与 Mac 端 gateway-config.json 的 cf_access.allowed_service_tokens（新增配置项，安全默认为空、不影响现有配置，按红线未擅自改生产配置）。建议片段：
-   {"cf_access": {"allowed_service_tokens": ["<你的-client-id>"]}}
+1. **Service Token 生产凭证（部分完成）**：token 已于 2026-12-07 08:38 创建。Mac 端 gateway-config.json 已加入该 Client ID（cf_access.allowed_service_tokens，0600 原子写，备份在 ~/.omnidesk/backups/），服务已重启且本机 /api/sync/manifest 返回 200，5 个业务域全部解析。剩余一步需在 Cloudflare 后台给 Access Application 增加 **Service Auth 策略**并放行该 token，否则边缘直接返回 403（已实测确认是策略未放行）。Client Secret 与 Windows 配置已写入 ~/.omnidesk/win-sync-config.json（0600，未入 Git），复制到 Windows 后按实际目录调整。
 2. **Windows 定时任务**：install-win-sync-task.ps1 按 PS 5.1 ScheduledTasks 模块编写，未在 Windows 实机执行（本机无 PowerShell）；首轮以 --dry-run 验证后再注册。
-3. **CF 生产通道**：Service Token 经 Cloudflare 边缘换 JWT 的链路只做了代码级检查与本地 Bearer 通道联测，未联机验证（需上述 token 就绪后一次 --once 即可验证）。
+3. **CF 生产通道**：Service Token 经 Cloudflare 边缘换 JWT 的链路只做了代码级检查与本地 Bearer 通道联测。公网实测请求已到达 Cloudflare 边缘，但 Access Application 未配置 Service Auth 策略，返回 403；补策略后跑一次 --once 即可完成联测。
 4. 15MB 上传上限测试采用 monkeypatch 加速 + 边界断言，未实际传输 15MB 文件（代码路径与 20MB sync 上传同构）。
 
 ## 交接提示

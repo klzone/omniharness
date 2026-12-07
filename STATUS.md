@@ -2110,4 +2110,4 @@ M desktop/src-tauri/src/model_settings.rs（阶段 A 并行改动，非本次）
 
 **验证（exec fact）：** pytest tests/gateway/ 150 passed（较 M1 前 +33）；node --check 通过；HTML 无重复 ID；M1/M5 无头验收 36/36 PASS（390×844 / 1280×800）；敏感词扫描仅命中 127.0.0.1 与 example.com 占位；com.omnidesk.web-gateway 已重启验活（HTTP 200、no-store、?v=20261207b、未授权 sync API 401）。
 
-**未验证/需人工（详 docs/remote-access/overnight-report.md）：** Cloudflare 后台创建 Service Token 并填入两端配置（生产配置按红线未动）；install-win-sync-task.ps1 未上 Windows 实机；CF 生产通道待 token 就绪后一次 --once 联测。
+**后续（详 docs/remote-access/overnight-report.md）：** Service Token 已创建，Mac 端 allowed_service_tokens 已配置并重启验活（本机 manifest 200、5 域正常），Windows 配置已生成于 ~/.omnidesk/win-sync-config.json（未入 Git）；尚需 Cloudflare 后台补 Service Auth 策略（当前公网请求被边缘 403），以及 Windows 实机安装定时任务与一次 --once 联测。
