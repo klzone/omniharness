@@ -1366,12 +1366,73 @@
     if (taskId === state.currentTask) renderMessages();
   }
 
+  function deriveWorkRecordTitle(prompt) {
+    var lines = String(prompt || "").split("\n").map(function (line) { return line.trim(); }).filter(Boolean);
+    var first = lines.length ? lines[0] : "工作记录";
+    first = first.replace(/^[#>*\-\s]+/, "").replace(/^问[:：]\s*/, "");
+    if (first.length > 60) first = first.slice(0, 60) + "…";
+    return first || "工作记录";
+  }
+
+  async function recordWorkEntry(prompt) {
+    var payload = {
+      title: deriveWorkRecordTitle(prompt),
+      body: prompt,
+      record_date: new Date().toISOString().slice(0, 10),
+      category: categoryLabelForKey(state.category) || "工作记录",
+      tags: ["工作记录"]
+    };
+    var result = await request("POST", "/api/work-records-create", payload);
+    return result.record || {};
+  }
+
+  function askContinueAfterRecord(prompt, workspace, record) {
+    openModal(function (modal) {
+      modal.appendChild(el("h2", null, "已记录到工作记录"));
+      modal.appendChild(el("p", null, (record.record_date || "") + " · " + (record.title || "今日记录")));
+      modal.appendChild(el("p", null, "要继续让 AI 处理这条记录吗？例如制作 PPT、整理要点或起草材料。"));
+      var actions = el("div", "od-modal-actions");
+      var skip = el("button", null, "仅记录");
+      skip.type = "button";
+      skip.addEventListener("click", closeModal);
+      var run = el("button", "primary", "继续执行");
+      run.type = "button";
+      run.addEventListener("click", function () {
+        closeModal();
+        submitEngineTask(prompt, workspace);
+      });
+      actions.appendChild(skip);
+      actions.appendChild(run);
+      modal.appendChild(actions);
+    });
+  }
+
   async function submitTask(event) {
     event.preventDefault();
     var workspace = getSelectedWorkspace();
     var prompt = $("prompt-input").value.trim();
     if (!workspace) { showToast("请先选择工作区", "error"); return; }
     if (!prompt) { showToast("请输入消息", "error"); return; }
+    if (state.category === "weekly") {
+      var recordButton = $("send-button");
+      recordButton.disabled = true;
+      try {
+        var record = await recordWorkEntry(prompt);
+        $("prompt-input").value = "";
+        await loadWorkRecords();
+        showToast("已记录到工作记录：" + (record.title || "今日记录"));
+        askContinueAfterRecord(prompt, workspace, record);
+      } catch (error) {
+        handleWriteError(error);
+      } finally {
+        recordButton.disabled = false;
+      }
+      return;
+    }
+    await submitEngineTask(prompt, workspace);
+  }
+
+  async function submitEngineTask(prompt, workspace) {
     // 幂等键：同一输入重发（弱网超时重试）复用；新输入换新（任务书任务 2）。
     var inputSignature = workspace + "\u0000" + prompt + "\u0000" + (state.currentSession ? state.currentSession.engine_session_id : "");
     if (!state.pendingIdem || state.pendingIdemSig !== inputSignature) {
