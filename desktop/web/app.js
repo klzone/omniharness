@@ -3,6 +3,7 @@
 
   var CURSOR_KEY = "omnidesk.sse.cursors.v1";
   var SESSION_CATEGORIES_KEY = "omnidesk.sessionCategories";
+  var COLLAPSED_CATEGORIES_KEY = "omnidesk.collapsedCategories";
   var TERMINAL = new Set(["succeeded", "failed", "cancelled", "interrupted", "unknown"]);
 
   var state = {
@@ -33,6 +34,10 @@
     categories: [],
     category: "plain",
     sessionCategories: loadSessionCategories(),
+    sessionQuery: "",
+    collapsedCategories: loadCollapsedCategories(),
+    collapsedReady: false,
+    categoriesLoaded: false,
     statuses: {},
     transcripts: {},
     resultTexts: {},
@@ -87,6 +92,23 @@
       localStorage.setItem(SESSION_CATEGORIES_KEY, JSON.stringify(state.sessionCategories));
     } catch (error) {
       // localStorage 不可用时只影响本机分类记忆。
+    }
+  }
+
+  function loadCollapsedCategories() {
+    try {
+      var value = JSON.parse(localStorage.getItem(COLLAPSED_CATEGORIES_KEY) || "[]");
+      return Array.isArray(value) ? value : [];
+    } catch (error) {
+      return [];
+    }
+  }
+
+  function saveCollapsedCategories() {
+    try {
+      localStorage.setItem(COLLAPSED_CATEGORIES_KEY, JSON.stringify(state.collapsedCategories));
+    } catch (error) {
+      // localStorage 不可用时只影响折叠记忆。
     }
   }
 
@@ -299,6 +321,7 @@
       }) : [];
       if (!categories.length) throw new Error("分类清单为空");
       state.categories = categories;
+      state.categoriesLoaded = true;
       populateCategories();
     } catch (error) {
       state.categories = [];
@@ -480,6 +503,15 @@
     var total = 0;
     // 分类优先：会话跨工作区合并，再按 profile 分类顺序展示。
     var categories = state.categories.length ? state.categories : [{ key: "plain", label: "未分类" }];
+    var query = state.sessionQuery.trim().toLowerCase();
+    if (!state.collapsedReady && state.categoriesLoaded) {
+      var savedCollapsed = null;
+      try { savedCollapsed = localStorage.getItem(COLLAPSED_CATEGORIES_KEY); } catch (error) {}
+      if (savedCollapsed === null && window.matchMedia("(max-width: 767.98px)").matches) {
+        state.collapsedCategories = categories.map(function (category) { return category.key; });
+      }
+      state.collapsedReady = true;
+    }
     var buckets = [];
     var bucketsByKey = {};
     categories.forEach(function (category) {
@@ -503,12 +535,14 @@
     state.sessions.forEach(function (group) {
       var sessions = Array.isArray(group.sessions) ? group.sessions : [];
       sessions.forEach(function (session) {
+        var title = sessionDisplayName(session);
+        if (query && title.toLowerCase().indexOf(query) === -1) return;
         bucketFor(sessionCategoryKey(session)).sessions.push(session);
         total += 1;
       });
     });
 
-    function appendSessionItem(session) {
+    function buildSessionItem(session) {
       var item = el("button", "side-item");
       item.type = "button";
       var title = el("span", "item-title", sessionDisplayName(session));
@@ -535,15 +569,36 @@
         recoverSession(true);
         loadSessionTasks(session);
       });
-      root.appendChild(item);
+      return item;
     }
 
     buckets.forEach(function (bucket) {
       if (!bucket.sessions.length) return;
-      root.appendChild(el("div", "side-group-label", bucket.label));
-      bucket.sessions.forEach(appendSessionItem);
+      var collapsed = query ? false : state.collapsedCategories.indexOf(bucket.key) >= 0;
+      var header = el("button", "side-group-toggle");
+      header.type = "button";
+      header.setAttribute("aria-expanded", collapsed ? "false" : "true");
+      header.appendChild(el("span", "chevron", collapsed ? "▸" : "▾"));
+      header.appendChild(el("span", "group-label", bucket.label));
+      header.appendChild(el("span", "group-count", String(bucket.sessions.length)));
+      header.addEventListener("click", function () {
+        if (state.sessionQuery) {
+          state.sessionQuery = "";
+          var searchInput = $("session-search");
+          if (searchInput) searchInput.value = "";
+        }
+        var index = state.collapsedCategories.indexOf(bucket.key);
+        if (index >= 0) state.collapsedCategories.splice(index, 1);
+        else state.collapsedCategories.push(bucket.key);
+        saveCollapsedCategories();
+        renderSessions();
+      });
+      root.appendChild(header);
+      var items = el("div", "side-group-items" + (collapsed ? " collapsed" : ""));
+      bucket.sessions.forEach(function (session) { items.appendChild(buildSessionItem(session)); });
+      root.appendChild(items);
     });
-    if (!total) root.appendChild(el("div", "side-empty", "暂无会话"));
+    if (!total) root.appendChild(el("div", "side-empty", query ? "没有匹配的会话" : "暂无会话"));
     var sessionCount = $("session-count");
     if (sessionCount) sessionCount.textContent = String(total);
   }
@@ -2070,6 +2125,10 @@
       state.category = $("category-select").value || "plain";
     });
     on("composer", "submit", submitTask);
+    on("session-search", "input", function () {
+      state.sessionQuery = $("session-search").value || "";
+      renderSessions();
+    });
     on("prompt-input", "keydown", function (event) {
       if (event.key === "Enter" && !event.shiftKey && !event.isComposing) {
         event.preventDefault();

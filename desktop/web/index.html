@@ -4,8 +4,8 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>OmniDesk 远程工作台</title>
-  <link rel="stylesheet" href="/style.css?v=20261207h">
-  <script src="/app.js?v=20261207h" defer></script>
+  <link rel="stylesheet" href="/style.css?v=20261207i">
+  <script src="/app.js?v=20261207i" defer></script>
 </head>
 <body>
   <!-- 启动过渡视图：等待 /api/auth/csrf 确认身份，避免公网通道闪现或误停在 Token 表单 -->
@@ -98,13 +98,14 @@
           <button id="panel-new-button" class="round-btn sm accent" type="button" aria-label="新建会话">+</button>
           <button id="panel-collapse-button" class="round-btn sm desktop-only" type="button" aria-label="收起左栏">&lt;</button>
         </div>
+        <input id="session-search" class="session-search sunken-input" type="search" placeholder="搜索会话…" autocomplete="off">
         <div id="sessions-list" class="side-list"></div>
-        <div class="panel-divider"></div>
-        <div class="panel-head sub">
+        <div class="panel-divider mobile-hide"></div>
+        <div class="panel-head sub mobile-hide">
           <span class="panel-title">重点任务</span>
           <button id="goto-tasks-button" class="quiet" type="button">全部 ›</button>
         </div>
-        <div id="priority-tasks" class="side-list compact"></div>
+        <div id="priority-tasks" class="side-list compact mobile-hide"></div>
       </aside>
       <button id="panel-expand-button" class="panel-expand-handle" type="button" aria-label="展开左栏" hidden>&gt;</button>
 

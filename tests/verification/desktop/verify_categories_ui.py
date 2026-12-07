@@ -190,7 +190,7 @@ def open_page(browser, viewport):
     page.goto(BASE_URL + "/", wait_until="load")
     wait_for(page, "document.getElementById('app-view').hidden === false")
     wait_for(page, "document.querySelectorAll('#category-select option').length === 4")
-    wait_for(page, "document.querySelectorAll('#sessions-list .side-group-label').length === 2")
+    wait_for(page, "document.querySelectorAll('#sessions-list .side-group-toggle').length === 2")
     return context, page
 
 
@@ -204,10 +204,32 @@ def check_categories(page, prefix):
     check(prefix + "_option_labels", labels == ["未分类", "工作记录", "文案写作", "项目跟进"], labels)
     check(prefix + "_option_values", keys == ["plain", "weekly", "writing", "project"], keys)
 
-    headings = page.locator("#sessions-list .side-group-label").all_text_contents()
+    headings = page.locator("#sessions-list .side-group-toggle .group-label").all_text_contents()
     check(prefix + "_group_headings", headings == ["工作记录", "文案写作"], headings)
-    side_text = page.locator("#sessions-list").inner_text()
-    check(prefix + "_group_members", "工作记录\nB" in side_text and "文案写作\nA" in side_text, side_text)
+    if prefix == "desktop":
+        visible_titles = page.locator("#sessions-list .side-item:visible .item-title").all_text_contents()
+        check(prefix + "_group_members", sorted(visible_titles) == ["A", "B"], visible_titles)
+    else:
+        page.locator("#drawer-button").click()
+        wait_for(page, "document.getElementById('side-panel').classList.contains('open')")
+        collapsed = page.locator("#sessions-list .side-group-items.collapsed").count()
+        items = page.locator("#sessions-list .side-item:visible").count()
+        check(
+            prefix + "_collapsed_by_default",
+            collapsed == 2 and items == 0,
+            "collapsed=%d items=%d" % (collapsed, items),
+        )
+        page.locator("#sessions-list .side-group-toggle").filter(has_text="工作记录").click()
+        wait_for(page, "document.querySelectorAll('#sessions-list .side-group-items:not(.collapsed)').length === 1")
+        check(prefix + "_expand_group", page.locator("#sessions-list").inner_text().find("B") >= 0)
+        check(prefix + "_priority_hidden", page.locator("#priority-tasks").is_hidden())
+    page.locator("#session-search").fill("A")
+    wait_for(page, "document.querySelectorAll('#sessions-list .side-group-toggle').length === 1")
+    check(prefix + "_search_filters", page.locator("#sessions-list .group-label").inner_text() == "文案写作")
+    page.locator("#session-search").fill("不存在的会话")
+    wait_for(page, "document.querySelector('#sessions-list .side-empty') !== null")
+    check(prefix + "_search_empty", "没有匹配的会话" in page.locator("#sessions-list").inner_text())
+    page.locator("#session-search").fill("")
     check(
         prefix + "_workspace_hidden",
         page.locator("#workspace-capsule").is_hidden()
