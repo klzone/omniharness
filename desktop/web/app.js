@@ -1101,9 +1101,10 @@
     });
     ordered.forEach(function (record, index) {
       var block = el("div", "session-task");
+      var label = index === 0 ? sessionDisplayName(session) : ("任务 " + shortId(record.omni_task_id));
       var userRow = el("div", "message user");
       userRow.appendChild(el("div", "role", "你"));
-      userRow.appendChild(el("div", "body", record.intent || shortId(record.omni_task_id)));
+      userRow.appendChild(el("div", "body", label));
       block.appendChild(userRow);
 
       var metaRow = el("div", "session-task-meta");
@@ -1126,8 +1127,10 @@
           body.innerHTML = renderMarkdown(text);
           engineRow.appendChild(body);
           block.appendChild(engineRow);
-        } else {
+        } else if (text === undefined) {
           ensureSessionResult(record.omni_task_id);
+        } else {
+          block.appendChild(el("div", "empty-note", "该任务没有可读取的结果全文"));
         }
       }
       root.appendChild(block);

@@ -36,7 +36,6 @@ SESSION_TASKS = [
     {
         "omni_task_id": "omni-h1",
         "state": "已完成",
-        "intent": "请整理周报",
         "created_at": NOW - 300,
         "state_since": NOW - 200,
         "engine_session_id": "sess-1",
@@ -187,7 +186,8 @@ def click_session(page, mobile):
 def check_session_view(page, prefix):
     check(prefix + "_title", page.locator("#conversation-title").inner_text() == "周报整理")
     messages = page.locator("#messages").inner_text()
-    check(prefix + "_user_intent", "请整理周报" in messages, messages)
+    user_body = page.locator("#messages .message.user .body").first.inner_text()
+    check(prefix + "_user_title", user_body == "周报整理", user_body)
     check(prefix + "_result_markdown", "已整理" in messages, messages)
     check(prefix + "_state_pill", page.locator("#messages .state-pill").first.inner_text() == "已完成")
     check(prefix + "_session_task_requested", SESSION_TASK_REQUESTS >= 1, str(SESSION_TASK_REQUESTS))
