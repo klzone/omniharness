@@ -4,8 +4,8 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>OmniDesk 远程工作台</title>
-  <link rel="stylesheet" href="/style.css?v=20261207b">
-  <script src="/app.js?v=20261207b" defer></script>
+  <link rel="stylesheet" href="/style.css?v=20261207c">
+  <script src="/app.js?v=20261207c" defer></script>
 </head>
 <body>
   <!-- 启动过渡视图：等待 /api/auth/csrf 确认身份，避免公网通道闪现或误停在 Token 表单 -->
@@ -64,7 +64,7 @@
           <span class="capsule-label">工作区</span>
           <select id="workspace-select" class="capsule-select"><option value="">默认工作区</option></select>
         </div>
-        <div class="capsule sunken-capsule" title="模型">
+        <div id="model-capsule" class="capsule sunken-capsule" title="模型">
           <select id="model-select" class="capsule-select bare"><option value="">跟随会话</option></select>
         </div>
         <button id="init-button" class="ghost hidden-init" type="button">初始化引擎</button>

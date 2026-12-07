@@ -59,8 +59,12 @@ def test_update_preserves_unknown_fields(tmp_path: Path) -> None:
 
 def test_transition_rejects_illegal_jump(tmp_path: Path) -> None:
     task = gateway_tasks.create_task(str(tmp_path), {"title": "t"})
+    completed = gateway_tasks.transition_task(
+        str(tmp_path), task["id"], "已完成", note=None, expected_sha256=None
+    )
+    assert completed["state"] == "已完成"
     with pytest.raises(gateway_tasks.TaskStoreError) as excinfo:
-        gateway_tasks.transition_task(str(tmp_path), task["id"], "已完成", note=None, expected_sha256=None)
+        gateway_tasks.transition_task(str(tmp_path), task["id"], "进行中", note=None, expected_sha256=None)
     assert "非法" in str(excinfo.value)
 
 

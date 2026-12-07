@@ -126,7 +126,12 @@ def test_task_transition_illegal_over_http(tmp_path, fake) -> None:
         status, payload, _ = client.request(
             "POST", "/api/task-items/" + task_id + "/transition", {"to_state": "已完成"}
         )
+        assert status == 200
+        status, payload, _ = client.request(
+            "POST", "/api/task-items/" + task_id + "/transition", {"to_state": "进行中"}
+        )
         assert status == 400
+        assert "非法" in payload["error"]["message"]
     finally:
         harness.close()
 

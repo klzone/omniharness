@@ -986,6 +986,8 @@ def resolve_route(segments: list[str]) -> Optional[_Route]:
             return _Route("session-recover", frozenset({"POST"}), {"session_id": session_id})
         if segments[3] == "fork":
             return _Route("session-fork", frozenset({"POST"}), {"session_id": session_id})
+        if segments[3] == "tasks":
+            return _Route("session-tasks", frozenset({"GET"}), {"session_id": session_id})
     return None
 
 
@@ -1565,6 +1567,9 @@ class GatewayRequestHandler(BaseHTTPRequestHandler):
         if kind == "sessions":
             self._list_sessions(query)
             return
+        if kind == "session-tasks":
+            self._session_tasks(route.args["session_id"])
+            return
         if kind == "bootstrap":
             self._bootstrap()
             return
@@ -1959,6 +1964,16 @@ class GatewayRequestHandler(BaseHTTPRequestHandler):
                 raise GatewayError(400, "invalid_argument", "cwd 不能为空")
             params["cwd"] = self._require_workspace(cwd)
         self._send_json(200, self.app.service.request("omni.list_sessions", params))
+
+    def _session_tasks(self, session_id: str) -> None:
+        data = self.app.service.request("omni.list_task_records", {"limit": 200})
+        records = data.get("records") if isinstance(data, Mapping) else None
+        matched = [
+            record
+            for record in (records or [])
+            if isinstance(record, Mapping) and record.get("engine_session_id") == session_id
+        ]
+        self._send_json(200, {"records": matched, "total": len(matched)})
 
     def _bootstrap(self) -> None:
         cfg = self.app.config

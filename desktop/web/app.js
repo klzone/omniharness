@@ -11,8 +11,11 @@
     appVisible: false,
     currentSession: null,
     currentTask: null,
+    currentView: "chat",
     sessions: [],
     tasks: [],
+    sessionTasks: {},
+    sessionResultAttempts: {},
     workRecords: [],
     taskItems: [],
     kbNotes: [],
@@ -319,6 +322,8 @@
         item.addEventListener("click", function () {
           state.currentSession = session;
           state.currentTask = null;
+          closeDrawer();
+          switchView("chat");
           updateHeader();
           renderSessions();
           renderTasks();
@@ -328,7 +333,8 @@
           renderPending();
           var recoverBtn = $("recover-session-button");
           if (recoverBtn) recoverBtn.disabled = false;
-          recoverSession();
+          recoverSession(true);
+          loadSessionTasks(session);
         });
         root.appendChild(item);
       });
@@ -377,7 +383,7 @@
     return "";
   }
 
-  async function recoverSession() {
+  async function recoverSession(silent) {
     var session = state.currentSession;
     if (!session) return;
     var body = {};
@@ -397,9 +403,28 @@
       session.resume_status = "resumed";
       renderSessions();
       updateHeader();
-      showToast("会话已恢复");
+      if (!silent) showToast("会话已恢复");
     } catch (error) {
-      showToast("恢复会话失败：" + error.message, "error");
+      if (error.status !== 401) showToast("恢复会话失败：" + error.message, "error");
+    }
+  }
+
+  async function loadSessionTasks(session) {
+    var sessionId = session && session.engine_session_id;
+    if (!sessionId) return;
+    var failure = null;
+    try {
+      var data = await request("GET", "/api/sessions/" + encodeURIComponent(sessionId) + "/tasks");
+      state.sessionTasks[sessionId] = Array.isArray(data.records) ? data.records : [];
+    } catch (error) {
+      failure = error;
+      state.sessionTasks[sessionId] = state.sessionTasks[sessionId] || [];
+    }
+    if (failure && failure.status !== 401) {
+      showToast("读取会话任务失败：" + failure.message, "error");
+    }
+    if (state.currentSession && state.currentSession.engine_session_id === sessionId) {
+      renderMessages();
     }
   }
 
@@ -819,6 +844,14 @@
     var card = el("div", "detail-card");
     card.appendChild(detailBackButton(root));
     var actions = el("div", "detail-actions");
+    if (task.active !== false && ["已完成", "已取消", "已搁置"].indexOf(task.state) < 0) {
+      var completeBtn = el("button", "accent", "完成任务");
+      completeBtn.type = "button";
+      completeBtn.addEventListener("click", function () {
+        transitionTaskItem(task.id, "已完成", task.sha256);
+      });
+      actions.appendChild(completeBtn);
+    }
     var editBtn = el("button", "accent", "编辑");
     editBtn.type = "button";
     editBtn.addEventListener("click", function () { openTaskEditModal(task); });
@@ -933,8 +966,10 @@
       var status = state.statuses[state.currentTask];
       subtitle.textContent = status ? (status.status + " · seq " + status.last_event_seq) : "等待状态";
     } else if (state.currentSession) {
-      title.textContent = "会话 " + shortId(state.currentSession.engine_session_id);
-      subtitle.textContent = (state.currentSession.workspace_label || "工作区") + " · " + (state.currentSession.resume_status || "unverified");
+      title.textContent = sessionDisplayName(state.currentSession);
+      var meta = [state.currentSession.workspace_label || "工作区"];
+      if (state.currentSession.updated_at) meta.push(formatSessionTime(state.currentSession.updated_at));
+      subtitle.textContent = meta.join(" · ");
     } else {
       title.textContent = "新任务";
       subtitle.textContent = "选择会话或直接发送消息";
@@ -1014,7 +1049,8 @@
     root.textContent = "";
     var id = state.currentTask;
     if (!id) {
-      root.appendChild(el("div", "empty-note", "从左侧选择会话或新建任务。"));
+      if (state.currentSession) renderSessionMessages(root);
+      else root.appendChild(el("div", "empty-note", "从左侧选择会话或新建任务。"));
       return;
     }
     var messages = state.transcripts[id] || [];
@@ -1039,6 +1075,76 @@
       root.appendChild(row);
     });
     root.scrollTop = root.scrollHeight;
+  }
+
+  function renderSessionMessages(root) {
+    var session = state.currentSession;
+    var sessionId = session.engine_session_id;
+    var head = el("div", "session-head");
+    head.appendChild(el("h2", null, sessionDisplayName(session)));
+    var meta = [session.workspace_label || "工作区"];
+    if (session.updated_at) meta.push(formatSessionTime(session.updated_at));
+    head.appendChild(el("div", "session-meta", meta.join(" · ")));
+    root.appendChild(head);
+
+    var records = state.sessionTasks[sessionId];
+    if (!records) {
+      root.appendChild(el("div", "empty-note", "正在读取会话任务…"));
+      return;
+    }
+    if (!records.length) {
+      root.appendChild(el("div", "empty-note", "该会话还没有任务记录"));
+      return;
+    }
+    var ordered = records.slice().sort(function (left, right) {
+      return Number(right.created_at || 0) - Number(left.created_at || 0);
+    });
+    ordered.forEach(function (record, index) {
+      var block = el("div", "session-task");
+      var userRow = el("div", "message user");
+      userRow.appendChild(el("div", "role", "你"));
+      userRow.appendChild(el("div", "body", record.intent || shortId(record.omni_task_id)));
+      block.appendChild(userRow);
+
+      var metaRow = el("div", "session-task-meta");
+      metaRow.appendChild(el("span", "state-pill", record.state || "unknown"));
+      if (record.created_at) metaRow.appendChild(el("span", "item-meta", formatSessionTime(record.created_at)));
+      if (index > 0) {
+        var openButton = el("button", "quiet sm", "打开任务");
+        openButton.type = "button";
+        openButton.addEventListener("click", function () { selectTask(record.omni_task_id); });
+        metaRow.appendChild(openButton);
+      }
+      block.appendChild(metaRow);
+
+      if (index === 0) {
+        var text = state.resultTexts[record.omni_task_id];
+        if (text) {
+          var engineRow = el("div", "message assistant");
+          engineRow.appendChild(el("div", "role", "引擎"));
+          var body = el("div", "body md-body");
+          body.innerHTML = renderMarkdown(text);
+          engineRow.appendChild(body);
+          block.appendChild(engineRow);
+        } else {
+          ensureSessionResult(record.omni_task_id);
+        }
+      }
+      root.appendChild(block);
+    });
+    root.scrollTop = root.scrollHeight;
+  }
+
+  function ensureSessionResult(taskId) {
+    if (!taskId || state.resultTexts[taskId] !== undefined) return;
+    if (state.sessionResultAttempts[taskId]) return;
+    state.sessionResultAttempts[taskId] = true;
+    request("GET", "/api/tasks/" + encodeURIComponent(taskId) + "/result-text").then(function (result) {
+      state.resultTexts[taskId] = result.content || "";
+      if (!state.currentTask && state.currentSession) renderMessages();
+    }).catch(function (error) {
+      if (error.status !== 401) state.resultTexts[taskId] = "";
+    });
   }
 
   function scheduleRenderMessages() {
@@ -1272,6 +1378,7 @@
 
   function switchView(view) {
     if (VIEWS.indexOf(view) < 0) return;
+    state.currentView = view;
     VIEWS.forEach(function (v) {
       var section = $("view-" + v);
       if (section) section.classList.toggle("active", v === view);
@@ -1293,6 +1400,12 @@
     if (view === "tasks") renderTaskItems();
     if (view === "kb") renderKnowledge(state.kbNotes);
     if (view === "notes") renderWorkRecords();
+    applyModelCapsuleVisibility();
+  }
+
+  function applyModelCapsuleVisibility() {
+    var capsule = $("model-capsule");
+    if (capsule) capsule.hidden = state.currentView === "chat";
   }
 
   function openDrawer() {
@@ -1614,6 +1727,7 @@
   }
 
   function bind() {
+    applyModelCapsuleVisibility();
     function on(id, eventName, handler) {
       var node = $(id);
       if (node) node.addEventListener(eventName, handler);
@@ -1750,10 +1864,10 @@
 /* ==================== Stage 1 写操作（任务/随记/知识库） ==================== */
 
 var TASK_STATES_NEXT = {
-  "待确认": ["待开始", "已取消"],
-  "待开始": ["进行中", "已取消", "暂停"],
+  "待确认": ["待开始", "已取消", "已完成"],
+  "待开始": ["进行中", "已取消", "暂停", "已完成"],
   "进行中": ["已完成", "已取消", "暂停"],
-  "暂停": ["进行中", "已取消"],
+  "暂停": ["进行中", "已取消", "已完成"],
   "已完成": [],
   "已取消": []
 };
