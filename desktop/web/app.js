@@ -1601,19 +1601,20 @@
   async function analyzeWorklogEntry(prompt) {
     var workspace = getSelectedWorkspace();
     if (!workspace) return null;
-    var sessionId = state.currentSession && state.currentSession.engine_session_id
+    var contextSessionId = state.currentSession && state.currentSession.engine_session_id
       ? state.currentSession.engine_session_id
-      : state.classifierSessionId;
+      : null;
+    var sessionId = state.classifierSessionId;
     var createSession = !sessionId;
-    var analysisPrompt = "你是工作记录助手。只输出一个 JSON 对象，不要解释，不要执行任务。判断用户最新输入是新的工作记录，还是对上一轮工作的后续安排/指令。若是新工作记录：{\"kind\":\"record\",\"title\":\"不超过18个汉字，概括事实，不要照抄原文\"}。若为后续安排：{\"kind\":\"followup\",\"title\":\"不超过18个字的概括\"}。上下文：" + worklogContext(sessionId) + "。用户输入：" + prompt;
+    var analysisPrompt = "你是工作记录助手。只输出一个 JSON 对象，不要解释，不要执行任务。判断用户最新输入是新的工作记录，还是对上一轮工作的后续安排/指令。若是新工作记录：{\"kind\":\"record\",\"title\":\"不超过18个汉字，概括事实，不要照抄原文\"}。若为后续安排：{\"kind\":\"followup\",\"title\":\"不超过18个字的概括\"}。上下文：" + worklogContext(contextSessionId) + "。用户输入：" + prompt;
     var body = {
       workspace_dir: workspace,
       intent: "worklog-analyze",
       internal: true,
+      category: INTERNAL_CATEGORY,
       prompt_text: analysisPrompt
     };
     if (sessionId) body.engine_session_id = sessionId;
-    else body.category = INTERNAL_CATEGORY;
     var receipt;
     try {
       receipt = await request("POST", "/api/tasks", body);
@@ -1621,7 +1622,7 @@
       if (error.status === 401 || error.status === 403) throw error;
       return null;
     }
-    if (createSession && receipt && receipt.engine_session_id) {
+    if (receipt && receipt.engine_session_id && String(receipt.engine_session_id) !== String(sessionId || "")) {
       saveClassifierSessionId(String(receipt.engine_session_id));
     }
     var taskId = receipt && receipt.omni_task_id;
