@@ -4,8 +4,8 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>OmniDesk 远程工作台</title>
-  <link rel="stylesheet" href="/style.css?v=20261207c">
-  <script src="/app.js?v=20261207c" defer></script>
+  <link rel="stylesheet" href="/style.css?v=20261207d">
+  <script src="/app.js?v=20261207d" defer></script>
 </head>
 <body>
   <!-- 启动过渡视图：等待 /api/auth/csrf 确认身份，避免公网通道闪现或误停在 Token 表单 -->
@@ -63,6 +63,10 @@
         <div id="workspace-capsule" class="capsule sunken-capsule" title="工作区">
           <span class="capsule-label">工作区</span>
           <select id="workspace-select" class="capsule-select"><option value="">默认工作区</option></select>
+        </div>
+        <div class="capsule sunken-capsule" title="版本">
+          <span class="capsule-label">版本</span>
+          <select id="profile-select" class="capsule-select profile"><option value="">版本</option></select>
         </div>
         <div id="model-capsule" class="capsule sunken-capsule" title="模型">
           <select id="model-select" class="capsule-select bare"><option value="">跟随会话</option></select>
@@ -168,6 +172,9 @@
               <div class="composer-left">
                 <div class="capsule sunken-capsule mobile-workspace" title="工作区">
                   <select id="workspace-select-mobile" class="capsule-select bare"><option value="">默认工作区</option></select>
+                </div>
+                <div class="capsule sunken-capsule mobile-only" title="版本">
+                  <select id="profile-select-mobile" class="capsule-select profile"><option value="">版本</option></select>
                 </div>
                 <div class="capsule sunken-capsule" title="模型">
                   <select id="model-select-mobile" class="capsule-select bare"><option value="">跟随会话</option></select>

@@ -185,9 +185,10 @@ def click_session(page, mobile):
 
 def check_session_view(page, prefix):
     check(prefix + "_title", page.locator("#conversation-title").inner_text() == "周报整理")
+    check(prefix + "_no_duplicate_head", page.locator("#messages .session-head").count() == 0)
     messages = page.locator("#messages").inner_text()
     user_body = page.locator("#messages .message.user .body").first.inner_text()
-    check(prefix + "_user_title", user_body == "周报整理", user_body)
+    check(prefix + "_user_bubble", page.locator("#messages .message.user").count() == 1 and user_body == "周报整理", user_body)
     check(prefix + "_result_markdown", "已整理" in messages, messages)
     check(prefix + "_state_pill", page.locator("#messages .state-pill").first.inner_text() == "已完成")
     check(prefix + "_session_task_requested", SESSION_TASK_REQUESTS >= 1, str(SESSION_TASK_REQUESTS))

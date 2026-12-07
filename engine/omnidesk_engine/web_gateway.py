@@ -25,11 +25,12 @@ import secrets
 import signal
 import stat
 import sys
+import tempfile
 import threading
 import time
 import traceback
 from collections import deque
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from http.cookies import SimpleCookie
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -100,6 +101,9 @@ DEFAULT_RATE_LIMIT = 60
 SYNC_RATE_LIMIT = 240
 MAX_BODY_BYTES = 1_000_000
 HEARTBEAT_SECONDS = 15.0
+
+PROFILE_OPTIONS = (("omnidesk-base", "基础标准"), ("professional", "专业"))
+STANDARD_PROFILE = PROFILE_OPTIONS[0][0]
 
 FILES_MAX_FILE_BYTES = UPLOAD_MAX_FILE_BYTES
 FILES_MAX_BODY_BYTES = UPLOAD_MAX_BODY_BYTES
@@ -925,6 +929,10 @@ def resolve_route(segments: list[str]) -> Optional[_Route]:
         return _Route("knowledge-browse", frozenset({"GET"}))
     if segments == ["api", "models"]:
         return _Route("models", frozenset({"GET"}))
+    if segments == ["api", "profiles"]:
+        return _Route("profiles", frozenset({"GET"}))
+    if segments == ["api", "profiles", "select"]:
+        return _Route("profile-select", frozenset({"POST"}))
     if segments == ["api", "events"]:
         return _Route("events", frozenset({"GET"}))
     if len(segments) == 4 and segments[0] == "api" and segments[1] == "tasks":
@@ -1618,6 +1626,12 @@ class GatewayRequestHandler(BaseHTTPRequestHandler):
                 refresh = _parse_bool(values["refresh"][-1], "refresh")
             self._send_json(200, self.app.service.request("omni.list_models", {"refresh": refresh}))
             return
+        if kind == "profiles":
+            self._profiles()
+            return
+        if kind == "profile-select":
+            self._select_profile(body)
+            return
         if kind == "events":
             self._events(query)
             return
@@ -1985,6 +1999,26 @@ class GatewayRequestHandler(BaseHTTPRequestHandler):
             "workspaces": workspaces,
             "engine_initialized": self.app.service.initialized,
         })
+
+    def _profiles(self) -> None:
+        current = self.app.config.engine.profile
+        names = {name for name, _label in PROFILE_OPTIONS}
+        options = [
+            {"name": name, "label": label, "standard": name == STANDARD_PROFILE}
+            for name, label in PROFILE_OPTIONS
+        ]
+        self._send_json(200, {
+            "current": current,
+            "standard": STANDARD_PROFILE,
+            "options": options,
+            "saved_out_of_whitelist": current not in names,
+        })
+
+    def _select_profile(self, body: Mapping[str, Any]) -> None:
+        profile = body.get("profile")
+        if not isinstance(profile, str) or not profile.strip():
+            raise GatewayError(400, "invalid_argument", "profile 必须是字符串")
+        self._send_json(200, self.app.switch_engine_profile(profile.strip()))
 
     def _work_root(self) -> str:
         # 工作记录只读层的根 = 工作区白名单第一个根（与桌面宿主 WORK_DIR 语义一致）。
@@ -2394,6 +2428,80 @@ def build_initialize_params(config: GatewayConfig) -> dict[str, Any]:
     }
 
 
+def persist_engine_profile(config_path: str, profile: str) -> None:
+    """把 engine.dsh.profile 原子写回网关配置；先备份原文件，权限固定 0600。"""
+    path = Path(config_path)
+    parent = path.parent
+    try:
+        raw = path.read_bytes()
+        data = json.loads(raw.decode("utf-8"))
+    except (OSError, UnicodeDecodeError, json.JSONDecodeError) as exc:
+        raise GatewayError(500, "PROFILE_SAVE_FAILED", "无法读取网关配置：" + str(exc)) from exc
+    if not isinstance(data, dict):
+        raise GatewayError(500, "PROFILE_SAVE_FAILED", "网关配置顶层必须是 JSON 对象")
+    engine = data.get("engine")
+    if not isinstance(engine, dict):
+        raise GatewayError(500, "PROFILE_SAVE_FAILED", "网关配置缺少 engine 对象")
+    dsh = engine.get("dsh")
+    if not isinstance(dsh, dict):
+        raise GatewayError(500, "PROFILE_SAVE_FAILED", "网关配置缺少 engine.dsh 对象")
+
+    stamp = time.strftime("%Y%m%d-%H%M%S", time.localtime())
+    backup = parent / (path.name + ".bak-" + stamp)
+    counter = 2
+    while backup.exists():
+        backup = parent / (path.name + ".bak-" + stamp + "-" + str(counter))
+        counter += 1
+    try:
+        fd = os.open(backup, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+        with os.fdopen(fd, "wb") as handle:
+            handle.write(raw)
+            handle.flush()
+            os.fsync(handle.fileno())
+        os.chmod(backup, 0o600)
+    except OSError as exc:
+        raise GatewayError(500, "PROFILE_SAVE_FAILED", "备份网关配置失败：" + str(exc)) from exc
+
+    dsh["profile"] = profile
+    temporary = ""
+    try:
+        fd, temporary = tempfile.mkstemp(prefix=".gateway-config-", suffix=".tmp", dir=str(parent))
+        with os.fdopen(fd, "w", encoding="utf-8") as handle:
+            json.dump(data, handle, ensure_ascii=False, indent=2)
+            handle.write("\n")
+            handle.flush()
+            os.fsync(handle.fileno())
+        os.chmod(temporary, 0o600)
+        os.replace(temporary, path)
+        temporary = ""
+        try:
+            directory_fd = os.open(parent, os.O_RDONLY)
+            try:
+                os.fsync(directory_fd)
+            finally:
+                os.close(directory_fd)
+        except OSError:
+            pass
+    except OSError as exc:
+        if temporary:
+            try:
+                os.unlink(temporary)
+            except OSError:
+                pass
+        raise GatewayError(500, "PROFILE_SAVE_FAILED", "写入网关配置失败：" + str(exc)) from exc
+
+
+def _profile_switch_error_message(error: Exception) -> str:
+    if isinstance(error, EngineCallError):
+        frame_error = error.frame.get("error")
+        if isinstance(frame_error, Mapping):
+            message = _string(frame_error.get("message"))
+            if message:
+                return message
+        return "引擎初始化失败"
+    return type(error).__name__ + ": " + str(error)
+
+
 def prepare_owner(state_dir: str, channel: str) -> None:
     """按宿主同款语义取得单实例登记。"""
     ensure_process_group()
@@ -2411,6 +2519,7 @@ class GatewayApplication:
     static: StaticFiles
     stop_event: threading.Event = field(default_factory=threading.Event)
     jwks: Optional[JwksCache] = None
+    _switch_lock: threading.Lock = field(default_factory=threading.Lock)
 
     def cf_jwks(self) -> Optional[JwksCache]:
         cf = self.config.cf_access
@@ -2437,6 +2546,71 @@ class GatewayApplication:
             self.config.paths.input_roots,
             reject_symlinks=self.config.paths.reject_symlinks,
         )
+
+    def switch_engine_profile(self, profile: str) -> dict[str, Any]:
+        """停旧引擎、按新 Profile 启新引擎，并把选择原子写回网关配置。"""
+        labels = dict(PROFILE_OPTIONS)
+        if profile not in labels:
+            raise GatewayError(400, "invalid_argument", "profile 不在允许清单内")
+        label = labels[profile]
+        with self._switch_lock:
+            old_config = self.config
+            old_service = self.service
+            new_config = replace(old_config, engine=replace(old_config.engine, profile=profile))
+            try:
+                old_service.request(
+                    "omni.shutdown",
+                    {"mode": "graceful", "grace_period_seconds": 5},
+                    timeout=15.0,
+                )
+            except Exception as exc:
+                _log("profile switch: old engine shutdown failed: " + type(exc).__name__ + ": " + str(exc))
+            try:
+                old_service._finalize()
+            except Exception as exc:
+                _log("profile switch: old engine finalize failed: " + type(exc).__name__ + ": " + str(exc))
+
+            new_service = GatewayEngineService(self.bus)
+            try:
+                new_service.request(
+                    "omni.initialize",
+                    build_initialize_params(new_config),
+                    timeout=60.0,
+                )
+            except Exception as exc:
+                message = _profile_switch_error_message(exc)
+                self._restore_engine(old_config)
+                raise GatewayError(
+                    503,
+                    "PROFILE_SWITCH_FAILED",
+                    "切换版本失败：" + message,
+                    detail={"profile": profile},
+                ) from exc
+
+            self.service = new_service
+            self.config = new_config
+            try:
+                persist_engine_profile(new_config.path, profile)
+            except GatewayError as exc:
+                exc.detail.update(
+                    {
+                        "profile": profile,
+                        "switched": True,
+                        "restarted": True,
+                        "hint": "引擎已切换，但配置文件未更新；重启网关后会回到旧版本。",
+                    }
+                )
+                raise
+            return {"profile": profile, "label": label, "restarted": True, "persisted": True}
+
+    def _restore_engine(self, config: GatewayConfig) -> None:
+        service = GatewayEngineService(self.bus)
+        try:
+            service.request("omni.initialize", build_initialize_params(config), timeout=60.0)
+        except Exception as exc:
+            _log("profile switch: rollback failed: " + _profile_switch_error_message(exc))
+        self.service = service
+        self.config = config
 
     def shutdown(self) -> None:
         self.stop_event.set()

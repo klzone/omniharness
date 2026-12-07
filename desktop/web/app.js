@@ -27,6 +27,8 @@
     taskItemsLoaded: false,
     worklogLoaded: false,
     models: [],
+    profiles: null,
+    profileCurrent: "",
     statuses: {},
     transcripts: {},
     resultTexts: {},
@@ -204,7 +206,7 @@
     setConnection("连接中", "working");
     var ready = await ensureEngine(true);
     if (!ready) setConnection("引擎不可用", "offline");
-    await Promise.allSettled([loadModels(), loadSessions(), loadTasks()]);
+    await Promise.allSettled([loadModels(), loadProfiles(), loadSessions(), loadTasks()]);
     loadWorkspaces();
     loadWorkRecords();
     loadTaskItems();
@@ -251,6 +253,95 @@
       populateModels();
     } catch (error) {
       if (error.status !== 401) $("model-select").disabled = true;
+    }
+  }
+
+  async function loadProfiles() {
+    try {
+      var data = await request("GET", "/api/profiles");
+      state.profiles = data;
+      state.profileCurrent = typeof data.current === "string" ? data.current : "";
+      populateProfiles();
+    } catch (error) {
+      state.profiles = null;
+      hideProfileSelects();
+    }
+  }
+
+  function profileSelects() {
+    return ["profile-select", "profile-select-mobile"].map($).filter(Boolean);
+  }
+
+  function hideProfileSelects() {
+    profileSelects().forEach(function (select) {
+      var capsule = select.closest(".capsule");
+      if (capsule) capsule.style.display = "none";
+    });
+  }
+
+  function populateProfiles() {
+    var data = state.profiles || {};
+    var options = Array.isArray(data.options) ? data.options : [];
+    var current = state.profileCurrent;
+    var names = options.map(function (option) { return option.name; });
+    profileSelects().forEach(function (select) {
+      select.textContent = "";
+      if (current && names.indexOf(current) === -1) {
+        var stale = el("option", null, "当前：" + current + "（不在清单）");
+        stale.value = current;
+        stale.disabled = true;
+        select.appendChild(stale);
+      }
+      options.forEach(function (option) {
+        if (!option || !option.name) return;
+        var node = el("option", null, option.label || option.name);
+        node.value = option.name;
+        select.appendChild(node);
+      });
+      if (current) select.value = current;
+      else if (data.standard) select.value = data.standard;
+      select.disabled = false;
+    });
+  }
+
+  function profileLabel(name) {
+    var data = state.profiles || {};
+    var options = Array.isArray(data.options) ? data.options : [];
+    for (var i = 0; i < options.length; i += 1) {
+      if (options[i] && options[i].name === name) return options[i].label || name;
+    }
+    return name;
+  }
+
+  function onProfileChange(id) {
+    if (!state.profileCurrent) return;
+    var select = $(id);
+    if (!select) return;
+    var next = select.value;
+    var previous = state.profileCurrent;
+    if (!next || next === previous) return;
+    var label = profileLabel(next);
+    profileSelects().forEach(function (node) { node.value = previous; });
+    confirmDialog("切换版本会重启引擎，正在运行的任务会中断。继续？", function () {
+      applyProfile(next, previous, label);
+    });
+  }
+
+  async function applyProfile(profile, previous, label) {
+    profileSelects().forEach(function (node) { node.disabled = true; });
+    try {
+      var result = await request("POST", "/api/profiles/select", { profile: profile });
+      state.profileCurrent = profile;
+      profileSelects().forEach(function (node) { node.value = profile; });
+      var actualLabel = result && result.label ? result.label : label;
+      showToast("已切换到 " + actualLabel + "，页面即将刷新");
+      setTimeout(function () { location.reload(); }, 600);
+    } catch (error) {
+      profileSelects().forEach(function (node) {
+        node.disabled = false;
+        node.value = previous;
+      });
+      showToast("切换失败：" + (error && error.message ? error.message : "未知错误"), "error");
     }
   }
 
@@ -1080,12 +1171,6 @@
   function renderSessionMessages(root) {
     var session = state.currentSession;
     var sessionId = session.engine_session_id;
-    var head = el("div", "session-head");
-    head.appendChild(el("h2", null, sessionDisplayName(session)));
-    var meta = [session.workspace_label || "工作区"];
-    if (session.updated_at) meta.push(formatSessionTime(session.updated_at));
-    head.appendChild(el("div", "session-meta", meta.join(" · ")));
-    root.appendChild(head);
 
     var records = state.sessionTasks[sessionId];
     if (!records) {
@@ -1807,6 +1892,9 @@
     on("fork-button", "click", forkSession);
     on("load-result-button", "click", loadResultText);
     on("model-select", "change", populateEfforts);
+    ["profile-select", "profile-select-mobile"].forEach(function (id) {
+      on(id, "change", function () { onProfileChange(id); });
+    });
     on("model-select-mobile", "change", function () {
       var mobileModel = $("model-select-mobile");
       var desktopModel = $("model-select");
