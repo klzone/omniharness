@@ -1590,7 +1590,7 @@
     var title = typeof value.title === "string" ? value.title.trim() : "";
     if (!title) return null;
     var chars = Array.from(title);
-    if (chars.length > 18) title = chars.slice(0, 18).join("");
+    if (chars.length > 28) title = chars.slice(0, 27).join("") + "…";
     return { kind: value.kind, title: title };
   }
 
@@ -1606,7 +1606,7 @@
       : null;
     var sessionId = state.classifierSessionId;
     var createSession = !sessionId;
-    var analysisPrompt = "你是工作记录助手。只输出一个 JSON 对象，不要解释，不要执行任务。判断用户最新输入是新的工作记录，还是对上一轮工作的后续安排/指令。若是新工作记录：{\"kind\":\"record\",\"title\":\"不超过18个汉字，概括事实，不要照抄原文\"}。若为后续安排：{\"kind\":\"followup\",\"title\":\"不超过18个字的概括\"}。上下文：" + worklogContext(contextSessionId) + "。用户输入：" + prompt;
+    var analysisPrompt = "你是工作记录助手。只输出一个 JSON 对象，不要解释，不要执行任务。判断用户最新输入是新的工作记录，还是对上一轮工作的后续安排/指令。若是新工作记录：{\"kind\":\"record\",\"title\":\"不超过24个汉字，概括事实，不要照抄原文\"}。若为后续安排：{\"kind\":\"followup\",\"title\":\"不超过24个字的概括\"}。上下文：" + worklogContext(contextSessionId) + "。用户输入：" + prompt;
     var body = {
       workspace_dir: workspace,
       intent: "worklog-analyze",
