@@ -115,6 +115,8 @@ class StubHandler(SimpleHTTPRequestHandler):
                 }
             })
         if path == "/api/tasks":
+            if payload.get("intent") == "worklog-analyze":
+                return self.json_response(404, {"error": {"code": "NOT_FOUND", "message": "analysis unavailable"}})
             TASK_REQUESTS.append(payload)
             return self.json_response(200, {
                 "omni_task_id": "omni-1",
@@ -158,7 +160,7 @@ def submit_as_weekly(page, prompt):
     page.locator("#prompt-input").fill(prompt)
     page.locator("#prompt-input").press("Enter")
     wait_for(page, "document.getElementById('od-modal-mask').hidden === false")
-    wait_for(page, "document.querySelector('#od-modal h2') && document.querySelector('#od-modal h2').textContent === '已记录到工作记录'")
+    wait_for(page, "document.querySelector('#od-modal h2') && document.querySelector('#od-modal h2').textContent === '已记录工作'")
 
 
 def test_viewport(browser, label, viewport):
@@ -173,14 +175,15 @@ def test_viewport(browser, label, viewport):
         check(label + "_record_body", WORKLOG_REQUESTS[0].get("body") == prompt, WORKLOG_REQUESTS[0].get("body"))
         check(label + "_record_category", WORKLOG_REQUESTS[0].get("category") == "工作记录", WORKLOG_REQUESTS[0].get("category"))
         modal_text = page.locator("#od-modal").inner_text()
-        check(label + "_modal_asks", "要继续让 AI 处理这条记录吗" in modal_text, modal_text)
+        check(label + "_modal_asks", "生成任务、收集素材、起草材料" in modal_text, modal_text)
+        check(label + "_modal_buttons", "仅记录" in modal_text and "继续处理" in modal_text, modal_text)
         page.locator("#od-modal button").filter(has_text="仅记录").click()
         wait_for(page, "document.getElementById('od-modal-mask').hidden === true")
         check(label + "_skip_no_task", len(TASK_REQUESTS) == 0, str(len(TASK_REQUESTS)))
 
         submit_as_weekly(page, prompt)
         check(label + "_worklog_second", len(WORKLOG_REQUESTS) == 2, str(len(WORKLOG_REQUESTS)))
-        page.locator("#od-modal button").filter(has_text="继续执行").click()
+        page.locator("#od-modal button").filter(has_text="继续处理").click()
         wait_for(page, "document.getElementById('od-modal-mask').hidden === true")
         wait_for(page, "document.getElementById('conversation-title').textContent.indexOf('任务') === 0")
         check(label + "_continue_submits_task", len(TASK_REQUESTS) == 1, str(len(TASK_REQUESTS)))

@@ -3,6 +3,8 @@
 
   var CURSOR_KEY = "omnidesk.sse.cursors.v1";
   var SESSION_CATEGORIES_KEY = "omnidesk.sessionCategories";
+  var CLASSIFIER_SESSION_KEY = "omnidesk.classifierSession";
+  var INTERNAL_CATEGORY = "__internal__";
   var COLLAPSED_CATEGORIES_KEY = "omnidesk.collapsedCategories";
   var TERMINAL = new Set(["succeeded", "failed", "cancelled", "interrupted", "unknown"]);
 
@@ -35,6 +37,8 @@
     categories: [],
     category: "plain",
     sessionCategories: loadSessionCategories(),
+    classifierSessionId: loadClassifierSessionId(),
+    worklogAnalyzing: false,
     sessionQuery: "",
     collapsedCategories: loadCollapsedCategories(),
     collapsedReady: false,
@@ -87,6 +91,23 @@
       return value && typeof value === "object" && !Array.isArray(value) ? value : {};
     } catch (error) {
       return {};
+    }
+  }
+
+  function loadClassifierSessionId() {
+    try {
+      return localStorage.getItem(CLASSIFIER_SESSION_KEY) || "";
+    } catch (error) {
+      return "";
+    }
+  }
+
+  function saveClassifierSessionId(sessionId) {
+    state.classifierSessionId = sessionId;
+    try {
+      localStorage.setItem(CLASSIFIER_SESSION_KEY, sessionId);
+    } catch (error) {
+      // localStorage 不可用时只影响后续分析复用，不影响当前判断。
     }
   }
 
@@ -487,8 +508,10 @@
         var sessionId = session && session.engine_session_id;
         if (!sessionId || state.categoryBackfillAttempted[sessionId]) return;
         var serverCategory = typeof session.category === "string" ? session.category.trim() : "";
+        if (serverCategory === INTERNAL_CATEGORY) return;
         if (serverCategory) return;
         var localCategory = state.sessionCategories[sessionId];
+        if (localCategory === INTERNAL_CATEGORY) return;
         if (typeof localCategory !== "string" || !localCategory) return;
         state.categoryBackfillAttempted[sessionId] = true;
         requests.push(
@@ -562,9 +585,11 @@
     state.sessions.forEach(function (group) {
       var sessions = Array.isArray(group.sessions) ? group.sessions : [];
       sessions.forEach(function (session) {
+        var categoryKey = sessionCategoryKey(session);
+        if (categoryKey === INTERNAL_CATEGORY) return;
         var title = sessionDisplayName(session);
         if (query && title.toLowerCase().indexOf(query) === -1) return;
-        bucketFor(sessionCategoryKey(session)).sessions.push(session);
+        bucketFor(categoryKey).sessions.push(session);
         total += 1;
       });
     });
@@ -1529,13 +1554,105 @@
     var lines = String(prompt || "").split("\n").map(function (line) { return line.trim(); }).filter(Boolean);
     var first = lines.length ? lines[0] : "工作记录";
     first = first.replace(/^[#>*\-\s]+/, "").replace(/^问[:：]\s*/, "");
-    if (first.length > 60) first = first.slice(0, 60) + "…";
+    var chars = Array.from(first);
+    if (chars.length > 18) first = chars.slice(0, 17).join("") + "…";
     return first || "工作记录";
   }
 
-  async function recordWorkEntry(prompt) {
+  function worklogContext(sessionId) {
+    var turns = sessionId ? state.sessionTurns[sessionId] : null;
+    if (!Array.isArray(turns) || !turns.length) {
+      var transcript = state.transcripts[state.currentTask || ""];
+      turns = Array.isArray(transcript) ? transcript : [];
+    }
+    var recent = turns.slice(-3).map(function (turn) {
+      var text = String((turn && turn.text) || "").trim();
+      var chars = Array.from(text);
+      if (chars.length > 300) text = chars.slice(0, 300).join("") + "…";
+      return ((turn && turn.role === "assistant") ? "助手：" : "用户：") + text;
+    });
+    return recent.length ? recent.join("\n") : "（无）";
+  }
+
+  function parseWorklogAnalysis(text) {
+    if (typeof text !== "string") return null;
+    var start = text.indexOf("{");
+    var end = text.lastIndexOf("}");
+    if (start < 0 || end <= start) return null;
+    var value;
+    try {
+      value = JSON.parse(text.slice(start, end + 1));
+    } catch (error) {
+      return null;
+    }
+    if (!value || typeof value !== "object") return null;
+    if (value.kind !== "record" && value.kind !== "followup") return null;
+    var title = typeof value.title === "string" ? value.title.trim() : "";
+    if (!title) return null;
+    var chars = Array.from(title);
+    if (chars.length > 18) title = chars.slice(0, 18).join("");
+    return { kind: value.kind, title: title };
+  }
+
+  function sleepMs(ms) {
+    return new Promise(function (resolve) { setTimeout(resolve, ms); });
+  }
+
+  async function analyzeWorklogEntry(prompt) {
+    var workspace = getSelectedWorkspace();
+    if (!workspace) return null;
+    var sessionId = state.currentSession && state.currentSession.engine_session_id
+      ? state.currentSession.engine_session_id
+      : state.classifierSessionId;
+    var createSession = !sessionId;
+    var analysisPrompt = "你是工作记录助手。只输出一个 JSON 对象，不要解释，不要执行任务。判断用户最新输入是新的工作记录，还是对上一轮工作的后续安排/指令。若是新工作记录：{\"kind\":\"record\",\"title\":\"不超过18个汉字，概括事实，不要照抄原文\"}。若为后续安排：{\"kind\":\"followup\",\"title\":\"不超过18个字的概括\"}。上下文：" + worklogContext(sessionId) + "。用户输入：" + prompt;
+    var body = {
+      workspace_dir: workspace,
+      intent: "worklog-analyze",
+      internal: true,
+      prompt_text: analysisPrompt
+    };
+    if (sessionId) body.engine_session_id = sessionId;
+    else body.category = INTERNAL_CATEGORY;
+    var receipt;
+    try {
+      receipt = await request("POST", "/api/tasks", body);
+    } catch (error) {
+      if (error.status === 401 || error.status === 403) throw error;
+      return null;
+    }
+    if (createSession && receipt && receipt.engine_session_id) {
+      saveClassifierSessionId(String(receipt.engine_session_id));
+    }
+    var taskId = receipt && receipt.omni_task_id;
+    if (!taskId) return null;
+    var deadline = Date.now() + 90000;
+    while (true) {
+      var status;
+      try {
+        status = await request("GET", "/api/tasks/" + encodeURIComponent(taskId) + "/status");
+      } catch (error) {
+        if (error.status === 401 || error.status === 403) throw error;
+        return null;
+      }
+      if (status && status.status === "succeeded") break;
+      if (!status || TERMINAL.has(status.status)) return null;
+      if (Date.now() >= deadline) return null;
+      await sleepMs(750);
+    }
+    var result;
+    try {
+      result = await request("GET", "/api/tasks/" + encodeURIComponent(taskId) + "/result-text");
+    } catch (error) {
+      if (error.status === 401 || error.status === 403) throw error;
+      return null;
+    }
+    return parseWorklogAnalysis(result && result.content);
+  }
+
+  async function recordWorkEntry(prompt, title) {
     var payload = {
-      title: deriveWorkRecordTitle(prompt),
+      title: title || deriveWorkRecordTitle(prompt),
       body: prompt,
       record_date: new Date().toISOString().slice(0, 10),
       category: categoryLabelForKey(state.category) || "工作记录",
@@ -1547,20 +1664,40 @@
 
   function askContinueAfterRecord(prompt, workspace, record) {
     openModal(function (modal) {
-      modal.appendChild(el("h2", null, "已记录到工作记录"));
-      modal.appendChild(el("p", null, (record.record_date || "") + " · " + (record.title || "今日记录")));
-      modal.appendChild(el("p", null, "要继续让 AI 处理这条记录吗？例如制作 PPT、整理要点或起草材料。"));
+      modal.appendChild(el("h2", null, "已记录工作"));
+      modal.appendChild(el("p", null, (record.title || "工作记录") + " · " + (record.record_date || "")));
+      modal.appendChild(el("p", null, "接下来要做什么？可以让 AI 生成任务、收集素材、起草材料、制作演示文稿等；也可以仅保留记录。"));
       var actions = el("div", "od-modal-actions");
       var skip = el("button", null, "仅记录");
       skip.type = "button";
       skip.addEventListener("click", closeModal);
-      var run = el("button", "primary", "继续执行");
+      var run = el("button", "primary", "继续处理");
       run.type = "button";
       run.addEventListener("click", function () {
         closeModal();
         submitEngineTask(prompt, workspace);
       });
       actions.appendChild(skip);
+      actions.appendChild(run);
+      modal.appendChild(actions);
+    });
+  }
+
+  function openFollowupDialog(prompt, workspace, analysis) {
+    openModal(function (modal) {
+      modal.appendChild(el("h2", null, "识别为后续安排"));
+      modal.appendChild(el("p", null, "这条内容被视为对上一轮工作的后续安排，没有写入工作记录。"));
+      var actions = el("div", "od-modal-actions");
+      var cancel = el("button", null, "取消");
+      cancel.type = "button";
+      cancel.addEventListener("click", closeModal);
+      var run = el("button", "primary", "执行任务");
+      run.type = "button";
+      run.addEventListener("click", function () {
+        closeModal();
+        submitEngineTask(prompt, workspace);
+      });
+      actions.appendChild(cancel);
       actions.appendChild(run);
       modal.appendChild(actions);
     });
@@ -1573,17 +1710,33 @@
     if (!workspace) { showToast("请先选择工作区", "error"); return; }
     if (!prompt) { showToast("请输入消息", "error"); return; }
     if (state.category === "weekly") {
+      if (state.worklogAnalyzing) return;
       var recordButton = $("send-button");
+      state.worklogAnalyzing = true;
       recordButton.disabled = true;
+      showToast("正在判断是工作记录还是后续安排…");
       try {
-        var record = await recordWorkEntry(prompt);
+        var analysis = null;
+        try {
+          analysis = await analyzeWorklogEntry(prompt);
+        } catch (analysisError) {
+          handleWriteError(analysisError);
+          return;
+        }
+        if (analysis && analysis.kind === "followup") {
+          openFollowupDialog(prompt, workspace, analysis);
+          return;
+        }
+        var title = analysis && analysis.title ? analysis.title : deriveWorkRecordTitle(prompt);
+        var record = await recordWorkEntry(prompt, title);
         $("prompt-input").value = "";
         await loadWorkRecords();
-        showToast("已记录到工作记录：" + (record.title || "今日记录"));
+        showToast("已记录工作：" + (record.title || title || "今日记录"));
         askContinueAfterRecord(prompt, workspace, record);
       } catch (error) {
         handleWriteError(error);
       } finally {
+        state.worklogAnalyzing = false;
         recordButton.disabled = false;
       }
       return;

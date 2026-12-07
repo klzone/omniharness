@@ -1954,6 +1954,10 @@ class GatewayRequestHandler(BaseHTTPRequestHandler):
 
     def _submit_task(self, body: Mapping[str, Any]) -> None:
         category = self._session_category_value(body.get("category"))
+        internal_raw = body.get("internal")
+        if internal_raw is not None and not isinstance(internal_raw, bool):
+            raise GatewayError(400, "invalid_argument", "internal 必须是布尔值")
+        internal = internal_raw is True
         workspace = self._require_workspace(self._required_string(body, "workspace_dir"))
         intent = body.get("intent")
         if intent is None:
@@ -1988,7 +1992,7 @@ class GatewayRequestHandler(BaseHTTPRequestHandler):
                 params["provider"] = provider
         receipt = self.app.service.request("omni.submit_task", params)
         if isinstance(receipt, Mapping):
-            self._persist_submitted_turn(receipt, params, category)
+            self._persist_submitted_turn(receipt, params, category, internal=internal)
         self._send_json(200, receipt)
 
     def _persist_submitted_turn(
@@ -1996,6 +2000,8 @@ class GatewayRequestHandler(BaseHTTPRequestHandler):
         receipt: Mapping[str, Any],
         params: Mapping[str, Any],
         category: str,
+        *,
+        internal: bool = False,
     ) -> None:
         session_id = receipt.get("engine_session_id")
         if not isinstance(session_id, str) or not session_id:
@@ -2005,6 +2011,8 @@ class GatewayRequestHandler(BaseHTTPRequestHandler):
                 self.app.session_store.set_category(session_id, category)
             except (OSError, ValueError) as exc:
                 _log("session category persist failed: " + type(exc).__name__ + ": " + str(exc))
+        if internal:
+            return
         task_id = receipt.get("omni_task_id")
         prompt_text = params.get("prompt_text")
         if not isinstance(task_id, str) or not task_id:
