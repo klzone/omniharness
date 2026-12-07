@@ -1470,7 +1470,8 @@ class GatewayRequestHandler(BaseHTTPRequestHandler):
         if scope == "deliverables":
             items = [
                 item for item in items
-                if Path(item["rel_path"]).suffix.lower() in DELIVERABLE_SUFFIXES
+                if "/" not in item["rel_path"]
+                and Path(item["rel_path"]).suffix.lower() in DELIVERABLE_SUFFIXES
             ]
             items.sort(key=lambda item: float(item.get("mtime") or 0), reverse=True)
             items = items[:100]

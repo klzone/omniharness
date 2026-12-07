@@ -218,7 +218,7 @@ def test_deliverables_list_and_download(files_env) -> None:
     status, payload, _headers = client.request("GET", "/api/files/list?scope=deliverables")
     assert status == 200
     names = sorted(item["rel_path"] for item in payload["items"])
-    assert names == ["sub/report.pdf", "演示.pptx", "答辩.md"]
+    assert names == ["演示.pptx", "答辩.md"]
 
     status, raw, headers = _raw(
         harness,
