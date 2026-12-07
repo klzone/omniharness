@@ -1681,6 +1681,11 @@
       }
       select.value = state.workspaces[0] ? (state.workspaces[0].path || "") : "";
     });
+    // 只有一个工作区时选择器没有实际作用，隐藏两处胶囊，把输入区让给分类/版本/模型。
+    var hideWorkspace = state.workspaces.length <= 1;
+    [$("workspace-capsule"), $("workspace-mobile-capsule")].forEach(function (capsule) {
+      if (capsule) capsule.hidden = hideWorkspace;
+    });
   }
 
   // 软键盘：聚焦输入框时标记 body.kb-open（隐藏底部导航坞），失焦恢复。

@@ -208,6 +208,12 @@ def check_categories(page, prefix):
     check(prefix + "_group_headings", headings == ["工作记录", "文案写作"], headings)
     side_text = page.locator("#sessions-list").inner_text()
     check(prefix + "_group_members", "工作记录\nB" in side_text and "文案写作\nA" in side_text, side_text)
+    check(
+        prefix + "_workspace_hidden",
+        page.locator("#workspace-capsule").is_hidden()
+        and page.locator("#workspace-mobile-capsule").is_hidden(),
+        "single workspace should not render selectors",
+    )
 
 
 def check_submit(page, prefix):
