@@ -250,7 +250,7 @@ def check_submit(page, prefix):
     check(prefix + "_session_category_stored", stored.get("sess-3") == "writing", stored)
     check(prefix + "_existing_categories_kept", stored.get("sess-1") == "writing" and stored.get("sess-2") == "weekly", stored)
     body = TASK_REQUESTS[-1] if TASK_REQUESTS else {}
-    check(prefix + "_body_without_category", TASK_REQUESTS and "category" not in body, body)
+    check(prefix + "_body_with_category", TASK_REQUESTS and body.get("category") == "writing", body)
 
 
 def run_viewport(browser, prefix, viewport):

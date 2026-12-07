@@ -17,6 +17,7 @@
     sessions: [],
     tasks: [],
     sessionTasks: {},
+    sessionTurns: {},
     sessionResultAttempts: {},
     workRecords: [],
     taskItems: [],
@@ -41,6 +42,8 @@
     statuses: {},
     transcripts: {},
     resultTexts: {},
+    persistedAssistantTurns: {},
+    categoryBackfillAttempted: {},
     pending: new Map(),
     events: [],
     cursors: loadCursors(),
@@ -470,9 +473,31 @@
       var data = await request("GET", "/api/sessions");
       state.sessions = Array.isArray(data.groups) ? data.groups : [];
       renderSessions();
+      await backfillSessionCategories();
     } catch (error) {
       if (error.status !== 401) showToast("读取会话失败：" + error.message, "error");
     }
+  }
+
+  async function backfillSessionCategories() {
+    var requests = [];
+    state.sessions.forEach(function (group) {
+      var sessions = group && Array.isArray(group.sessions) ? group.sessions : [];
+      sessions.forEach(function (session) {
+        var sessionId = session && session.engine_session_id;
+        if (!sessionId || state.categoryBackfillAttempted[sessionId]) return;
+        var serverCategory = typeof session.category === "string" ? session.category.trim() : "";
+        if (serverCategory) return;
+        var localCategory = state.sessionCategories[sessionId];
+        if (typeof localCategory !== "string" || !localCategory) return;
+        state.categoryBackfillAttempted[sessionId] = true;
+        requests.push(
+          request("POST", "/api/sessions/" + encodeURIComponent(sessionId) + "/category", { category: localCategory })
+            .catch(function () { return null; })
+        );
+      });
+    });
+    if (requests.length) await Promise.all(requests);
   }
 
   function categoryDefinition(key) {
@@ -490,6 +515,8 @@
 
   function sessionCategoryKey(session) {
     var sessionId = session && session.engine_session_id;
+    var serverCategory = session && typeof session.category === "string" ? session.category.trim() : "";
+    if (serverCategory) return serverCategory;
     var assigned = sessionId ? state.sessionCategories[sessionId] : null;
     if (state.categories.length && typeof assigned === "string" && assigned) {
       return categoryDefinition(assigned) ? assigned : "plain";
@@ -668,6 +695,13 @@
     } catch (error) {
       failure = error;
       state.sessionTasks[sessionId] = state.sessionTasks[sessionId] || [];
+    }
+    try {
+      var turnsData = await request("GET", "/api/sessions/" + encodeURIComponent(sessionId) + "/turns");
+      state.sessionTurns[sessionId] = Array.isArray(turnsData.turns) ? turnsData.turns : [];
+    } catch (error) {
+      // turns 接口不可用时保留按任务重建的降级路径。
+      delete state.sessionTurns[sessionId];
     }
     if (failure && failure.status !== 401) {
       showToast("读取会话任务失败：" + failure.message, "error");
@@ -1272,6 +1306,7 @@
       var ref = state.tasks.find(function (task) { return task.omni_task_id === id; });
       if (ref) ref.state = status.status;
       renderTasks();
+      await persistAssistantTurn(id);
     } catch (error) {
       if (!silent && error.status !== 401) showToast("读取状态失败：" + error.message, "error");
     }
@@ -1346,6 +1381,12 @@
     var session = state.currentSession;
     var sessionId = session.engine_session_id;
 
+    var persistedTurns = state.sessionTurns[sessionId];
+    if (Array.isArray(persistedTurns) && persistedTurns.length) {
+      renderPersistedSessionTurns(root, persistedTurns);
+      return;
+    }
+
     var records = state.sessionTasks[sessionId];
     if (!records) {
       root.appendChild(el("div", "empty-note", "正在读取会话任务…"));
@@ -1397,6 +1438,26 @@
     root.scrollTop = root.scrollHeight;
   }
 
+  function renderPersistedSessionTurns(root, turns) {
+    turns.forEach(function (turn) {
+      if (!turn || typeof turn.text !== "string" || !turn.text) return;
+      var role = turn.role === "assistant" ? "assistant" : (turn.role === "user" ? "user" : null);
+      if (!role) return;
+      var row = el("div", "message " + role);
+      row.appendChild(el("div", "role", role === "user" ? "你" : "引擎"));
+      var body = el("div", "body");
+      if (role === "assistant") {
+        body.classList.add("md-body");
+        body.innerHTML = renderMarkdown(turn.text);
+      } else {
+        body.textContent = turn.text;
+      }
+      row.appendChild(body);
+      root.appendChild(row);
+    });
+    root.scrollTop = root.scrollHeight;
+  }
+
   function ensureSessionResult(taskId) {
     if (!taskId || state.resultTexts[taskId] !== undefined) return;
     if (state.sessionResultAttempts[taskId]) return;
@@ -1407,6 +1468,39 @@
     }).catch(function (error) {
       if (error.status !== 401) state.resultTexts[taskId] = "";
     });
+  }
+
+  function assistantTextForTask(taskId) {
+    var full = state.resultTexts[taskId];
+    if (typeof full === "string" && full.trim()) return full;
+    var messages = state.transcripts[taskId] || [];
+    var parts = [];
+    messages.forEach(function (message) {
+      if (message && message.role === "assistant" && typeof message.text === "string" && message.text) {
+        parts.push(message.text);
+      }
+    });
+    return parts.join("");
+  }
+
+  async function persistAssistantTurn(taskId) {
+    if (!taskId || state.persistedAssistantTurns[taskId]) return;
+    var session = state.currentSession;
+    var sessionId = session && session.engine_session_id;
+    var status = state.statuses[taskId];
+    if (!sessionId || !status || !TERMINAL.has(status.status)) return;
+    var text = assistantTextForTask(taskId);
+    if (!text) return;
+    state.persistedAssistantTurns[taskId] = true;
+    try {
+      await request("POST", "/api/sessions/" + encodeURIComponent(sessionId) + "/turns", {
+        task_id: taskId,
+        role: "assistant",
+        text: text
+      });
+    } catch (error) {
+      // 失败后不反复重发；下次打开会话仍可走 result-text 降级。
+    }
   }
 
   function scheduleRenderMessages() {
@@ -1508,6 +1602,7 @@
       workspace_dir: workspace,
       prompt_text: prompt,
       intent: "chat",
+      category: state.category || "plain",
       idempotency_key: state.pendingIdem
     };
     if (state.currentSession) body.engine_session_id = state.currentSession.engine_session_id;
@@ -1539,7 +1634,8 @@
           state.currentSession = {
             engine_session_id: receipt.engine_session_id,
             workspace_label: "本会话",
-            resume_status: receipt.session_mode || "new"
+            resume_status: receipt.session_mode || "new",
+            category: state.category || "plain"
           };
         }
       }
@@ -1623,6 +1719,7 @@
         renderResult();
         if (!(state.transcripts[taskId] || []).length) renderMessages();
       }
+      await persistAssistantTurn(taskId);
       if (!silent) showToast("已读取结果全文");
     } catch (error) {
       showToast("读取结果失败：" + error.message, "error");

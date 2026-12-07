@@ -85,6 +85,7 @@ from .gateway_worklog import (
     read_work_record,
     update_record,
 )
+from .gateway_sessions import MAX_TURN_CHARS, SessionTranscriptStore
 from .process_owner import (
     OwnerConflict,
     claim_ownership,
@@ -1074,6 +1075,10 @@ def resolve_route(segments: list[str]) -> Optional[_Route]:
             return _Route("session-fork", frozenset({"POST"}), {"session_id": session_id})
         if segments[3] == "tasks":
             return _Route("session-tasks", frozenset({"GET"}), {"session_id": session_id})
+        if segments[3] == "turns":
+            return _Route("session-turns", frozenset({"GET", "POST"}), {"session_id": session_id})
+        if segments[3] == "category":
+            return _Route("session-category", frozenset({"POST"}), {"session_id": session_id})
     return None
 
 
@@ -1670,6 +1675,12 @@ class GatewayRequestHandler(BaseHTTPRequestHandler):
         if kind == "session-tasks":
             self._session_tasks(route.args["session_id"])
             return
+        if kind == "session-turns":
+            self._session_turns(route.args["session_id"], body)
+            return
+        if kind == "session-category":
+            self._set_session_category(route.args["session_id"], body)
+            return
         if kind == "bootstrap":
             self._bootstrap()
             return
@@ -1942,6 +1953,7 @@ class GatewayRequestHandler(BaseHTTPRequestHandler):
         return decision.resolved
 
     def _submit_task(self, body: Mapping[str, Any]) -> None:
+        category = self._session_category_value(body.get("category"))
         workspace = self._require_workspace(self._required_string(body, "workspace_dir"))
         intent = body.get("intent")
         if intent is None:
@@ -1974,7 +1986,58 @@ class GatewayRequestHandler(BaseHTTPRequestHandler):
             provider = self._provider_for_model(str(params["model"]))
             if provider:
                 params["provider"] = provider
-        self._send_json(200, self.app.service.request("omni.submit_task", params))
+        receipt = self.app.service.request("omni.submit_task", params)
+        if isinstance(receipt, Mapping):
+            self._persist_submitted_turn(receipt, params, category)
+        self._send_json(200, receipt)
+
+    def _persist_submitted_turn(
+        self,
+        receipt: Mapping[str, Any],
+        params: Mapping[str, Any],
+        category: str,
+    ) -> None:
+        session_id = receipt.get("engine_session_id")
+        if not isinstance(session_id, str) or not session_id:
+            return
+        if category:
+            try:
+                self.app.session_store.set_category(session_id, category)
+            except (OSError, ValueError) as exc:
+                _log("session category persist failed: " + type(exc).__name__ + ": " + str(exc))
+        task_id = receipt.get("omni_task_id")
+        prompt_text = params.get("prompt_text")
+        if not isinstance(task_id, str) or not task_id:
+            return
+        if not isinstance(prompt_text, str) or not prompt_text.strip():
+            return
+        if len(prompt_text) > MAX_TURN_CHARS:
+            _log("session user turn skipped: prompt exceeds " + str(MAX_TURN_CHARS) + " chars")
+            return
+        try:
+            self.app.session_store.append_turn(session_id, task_id, "user", prompt_text)
+        except (OSError, ValueError) as exc:
+            _log("session user turn persist failed: " + type(exc).__name__ + ": " + str(exc))
+
+    def _session_category_value(self, value: Any) -> str:
+        if value is None:
+            return ""
+        if not isinstance(value, str):
+            raise GatewayError(400, "invalid_argument", "category 必须是字符串")
+        category = value.strip()
+        if not category:
+            return ""
+        if len(category) > 64:
+            raise GatewayError(400, "invalid_argument", "category 长度不得超过 64")
+        payload = load_profile_categories(self.app.config)
+        for item in payload.get("categories") or []:
+            if not isinstance(item, Mapping):
+                continue
+            if item.get("key") == category:
+                return category
+            if item.get("label") == category and isinstance(item.get("key"), str):
+                return str(item["key"])
+        return category
 
     def _provider_for_model(self, model_id: str) -> str:
         """submit_task 的 body 只开放 model；provider 从目录里补全。
@@ -2072,7 +2135,38 @@ class GatewayRequestHandler(BaseHTTPRequestHandler):
             if not cwd:
                 raise GatewayError(400, "invalid_argument", "cwd 不能为空")
             params["cwd"] = self._require_workspace(cwd)
-        self._send_json(200, self.app.service.request("omni.list_sessions", params))
+        payload = self.app.service.request("omni.list_sessions", params)
+        if isinstance(payload, Mapping):
+            groups = payload.get("groups")
+            if isinstance(groups, list):
+                enriched: list[Any] = []
+                for group in groups:
+                    if not isinstance(group, Mapping):
+                        enriched.append(group)
+                        continue
+                    copied = dict(group)
+                    sessions = group.get("sessions")
+                    if isinstance(sessions, list):
+                        copied["sessions"] = [
+                            self._session_with_category(item)
+                            for item in sessions
+                        ]
+                    enriched.append(copied)
+                payload = dict(payload)
+                payload["groups"] = enriched
+        self._send_json(200, payload)
+
+    def _session_with_category(self, session: Any) -> Any:
+        if not isinstance(session, Mapping):
+            return session
+        copied = dict(session)
+        session_id = copied.get("engine_session_id")
+        copied["category"] = (
+            self.app.session_store.get_category(session_id)
+            if isinstance(session_id, str) and session_id
+            else None
+        )
+        return copied
 
     def _session_tasks(self, session_id: str) -> None:
         data = self.app.service.request("omni.list_task_records", {"limit": 200})
@@ -2083,6 +2177,33 @@ class GatewayRequestHandler(BaseHTTPRequestHandler):
             if isinstance(record, Mapping) and record.get("engine_session_id") == session_id
         ]
         self._send_json(200, {"records": matched, "total": len(matched)})
+
+    def _session_turns(self, session_id: str, body: Mapping[str, Any]) -> None:
+        store = self.app.session_store
+        if self.command == "GET":
+            self._send_json(
+                200,
+                {"category": store.get_category(session_id), "turns": store.list_turns(session_id)},
+            )
+            return
+        task_id = self._required_string(body, "task_id")
+        role = body.get("role")
+        if role not in ("assistant", "user"):
+            raise GatewayError(400, "invalid_argument", "role 只能是 assistant 或 user")
+        text = body.get("text")
+        if not isinstance(text, str) or not text.strip():
+            raise GatewayError(400, "invalid_argument", "text 必须是非空字符串")
+        if len(text) > MAX_TURN_CHARS:
+            raise GatewayError(400, "invalid_argument", "text 长度不得超过 200000 字符")
+        count = store.append_turn(session_id, task_id, role, text)
+        self._send_json(200, {"ok": True, "count": count})
+
+    def _set_session_category(self, session_id: str, body: Mapping[str, Any]) -> None:
+        category = self._session_category_value(body.get("category"))
+        if not category:
+            raise GatewayError(400, "invalid_argument", "category 是必填字符串")
+        self.app.session_store.set_category(session_id, category)
+        self._send_json(200, {"ok": True})
 
     def _bootstrap(self) -> None:
         cfg = self.app.config
@@ -2610,6 +2731,7 @@ class GatewayApplication:
     service: GatewayEngineService
     bus: EventBus
     sessions: SessionStore
+    session_store: SessionTranscriptStore
     limiter: SlidingWindowLimiter
     static: StaticFiles
     stop_event: threading.Event = field(default_factory=threading.Event)
@@ -2727,6 +2849,7 @@ def create_server(config: GatewayConfig, service: Optional[GatewayEngineService]
         service=gateway_service,
         bus=bus,
         sessions=SessionStore(config.auth.session_ttl_seconds),
+        session_store=SessionTranscriptStore(config.path + ".web-sessions.json"),
         limiter=SlidingWindowLimiter(config.requests_per_minute),
         static=StaticFiles(config.static_dir),
     )
