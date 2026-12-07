@@ -104,6 +104,7 @@ HEARTBEAT_SECONDS = 15.0
 
 PROFILE_OPTIONS = (("omnidesk-base", "基础标准"), ("professional", "专业"))
 STANDARD_PROFILE = PROFILE_OPTIONS[0][0]
+CATEGORY_SCHEMA = "omnidesk.profile-categories.v1"
 
 FILES_MAX_FILE_BYTES = UPLOAD_MAX_FILE_BYTES
 FILES_MAX_BODY_BYTES = UPLOAD_MAX_BODY_BYTES
@@ -198,6 +199,77 @@ def _string(value: Any, *, default: str = "") -> str:
 
 def _boolean(value: Any, *, default: bool) -> bool:
     return value if isinstance(value, bool) else default
+
+
+def _builtin_categories(profile: str) -> list[dict[str, Any]]:
+    if profile == "professional":
+        return [
+            {"key": "plain", "label": "未分类", "folder": None, "vault": None},
+            {"key": "weekly", "label": "工作记录", "folder": "weekly-report", "vault": None},
+            {"key": "writing", "label": "文案写作", "folder": "material-writing", "vault": None},
+            {"key": "project", "label": "项目跟进", "folder": "project-management", "vault": None},
+        ]
+    return [{"key": "plain", "label": "未分类", "folder": None, "vault": None}]
+
+
+def _valid_category(item: Any) -> Optional[dict[str, Any]]:
+    if not isinstance(item, Mapping):
+        return None
+    key = item.get("key")
+    label = item.get("label")
+    if not isinstance(key, str) or not key.strip():
+        return None
+    if not isinstance(label, str) or not label.strip():
+        return None
+    folder = item.get("folder")
+    vault = item.get("vault")
+    if folder is not None and not isinstance(folder, str):
+        return None
+    if vault is not None and not isinstance(vault, str):
+        return None
+    return {"key": key, "label": label, "folder": folder, "vault": vault}
+
+
+def load_profile_categories(config: GatewayConfig) -> dict[str, Any]:
+    """读取当前 profile 的分类清单；只读，文件异常时回退内置定义。"""
+    profile = config.engine.profile
+
+    def builtin_result() -> dict[str, Any]:
+        return {"profile": profile, "categories": _builtin_categories(profile), "source": "builtin"}
+
+    try:
+        config_path = Path(config.path).expanduser().resolve()
+    except OSError:
+        return builtin_result()
+    # 生产布局：<app>/config/gateway/gateway-config.json。层级不足时直接内置。
+    if len(config_path.parents) < 3:
+        return builtin_result()
+    app_root = config_path.parents[2]
+    if not app_root.is_dir():
+        return builtin_result()
+    category_path = app_root / "profiles" / profile / "categories.json"
+    try:
+        if not category_path.is_file():
+            return builtin_result()
+        data = json.loads(category_path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return builtin_result()
+    if not isinstance(data, Mapping):
+        return builtin_result()
+    if data.get("schema") != CATEGORY_SCHEMA:
+        return builtin_result()
+    if data.get("profile") != profile:
+        return builtin_result()
+    raw_categories = data.get("categories")
+    if not isinstance(raw_categories, list) or not raw_categories:
+        return builtin_result()
+    categories: list[dict[str, Any]] = []
+    for item in raw_categories:
+        parsed = _valid_category(item)
+        if parsed is None:
+            return builtin_result()
+        categories.append(parsed)
+    return {"profile": profile, "categories": categories, "source": "file"}
 
 
 def _path_from(data: Mapping[str, Any], key: str, base: Path) -> str:
@@ -931,6 +1003,8 @@ def resolve_route(segments: list[str]) -> Optional[_Route]:
         return _Route("models", frozenset({"GET"}))
     if segments == ["api", "profiles"]:
         return _Route("profiles", frozenset({"GET"}))
+    if segments == ["api", "categories"]:
+        return _Route("categories", frozenset({"GET"}))
     if segments == ["api", "profiles", "select"]:
         return _Route("profile-select", frozenset({"POST"}))
     if segments == ["api", "events"]:
@@ -1628,6 +1702,9 @@ class GatewayRequestHandler(BaseHTTPRequestHandler):
             return
         if kind == "profiles":
             self._profiles()
+            return
+        if kind == "categories":
+            self._send_json(200, load_profile_categories(self.app.config))
             return
         if kind == "profile-select":
             self._select_profile(body)

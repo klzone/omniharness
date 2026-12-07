@@ -4,8 +4,8 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>OmniDesk 远程工作台</title>
-  <link rel="stylesheet" href="/style.css?v=20261207d">
-  <script src="/app.js?v=20261207d" defer></script>
+  <link rel="stylesheet" href="/style.css?v=20261207e">
+  <script src="/app.js?v=20261207e" defer></script>
 </head>
 <body>
   <!-- 启动过渡视图：等待 /api/auth/csrf 确认身份，避免公网通道闪现或误停在 Token 表单 -->
@@ -170,6 +170,9 @@
             <textarea id="prompt-input" class="sunken-input" placeholder="输入消息，Enter 发送，Shift+Enter 换行" rows="2"></textarea>
             <div class="composer-foot">
               <div class="composer-left">
+                <div class="capsule sunken-capsule" title="归类">
+                  <select id="category-select" class="capsule-select bare"><option value="plain">未分类</option></select>
+                </div>
                 <div class="capsule sunken-capsule mobile-workspace" title="工作区">
                   <select id="workspace-select-mobile" class="capsule-select bare"><option value="">默认工作区</option></select>
                 </div>

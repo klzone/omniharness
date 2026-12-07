@@ -2,6 +2,7 @@
   "use strict";
 
   var CURSOR_KEY = "omnidesk.sse.cursors.v1";
+  var SESSION_CATEGORIES_KEY = "omnidesk.sessionCategories";
   var TERMINAL = new Set(["succeeded", "failed", "cancelled", "interrupted", "unknown"]);
 
   var state = {
@@ -29,6 +30,9 @@
     models: [],
     profiles: null,
     profileCurrent: "",
+    categories: [],
+    category: "plain",
+    sessionCategories: loadSessionCategories(),
     statuses: {},
     transcripts: {},
     resultTexts: {},
@@ -66,6 +70,23 @@
       localStorage.setItem(CURSOR_KEY, JSON.stringify(state.cursors));
     } catch (error) {
       // localStorage 不可用时只影响断线补漏，不影响当前订阅。
+    }
+  }
+
+  function loadSessionCategories() {
+    try {
+      var value = JSON.parse(localStorage.getItem(SESSION_CATEGORIES_KEY) || "{}");
+      return value && typeof value === "object" && !Array.isArray(value) ? value : {};
+    } catch (error) {
+      return {};
+    }
+  }
+
+  function saveSessionCategories() {
+    try {
+      localStorage.setItem(SESSION_CATEGORIES_KEY, JSON.stringify(state.sessionCategories));
+    } catch (error) {
+      // localStorage 不可用时只影响本机分类记忆。
     }
   }
 
@@ -206,7 +227,7 @@
     setConnection("连接中", "working");
     var ready = await ensureEngine(true);
     if (!ready) setConnection("引擎不可用", "offline");
-    await Promise.allSettled([loadModels(), loadProfiles(), loadSessions(), loadTasks()]);
+    await Promise.allSettled([loadModels(), loadProfiles(), loadCategories(), loadSessions(), loadTasks()]);
     loadWorkspaces();
     loadWorkRecords();
     loadTaskItems();
@@ -266,6 +287,47 @@
       state.profiles = null;
       hideProfileSelects();
     }
+  }
+
+  async function loadCategories() {
+    var select = $("category-select");
+    try {
+      var data = await request("GET", "/api/categories");
+      var categories = Array.isArray(data.categories) ? data.categories.filter(function (item) {
+        return item && typeof item.key === "string" && item.key.trim() &&
+          typeof item.label === "string" && item.label.trim();
+      }) : [];
+      if (!categories.length) throw new Error("分类清单为空");
+      state.categories = categories;
+      populateCategories();
+    } catch (error) {
+      state.categories = [];
+      if (select) {
+        var capsule = select.closest(".capsule");
+        if (capsule) capsule.style.display = "none";
+        else select.style.display = "none";
+      }
+      renderSessions();
+    }
+  }
+
+  function populateCategories() {
+    var select = $("category-select");
+    if (!select) return;
+    select.textContent = "";
+    state.categories.forEach(function (item) {
+      var option = el("option", null, item.label);
+      option.value = item.key;
+      select.appendChild(option);
+    });
+    var keys = state.categories.map(function (item) { return item.key; });
+    if (keys.indexOf(state.category) === -1) {
+      state.category = keys.indexOf("plain") === -1 ? keys[0] : "plain";
+    }
+    select.value = state.category;
+    var capsule = select.closest(".capsule");
+    if (capsule) capsule.style.display = "";
+    renderSessions();
   }
 
   function profileSelects() {
@@ -390,45 +452,96 @@
     }
   }
 
+  function categoryDefinition(key) {
+    for (var i = 0; i < state.categories.length; i += 1) {
+      if (state.categories[i] && state.categories[i].key === key) return state.categories[i];
+    }
+    return null;
+  }
+
+  function categoryLabelForKey(key) {
+    var category = categoryDefinition(key);
+    if (category) return category.label || key;
+    return key === "plain" ? "未分类" : "";
+  }
+
+  function sessionCategoryKey(session) {
+    var sessionId = session && session.engine_session_id;
+    var assigned = sessionId ? state.sessionCategories[sessionId] : null;
+    if (state.categories.length && typeof assigned === "string" && assigned) {
+      return categoryDefinition(assigned) ? assigned : "plain";
+    }
+    return "plain";
+  }
+
   function renderSessions() {
     var root = $("sessions-list");
     root.textContent = "";
     var total = 0;
+    // 分类优先：会话跨工作区合并，再按 profile 分类顺序展示。
+    var categories = state.categories.length ? state.categories : [{ key: "plain", label: "未分类" }];
+    var buckets = [];
+    var bucketsByKey = {};
+    categories.forEach(function (category) {
+      if (!category || !category.key || bucketsByKey[category.key]) return;
+      var bucket = { key: category.key, label: category.label || category.key, sessions: [] };
+      bucketsByKey[category.key] = bucket;
+      buckets.push(bucket);
+    });
+    var unknownBucket = null;
+
+    function bucketFor(key) {
+      if (bucketsByKey[key]) return bucketsByKey[key];
+      if (bucketsByKey.plain) return bucketsByKey.plain;
+      if (!unknownBucket) {
+        unknownBucket = { key: "__unknown__", label: "未分类", sessions: [] };
+        buckets.push(unknownBucket);
+      }
+      return unknownBucket;
+    }
+
     state.sessions.forEach(function (group) {
       var sessions = Array.isArray(group.sessions) ? group.sessions : [];
-      total += sessions.length;
-      if (!sessions.length) return;
-      var label = el("div", "side-group-label", workspaceDisplayName(group));
-      root.appendChild(label);
       sessions.forEach(function (session) {
-        var item = el("button", "side-item");
-        item.type = "button";
-        var title = el("span", "item-title", sessionDisplayName(session));
-        var meta = el("span", "item-meta", session.running ? "进行中" : (session.updated_at ? formatSessionTime(session.updated_at) : ""));
-        item.appendChild(title);
-        item.appendChild(meta);
-        if (state.currentSession && state.currentSession.engine_session_id === session.engine_session_id) {
-          item.classList.add("active");
-        }
-        item.addEventListener("click", function () {
-          state.currentSession = session;
-          state.currentTask = null;
-          closeDrawer();
-          switchView("chat");
-          updateHeader();
-          renderSessions();
-          renderTasks();
-          renderMessages();
-          renderStatus();
-          renderResult();
-          renderPending();
-          var recoverBtn = $("recover-session-button");
-          if (recoverBtn) recoverBtn.disabled = false;
-          recoverSession(true);
-          loadSessionTasks(session);
-        });
-        root.appendChild(item);
+        bucketFor(sessionCategoryKey(session)).sessions.push(session);
+        total += 1;
       });
+    });
+
+    function appendSessionItem(session) {
+      var item = el("button", "side-item");
+      item.type = "button";
+      var title = el("span", "item-title", sessionDisplayName(session));
+      var meta = el("span", "item-meta", session.running ? "进行中" : (session.updated_at ? formatSessionTime(session.updated_at) : ""));
+      item.appendChild(title);
+      item.appendChild(meta);
+      if (state.currentSession && state.currentSession.engine_session_id === session.engine_session_id) {
+        item.classList.add("active");
+      }
+      item.addEventListener("click", function () {
+        state.currentSession = session;
+        state.currentTask = null;
+        closeDrawer();
+        switchView("chat");
+        updateHeader();
+        renderSessions();
+        renderTasks();
+        renderMessages();
+        renderStatus();
+        renderResult();
+        renderPending();
+        var recoverBtn = $("recover-session-button");
+        if (recoverBtn) recoverBtn.disabled = false;
+        recoverSession(true);
+        loadSessionTasks(session);
+      });
+      root.appendChild(item);
+    }
+
+    buckets.forEach(function (bucket) {
+      if (!bucket.sessions.length) return;
+      root.appendChild(el("div", "side-group-label", bucket.label));
+      bucket.sessions.forEach(appendSessionItem);
     });
     if (!total) root.appendChild(el("div", "side-empty", "暂无会话"));
     var sessionCount = $("session-count");
@@ -439,16 +552,6 @@
     var title = session && typeof session.title === "string" ? session.title.trim() : "";
     if (title) return title;
     return "会话 " + shortId((session && session.engine_session_id) || "");
-  }
-
-  function workspaceDisplayName(group) {
-    var label = group && typeof group.workspace_label === "string" ? group.workspace_label : "";
-    var raw = group && typeof group.workspace_cwd === "string" ? group.workspace_cwd : "";
-    if (raw) {
-      var parts = raw.split("/").filter(Boolean);
-      if (parts.length) return parts[parts.length - 1];
-    }
-    return label || "工作区";
   }
 
   function formatSessionTime(epochSeconds) {
@@ -1058,7 +1161,13 @@
       subtitle.textContent = status ? (status.status + " · seq " + status.last_event_seq) : "等待状态";
     } else if (state.currentSession) {
       title.textContent = sessionDisplayName(state.currentSession);
-      var meta = [state.currentSession.workspace_label || "工作区"];
+      var categoryKey = sessionCategoryKey(state.currentSession);
+      var meta = [];
+      if (categoryKey !== "plain") {
+        var categoryLabel = categoryLabelForKey(categoryKey);
+        if (categoryLabel) meta.push(categoryLabel);
+      }
+      meta.push(state.currentSession.workspace_label || "工作区");
       if (state.currentSession.updated_at) meta.push(formatSessionTime(state.currentSession.updated_at));
       subtitle.textContent = meta.join(" · ");
     } else {
@@ -1298,6 +1407,8 @@
         engine_session_id: receipt.engine_session_id || null
       });
       if (receipt.engine_session_id) {
+        state.sessionCategories[receipt.engine_session_id] = state.category || "plain";
+        saveSessionCategories();
         if (!state.currentSession || state.currentSession.engine_session_id !== receipt.engine_session_id) {
           state.currentSession = {
             engine_session_id: receipt.engine_session_id,
@@ -1878,6 +1989,9 @@
     // 工作区双 select 同步
     ["workspace-select", "workspace-select-mobile"].forEach(function (id) {
       on(id, "change", syncWorkspaceSelects);
+    });
+    on("category-select", "change", function () {
+      state.category = $("category-select").value || "plain";
     });
     on("composer", "submit", submitTask);
     on("prompt-input", "keydown", function (event) {
