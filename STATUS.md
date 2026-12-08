@@ -1,5 +1,15 @@
 # 执行状态
 
+## 0.2.77 审计后续收口：Gateway 红线闸门、移除 Syncthing 脚本、前端懒加载与空间释放（2026-12-09）
+
+- **依据（file fact）：** 用户对 0.2.77 审计发现的四项裁决（补齐 Gateway 写路径红线闸门、去除 Syncthing 四目录方案、SettingsPanel/WritingDesk 懒加载、释放 `.audit-repos/` 与 `dist-package/`）。
+- **改动（file fact，分 3 批独立提交，未推送）：**
+  1. `157f6d8ea1`：删除 Syncthing 四目录脚本、模板与单测（`scripts/{syncthing_setup.sh,syncthing_setup_win.ps1,inject_stignore.sh,sync_boundary.py}`、`templates/syncthing/.stignore.template`、`tests/verification/test_sync_boundary.py`，-513 行）；`knowledge_watcher.py` 暂留待用户确认。
+  2. `0128562274`：`engine/omnidesk_engine/web_gateway.py` 新增 `load_gateway_redline_terms` 与 `gate_gateway_write_fields`，复用 `security.load_dictionary`/`check_blocklist` 同时读取 `<app_root>/config/sensitive-dict.v1.json` 阻断词与 `<app_root>/profiles/<profile>/rules.json` 的 `redline_keywords`，接入随记/任务/知识库全部 8 条远程写路由（命中返 400 `REDLINE_BLOCKED`、不落盘、不回显命中词）；新增 `tests/gateway/test_redline_gate.py`。
+  3. 懒加载 `SettingsPanel`（`App.tsx`）与 `WritingDesk`（`ScenePage.tsx`），同步放宽 `verify_writing_094.py:326` 静态 import 断言以兼容 `import("./WritingDesk")`。桌面主包 `index.js` 由 **1,344.06 kB（gzip 369.70 kB）** 降至 **843.08 kB（gzip 245.18 kB，-37.3%）**，拆出 `WritingDesk`（301.80 kB）与 `SettingsPanel`（142.17 kB）。
+  4. 删除本机 gitignored `.audit-repos/`（3.3 GB）与 `dist-package/`（2.8 GB），释放约 **6.1 GB** 空间；`用户成果/` 与 `runtime/` 零触碰。
+- **验证（script）：** `pytest tests/gateway -q` → **198 passed / 0 failed**；`cd desktop && npx tsc --noEmit && npm run test && npm run build` → tsc 0 / **208 passed** / vite build 4.07s；10 组写作/项目/安全/加固验证脚本全通过；隔离实启 `web_gateway` E2E 回归 27/27 通过。
+
 ## 0.2.77 全仓库技术审计、安全清理与资产台账（2026-12-09）
 
 - **依据（file fact）：** 基线 `e2cd20dbf4`（VERSION 0.2.77），按六大审计领域、五条安全规则执行全仓审计、分批清理、全量回归与资产台账建设；详报见 `docs/AUDIT_REPORT_0.2.77.md`，持续台账见 `docs/PROJECT_ASSET_LEDGER.md`。
