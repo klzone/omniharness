@@ -86,6 +86,7 @@ from .gateway_worklog import (
     update_record,
 )
 from .gateway_sessions import MAX_TURN_CHARS, SessionTranscriptStore
+from .security import BlockEntry, check_blocklist, load_dictionary
 from .gateway_threads import (
     DESKTOP_PREFIX,
     list_desktop_threads,
@@ -284,6 +285,113 @@ def load_profile_categories(config: GatewayConfig) -> dict[str, Any]:
             return builtin_result()
         categories.append(parsed)
     return {"profile": profile, "categories": categories, "source": "file"}
+
+
+def _app_root_from_config(config: GatewayConfig) -> Optional[Path]:
+    try:
+        config_path = Path(config.path).expanduser().resolve()
+    except OSError:
+        return None
+    if len(config_path.parents) < 3:
+        return None
+    if config_path.parent.name != "gateway" or config_path.parent.parent.name != "config":
+        return None
+    app_root = config_path.parents[2]
+    return app_root if app_root.is_dir() else None
+
+
+def load_gateway_redline_terms(config: GatewayConfig) -> tuple[BlockEntry, ...]:
+    """合并敏感词典 blocklist 与当前 Profile rules.json 的 redline_keywords。
+
+    与桌面 Rust 宿主保持同一数据根口径：
+      * ``<app_root>/config/sensitive-dict.v1.json``（OD-MASK-160c blocklist）
+      * ``<app_root>/profiles/<profile>/rules.json``（``global.redline_keywords``）
+    文件缺失或不可读时不阻断正常启动；已配置词条全部纳入写前检查。
+    """
+    app_root = _app_root_from_config(config)
+    seen: set[str] = set()
+    terms: list[BlockEntry] = []
+
+    def _add(term: str, category: str) -> None:
+        cleaned = term.strip()
+        if not cleaned or cleaned in seen:
+            return
+        try:
+            entry = BlockEntry(cleaned, category)
+        except ValueError:
+            return
+        seen.add(cleaned)
+        terms.append(entry)
+
+    dict_candidates: list[Path] = []
+    env_dict = os.environ.get("OMNIDESK_SENSITIVE_DICT", "").strip()
+    if env_dict:
+        dict_candidates.append(Path(env_dict).expanduser())
+    if app_root is not None:
+        dict_candidates.append(app_root / "config" / "sensitive-dict.v1.json")
+        dict_candidates.append(app_root / "config" / "sensitive-dict.v2.json")
+
+    for dict_path in dict_candidates:
+        if not dict_path.is_file():
+            continue
+        loaded = load_dictionary(dict_path)
+        for entry in loaded.blocklist:
+            _add(entry.term, entry.category)
+        break
+
+    if app_root is not None:
+        profile = (config.engine.profile or "").strip() or STANDARD_PROFILE
+        rules_candidates = [
+            app_root / "profiles" / profile / "rules.json",
+            app_root / "profiles" / "professional.rules.json",
+        ]
+        for rules_path in rules_candidates:
+            if not rules_path.is_file():
+                continue
+            try:
+                data = json.loads(rules_path.read_text(encoding="utf-8"))
+            except (OSError, ValueError):
+                break
+            if isinstance(data, Mapping):
+                global_section = data.get("global")
+                if isinstance(global_section, Mapping):
+                    raw_keywords = global_section.get("redline_keywords")
+                    if isinstance(raw_keywords, list):
+                        for kw in raw_keywords:
+                            if isinstance(kw, str) and kw.strip():
+                                _add(kw, "custom")
+            break
+
+    return tuple(terms)
+
+
+def gate_gateway_write_fields(config: GatewayConfig, fields: Iterable[Any]) -> None:
+    """对远程写路径用户输入执行红线/阻断词检查；命中即拒写且不回显命中词。"""
+    terms = load_gateway_redline_terms(config)
+    if not terms:
+        return
+    chunks: list[str] = []
+    for value in fields:
+        if isinstance(value, str) and value:
+            chunks.append(value)
+        elif isinstance(value, (list, tuple)):
+            for item in value:
+                if isinstance(item, str) and item:
+                    chunks.append(item)
+    if not chunks:
+        return
+    blocked = check_blocklist("\n".join(chunks), terms)
+    if blocked.get("hit"):
+        raise GatewayError(
+            400,
+            "REDLINE_BLOCKED",
+            "内容命中红线或阻断词表，已拒绝写入",
+            detail={
+                "blocked": True,
+                "count": int(blocked.get("count") or 0),
+                "categories": sorted((blocked.get("by_category") or {}).keys()),
+            },
+        )
 
 
 def _path_from(data: Mapping[str, Any], key: str, base: Path) -> str:
@@ -2407,6 +2515,10 @@ class GatewayRequestHandler(BaseHTTPRequestHandler):
         if not isinstance(body.get("body"), str) or not str(body.get("body") or "").strip():
             if not isinstance(body.get("title"), str) or not str(body.get("title") or "").strip():
                 raise GatewayError(400, "invalid_argument", "title 与 body 至少一个必填")
+        gate_gateway_write_fields(
+            self.app.config,
+            (body.get("title"), body.get("body"), body.get("category"), body.get("tags")),
+        )
         try:
             record = create_record(self._work_root(), body)
         except WorkRecordError as exc:
@@ -2414,6 +2526,10 @@ class GatewayRequestHandler(BaseHTTPRequestHandler):
         self._send_json(200, {"record": record})
 
     def _update_work_record(self, record_id: str, body: Mapping[str, Any]) -> None:
+        gate_gateway_write_fields(
+            self.app.config,
+            (body.get("title"), body.get("body"), body.get("category"), body.get("tags")),
+        )
         try:
             record = update_record(self._work_root(), record_id, body, expected_sha256=self._optional_sha(body))
         except ConflictError as exc:
@@ -2479,6 +2595,7 @@ class GatewayRequestHandler(BaseHTTPRequestHandler):
             raise GatewayError(400, "invalid_argument", "rel_path 必填")
         if not isinstance(body.get("content"), str):
             raise GatewayError(400, "invalid_argument", "content 必须是字符串")
+        gate_gateway_write_fields(self.app.config, (rel_path, body.get("content")))
         try:
             note = create_note(self._knowledge_root(), body)
         except ConflictError as exc:
@@ -2493,6 +2610,7 @@ class GatewayRequestHandler(BaseHTTPRequestHandler):
             raise GatewayError(400, "invalid_argument", "rel_path 必填")
         if not isinstance(body.get("content"), str):
             raise GatewayError(400, "invalid_argument", "content 必须是字符串")
+        gate_gateway_write_fields(self.app.config, (rel_path, body.get("content")))
         try:
             note = save_note(self._knowledge_root(), body)
         except ConflictError as exc:
@@ -2548,6 +2666,10 @@ class GatewayRequestHandler(BaseHTTPRequestHandler):
         title = body.get("title")
         if not isinstance(title, str) or not title.strip():
             raise GatewayError(400, "invalid_argument", "title 必填")
+        gate_gateway_write_fields(
+            self.app.config,
+            (title, body.get("category"), body.get("note"), body.get("notes"), body.get("description")),
+        )
         try:
             task = create_task(self._work_root(), body)
         except TaskStoreError as exc:
@@ -2555,6 +2677,10 @@ class GatewayRequestHandler(BaseHTTPRequestHandler):
         self._send_json(200, {"task": task})
 
     def _update_task_item(self, task_id: str, body: Mapping[str, Any]) -> None:
+        gate_gateway_write_fields(
+            self.app.config,
+            (body.get("title"), body.get("category"), body.get("note"), body.get("notes"), body.get("description")),
+        )
         try:
             task = update_task(self._work_root(), task_id, body, expected_sha256=self._optional_sha(body))
         except ConflictError as exc:
@@ -2570,6 +2696,7 @@ class GatewayRequestHandler(BaseHTTPRequestHandler):
         note = body.get("note")
         if note is not None and not isinstance(note, str):
             raise GatewayError(400, "invalid_argument", "note 必须是字符串")
+        gate_gateway_write_fields(self.app.config, (note,))
         try:
             task = transition_task(
                 self._work_root(), task_id, to_state.strip(),
@@ -2585,6 +2712,7 @@ class GatewayRequestHandler(BaseHTTPRequestHandler):
         text = body.get("text")
         if not isinstance(text, str) or not text.strip():
             raise GatewayError(400, "invalid_argument", "text 必填")
+        gate_gateway_write_fields(self.app.config, (text,))
         try:
             task = append_task_progress(
                 self._work_root(), task_id, text,

@@ -9,7 +9,7 @@
   * 支持读取（列表、四象限派生、详情）及写入（新建、更新、状态迁移、追加进展、软删入 .trash）。
 
 写路径通过 gateway_fs 执行 SHA-256 乐观锁与原子替换（不 physical unlink）；
-注意：本层未接入桌面 Rust 宿主的 RulePolicy 红线扫描，调用方与部署边界见项目审计报告。
+HTTP 写路由经 web_gateway 的红线/阻断词闸门（敏感词典 blocklist + Profile rules.json）校验后再落盘。
 
 象限派生规则（与桌面 quadrant 派生一致）：importance（高/中/低）× due_date
 （有日期且未过期 → 紧急；无日期或已过期 → 按状态）。

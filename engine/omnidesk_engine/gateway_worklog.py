@@ -8,7 +8,7 @@
   * 支持读取（列表、详情）及写入（新建、更新、软删入 .trash），走 gateway_fs 乐观锁与原子替换。
 
 仅依赖标准库；读取不触碰 revisions.jsonl，删除仅软删移入 .trash；
-注意：本层未接入桌面 Rust 宿主的 RulePolicy 红线扫描，部署边界见项目审计报告。
+HTTP 写路由经 web_gateway 的红线/阻断词闸门（敏感词典 blocklist + Profile rules.json）校验后再落盘。
 """
 
 from __future__ import annotations
