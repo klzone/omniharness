@@ -86,7 +86,15 @@ from .gateway_worklog import (
     update_record,
 )
 from .gateway_sessions import MAX_TURN_CHARS, SessionTranscriptStore
-from .gateway_threads import sync_session_threads
+from .gateway_threads import (
+    DESKTOP_PREFIX,
+    list_desktop_threads,
+    set_thread_tag,
+    sync_session_threads,
+    thread_by_id,
+    thread_to_session,
+    thread_turns,
+)
 from .process_owner import (
     OwnerConflict,
     claim_ownership,
@@ -110,8 +118,8 @@ CATEGORY_SCHEMA = "omnidesk.profile-categories.v1"
 
 FILES_MAX_FILE_BYTES = UPLOAD_MAX_FILE_BYTES
 FILES_MAX_BODY_BYTES = UPLOAD_MAX_BODY_BYTES
-FILES_LIST_SCOPES = ("materials", "writing", "deliverables")
-FILES_DOWNLOAD_SCOPES = ("materials", "writing", "knowledge", "deliverables")
+FILES_LIST_SCOPES = ("materials", "writing", "deliverables", "artifacts", "exports")
+FILES_DOWNLOAD_SCOPES = ("materials", "writing", "knowledge", "deliverables", "artifacts", "exports")
 DELIVERABLE_SUFFIXES = (
     ".pptx", ".ppt", ".docx", ".doc", ".pdf", ".md", ".txt",
     ".xlsx", ".xls", ".csv", ".png", ".jpg", ".jpeg", ".zip",
@@ -1463,6 +1471,13 @@ class GatewayRequestHandler(BaseHTTPRequestHandler):
         if scope == "deliverables":
             roots = self.app.config.paths.workspace_roots
             return Path(roots[0]) if roots else None
+        if scope in ("artifacts", "exports"):
+            app_root = self._app_root()
+            if app_root is None:
+                return None
+            if scope == "artifacts":
+                return app_root.parent / "workspace" / "artifacts"
+            return app_root / "exports" / "写作"
         return resolve_scope_root(self.app.config.paths, scope)
 
     def _files_list(self, query: str) -> None:
@@ -1473,10 +1488,10 @@ class GatewayRequestHandler(BaseHTTPRequestHandler):
             self._send_json(200, {"items": []})
             return
         items = build_manifest(root, scope)
-        if scope == "deliverables":
+        if scope in ("deliverables", "artifacts", "exports"):
             items = [
                 item for item in items
-                if "/" not in item["rel_path"]
+                if (scope != "deliverables" or "/" not in item["rel_path"])
                 and Path(item["rel_path"]).suffix.lower() in DELIVERABLE_SUFFIXES
             ]
             items.sort(key=lambda item: float(item.get("mtime") or 0), reverse=True)
@@ -1517,7 +1532,7 @@ class GatewayRequestHandler(BaseHTTPRequestHandler):
         root = self._files_scope_root(scope, FILES_DOWNLOAD_SCOPES)
         if root is None:
             raise GatewayError(400, "invalid_argument", "同步域未配置：" + scope)
-        if scope == "deliverables" and Path(rel_path).suffix.lower() not in DELIVERABLE_SUFFIXES:
+        if scope in ("deliverables", "artifacts", "exports") and Path(rel_path).suffix.lower() not in DELIVERABLE_SUFFIXES:
             raise GatewayError(403, "FORBIDDEN", "该文件类型不属于交付物")
         raw, sha256, _mtime = read_file_bytes(root, rel_path)
         self._send_bytes(
@@ -2163,23 +2178,56 @@ class GatewayRequestHandler(BaseHTTPRequestHandler):
                     enriched.append(copied)
                 payload = dict(payload)
                 payload["groups"] = enriched
+        desktop_sessions = self._desktop_sessions(payload)
+        if desktop_sessions:
+            payload = dict(payload)
+            payload["groups"] = list(payload.get("groups") or []) + [{
+                "workspace_label": "本地终端",
+                "workspace_token": "desktop",
+                "sessions": desktop_sessions,
+            }]
         self._mirror_session_threads(payload)
         self._send_json(200, payload)
 
-    def _mirror_session_threads(self, payload: Any) -> None:
-        """GET /api/sessions 有标题后，把有轮次的会话镜像进桌面线程库。"""
+    def _app_root(self) -> Optional[Path]:
         try:
             config_path = Path(self.app.config.path).expanduser().resolve()
         except OSError:
-            return
-        # 生产布局：<app>/config/gateway/gateway-config.json。其它布局（含测试）
-        # 不推断应用根，避免误写 threads 目录。
+            return None
         if len(config_path.parents) < 3:
-            return
+            return None
         if config_path.parent.name != "gateway" or config_path.parent.parent.name != "config":
-            return
+            return None
         app_root = config_path.parents[2]
-        if not app_root.is_dir():
+        return app_root if app_root.is_dir() else None
+
+    def _desktop_sessions(self, payload: Any) -> list[dict[str, Any]]:
+        app_root = self._app_root()
+        if app_root is None or not isinstance(payload, Mapping):
+            return []
+        known: set[str] = set()
+        for group in payload.get("groups") or []:
+            if not isinstance(group, Mapping):
+                continue
+            for session in group.get("sessions") or []:
+                if isinstance(session, Mapping):
+                    sid = session.get("engine_session_id")
+                    if isinstance(sid, str) and sid:
+                        known.add(sid)
+        sessions: list[dict[str, Any]] = []
+        for thread in list_desktop_threads(app_root):
+            engine_sid = thread.get("engineSessionId")
+            if isinstance(engine_sid, str) and engine_sid in known:
+                continue
+            session = thread_to_session(thread)
+            if session.get("engine_session_id"):
+                sessions.append(session)
+        return sessions
+
+    def _mirror_session_threads(self, payload: Any) -> None:
+        """GET /api/sessions 有标题后，把有轮次的会话镜像进桌面线程库。"""
+        app_root = self._app_root()
+        if app_root is None:
             return
         try:
             sync_session_threads(
@@ -2204,6 +2252,9 @@ class GatewayRequestHandler(BaseHTTPRequestHandler):
         return copied
 
     def _session_tasks(self, session_id: str) -> None:
+        if session_id.startswith(DESKTOP_PREFIX):
+            self._send_json(200, {"records": [], "total": 0})
+            return
         data = self.app.service.request("omni.list_task_records", {"limit": 200})
         records = data.get("records") if isinstance(data, Mapping) else None
         matched = [
@@ -2214,6 +2265,17 @@ class GatewayRequestHandler(BaseHTTPRequestHandler):
         self._send_json(200, {"records": matched, "total": len(matched)})
 
     def _session_turns(self, session_id: str, body: Mapping[str, Any]) -> None:
+        if session_id.startswith(DESKTOP_PREFIX):
+            app_root = self._app_root()
+            thread = thread_by_id(app_root, session_id[len(DESKTOP_PREFIX):]) if app_root else None
+            if thread is None:
+                raise GatewayError(404, "NOT_FOUND", "桌面会话不存在")
+            if self.command == "GET":
+                tag = thread.get("tag")
+                tag = tag if isinstance(tag, str) else None
+                self._send_json(200, {"category": tag, "turns": thread_turns(thread)})
+                return
+            raise GatewayError(400, "invalid_argument", "桌面会话由本地终端维护，Web 端只读")
         store = self.app.session_store
         if self.command == "GET":
             self._send_json(
@@ -2237,6 +2299,17 @@ class GatewayRequestHandler(BaseHTTPRequestHandler):
         category = self._session_category_value(body.get("category"))
         if not category:
             raise GatewayError(400, "invalid_argument", "category 是必填字符串")
+        if session_id.startswith(DESKTOP_PREFIX):
+            app_root = self._app_root()
+            thread_id = session_id[len(DESKTOP_PREFIX):]
+            try:
+                updated = set_thread_tag(app_root, thread_id, category) if app_root else False
+            except ValueError as exc:
+                raise GatewayError(400, "invalid_argument", str(exc))
+            if not updated:
+                raise GatewayError(404, "NOT_FOUND", "桌面会话不存在")
+            self._send_json(200, {"ok": True})
+            return
         self.app.session_store.set_category(session_id, category)
         self._send_json(200, {"ok": True})
 
@@ -2503,6 +2576,9 @@ class GatewayRequestHandler(BaseHTTPRequestHandler):
         return GatewayError(400, "invalid_argument", message)
 
     def _recover_session(self, args: Mapping[str, str], body: Mapping[str, Any]) -> None:
+        if args["session_id"].startswith(DESKTOP_PREFIX):
+            self._send_json(200, {"ok": True, "resume_status": "desktop"})
+            return
         params: dict[str, Any] = {"engine_session_id": args["session_id"]}
         cwd = body.get("cwd")
         if cwd is not None:

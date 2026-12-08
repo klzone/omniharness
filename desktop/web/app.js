@@ -646,7 +646,9 @@
         renderPending();
         var recoverBtn = $("recover-session-button");
         if (recoverBtn) recoverBtn.disabled = false;
-        recoverSession(true);
+        if (!String(session.engine_session_id || "").startsWith("desk-")) {
+          recoverSession(true);
+        }
         loadSessionTasks(session);
       });
       return item;
@@ -948,17 +950,25 @@
     var materials = $("files-materials");
     var writing = $("files-writing");
     var deliverables = $("files-deliverables");
+    var artifacts = $("files-artifacts");
+    var exportsList = $("files-exports");
     if (materials) materials.textContent = "正在读取素材…";
     if (writing) writing.textContent = "正在读取写作目录…";
     if (deliverables) deliverables.textContent = "正在读取交付物…";
+    if (artifacts) artifacts.textContent = "正在读取成果附件…";
+    if (exportsList) exportsList.textContent = "正在读取写作导出…";
     var results = await Promise.allSettled([
       request("GET", "/api/files/list?scope=materials"),
       request("GET", "/api/files/list?scope=writing"),
-      request("GET", "/api/files/list?scope=deliverables")
+      request("GET", "/api/files/list?scope=deliverables"),
+      request("GET", "/api/files/list?scope=artifacts"),
+      request("GET", "/api/files/list?scope=exports")
     ]);
     var materialItems = [];
     var writingItems = [];
     var deliverableItems = [];
+    var artifactItems = [];
+    var exportItems = [];
     if (results[0].status === "fulfilled") {
       materialItems = Array.isArray(results[0].value.items) ? results[0].value.items : [];
     } else if (results[0].reason && results[0].reason.status !== 401) {
@@ -974,7 +984,19 @@
     } else if (results[2].reason && results[2].reason.status !== 401) {
       showToast("交付物加载失败：" + results[2].reason.message, "error");
     }
+    if (results[3].status === "fulfilled") {
+      artifactItems = Array.isArray(results[3].value.items) ? results[3].value.items : [];
+    } else if (results[3].reason && results[3].reason.status !== 401) {
+      showToast("成果附件加载失败：" + results[3].reason.message, "error");
+    }
+    if (results[4].status === "fulfilled") {
+      exportItems = Array.isArray(results[4].value.items) ? results[4].value.items : [];
+    } else if (results[4].reason && results[4].reason.status !== 401) {
+      showToast("写作导出加载失败：" + results[4].reason.message, "error");
+    }
     renderFiles("files-deliverables", "deliverables", deliverableItems);
+    renderFiles("files-artifacts", "artifacts", artifactItems);
+    renderFiles("files-exports", "exports", exportItems);
     renderFiles("files-materials", "materials", materialItems);
     renderFiles("files-writing", "writing", writingItems);
     await loadSyncOverview();

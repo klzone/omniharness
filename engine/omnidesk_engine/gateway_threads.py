@@ -29,6 +29,7 @@ INTERNAL_CATEGORY = "__internal__"
 VALID_TAGS = frozenset({"plain", "weekly", "writing", "project"})
 SAFE_ID_CHARS = re.compile(r"[^A-Za-z0-9_-]")
 MIRROR_PREFIX = "web-"
+DESKTOP_PREFIX = "desk-"
 SAFE_ID_LIMIT = 40
 THREAD_FILE_LIMIT = 8 * 1024 * 1024
 
@@ -56,6 +57,8 @@ def _iter_sessions(sessions_payload: Any) -> Iterable[Mapping[str, Any]]:
                 continue
             session_id = session.get("engine_session_id")
             if not isinstance(session_id, str) or not session_id or session_id in seen:
+                continue
+            if session_id.startswith(DESKTOP_PREFIX):
                 continue
             seen.add(session_id)
             yield session
@@ -236,3 +239,122 @@ def sync_session_threads(
         existing[session_id] = thread_id
         written += 1
     return written
+
+
+def desktop_session_id(thread_id: str) -> str:
+    return DESKTOP_PREFIX + thread_id
+
+
+def _seconds(value: Any) -> float:
+    if not isinstance(value, (int, float)) or isinstance(value, bool) or value <= 0:
+        return 0.0
+    return float(value) / 1000.0 if value >= 1_000_000_000_000 else float(value)
+
+
+def _read_thread(path: Path) -> Optional[dict[str, Any]]:
+    try:
+        if path.is_symlink() or not path.is_file():
+            return None
+        if path.stat().st_size > THREAD_FILE_LIMIT:
+            return None
+        value = json.loads(path.read_bytes().decode("utf-8"))
+    except (OSError, UnicodeDecodeError, json.JSONDecodeError):
+        return None
+    return dict(value) if isinstance(value, Mapping) else None
+
+
+def list_desktop_threads(app_root: Any) -> list[dict[str, Any]]:
+    root = Path(app_root)
+    thread_root = _thread_root(root)
+    if not thread_root.is_dir():
+        return []
+    threads: list[dict[str, Any]] = []
+    for path in thread_root.rglob("*.json"):
+        thread = _read_thread(path)
+        if thread is None:
+            continue
+        thread_id = thread.get("id")
+        if not isinstance(thread_id, str) or not thread_id:
+            continue
+        if thread_id.startswith(MIRROR_PREFIX):
+            continue
+        if thread.get("tag") == INTERNAL_CATEGORY:
+            continue
+        threads.append(thread)
+    threads.sort(key=lambda item: _seconds(item.get("updatedAt")), reverse=True)
+    return threads
+
+
+def thread_to_session(thread: Mapping[str, Any]) -> dict[str, Any]:
+    thread_id = str(thread.get("id") or "")
+    tag = thread.get("tag")
+    tag = tag if isinstance(tag, str) and tag in VALID_TAGS else "plain"
+    title = thread.get("title")
+    title = title.strip() if isinstance(title, str) else ""
+    return {
+        "engine_session_id": desktop_session_id(thread_id),
+        "title": title,
+        "category": tag,
+        "workspace_label": "本地终端",
+        "workspace_token": "desktop",
+        "created_at": _seconds(thread.get("createdAt")),
+        "updated_at": _seconds(thread.get("updatedAt")),
+        "metadata_valid": True,
+        "resume_status": "desktop",
+        "running": False,
+    }
+
+
+def thread_turns(thread: Mapping[str, Any]) -> list[dict[str, Any]]:
+    thread_id = str(thread.get("id") or "")
+    at = _seconds(thread.get("updatedAt")) or time.time()
+    turns: list[dict[str, Any]] = []
+    messages = thread.get("messages")
+    if not isinstance(messages, list):
+        return turns
+    for index, message in enumerate(messages, start=1):
+        if not isinstance(message, Mapping):
+            continue
+        role = message.get("role")
+        text = message.get("text")
+        if role not in ("user", "assistant") or not isinstance(text, str) or not text.strip():
+            continue
+        turns.append({
+            "task_id": desktop_session_id(thread_id) + "-" + str(index),
+            "role": role,
+            "text": text,
+            "at": at,
+        })
+    return turns
+
+
+def thread_by_id(app_root: Any, thread_id: str) -> Optional[dict[str, Any]]:
+    if not isinstance(thread_id, str) or not thread_id:
+        return None
+    if SAFE_ID_CHARS.search(thread_id):
+        return None
+    root = _thread_root(Path(app_root))
+    if not root.is_dir():
+        return None
+    for path in root.rglob("*.json"):
+        thread = _read_thread(path)
+        if thread is not None and thread.get("id") == thread_id:
+            return thread
+    return None
+
+
+def set_thread_tag(app_root: Any, thread_id: str, tag: str) -> bool:
+    if tag not in VALID_TAGS:
+        raise ValueError("非法分类")
+    thread = thread_by_id(app_root, thread_id)
+    if thread is None:
+        return False
+    thread["tag"] = tag
+    root = _thread_root(Path(app_root))
+    for path in root.rglob("*.json"):
+        current = _read_thread(path)
+        if current is None or current.get("id") != thread_id:
+            continue
+        _write_atomic(path, _encode_thread(thread))
+        return True
+    return False
