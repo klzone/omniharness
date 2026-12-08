@@ -2304,9 +2304,21 @@ class GatewayRequestHandler(BaseHTTPRequestHandler):
             raise GatewayError(400, "invalid_argument", "桌面会话由本地终端维护，Web 端只读")
         store = self.app.session_store
         if self.command == "GET":
+            turns = store.list_turns(session_id)
+            category = store.get_category(session_id)
+            if not turns:
+                app_root = self._app_root()
+                if app_root is not None:
+                    for thread in list_desktop_threads(app_root):
+                        if thread.get("engineSessionId") == session_id:
+                            turns = thread_turns(thread)
+                            tag = thread.get("tag")
+                            if isinstance(tag, str) and tag:
+                                category = category or tag
+                            break
             self._send_json(
                 200,
-                {"category": store.get_category(session_id), "turns": store.list_turns(session_id)},
+                {"category": category, "turns": turns},
             )
             return
         task_id = self._required_string(body, "task_id")
