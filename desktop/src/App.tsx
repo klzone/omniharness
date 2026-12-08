@@ -6,6 +6,7 @@ import SettingsPanel from "./SettingsPanel";
 import { Dock, type Scene } from "./shell/Dock";
 import { HomeCanvas } from "./shell/HomeCanvas";
 import { ConfirmDialog } from "./shell/ConfirmDialog";
+import { ConsolidationRunner } from "./shell/ConsolidationRunner";
 import { ScenePage } from "./shell/ScenePage";
 import { WorkRecordPage } from "./shell/WorkRecordPage";
 import { SessionHistoryPage } from "./shell/SessionHistoryPage";
@@ -478,6 +479,9 @@ export default function App() {
           </div>
         )}
       </div>
+
+      {/* 每日习惯整理无人值守运行器（不渲染 UI）：线程水合完成后跨全场景常驻运行。 */}
+      {threadsReady && (!envReport || envReport.ok) ? <ConsolidationRunner /> : null}
 
       <ConfirmDialog
         open={pendingScene !== null}

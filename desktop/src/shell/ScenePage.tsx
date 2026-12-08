@@ -17,7 +17,6 @@ import type {
 import { useThreadCategories } from "../threadCategories";
 import { Icon } from "../components/Icon";
 import { AnnouncementBar } from "./AnnouncementBar";
-import { ConsolidationRunner } from "./ConsolidationRunner";
 import { ArtifactExplorer, type ArtifactArchiveEntry } from "./ArtifactExplorer";
 import { CategoryPicker } from "./CategoryPicker";
 import type { Scene } from "./Dock";
@@ -573,7 +572,6 @@ export function ScenePage({
         />
       )}
       {scene === "writing" ? null : <AnnouncementBar onPendingChanged={bumpPending} />}
-      {scene === "writing" ? null : <ConsolidationRunner />}
 
       {scene === "writing" ? (
         <WritingDesk
