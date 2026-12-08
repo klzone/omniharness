@@ -17219,6 +17219,7 @@ mod knowledge_sync_152_tests {
     }
 }
 
+#[cfg(test)]
 mod style_card_ipc_tests {
     //! OD-WT-708/709：风格卡命令层红线、掩码与生命周期。
 
