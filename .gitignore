@@ -79,3 +79,4 @@ desktop/tsconfig.tsbuildinfo
 # 打包时生成的随包 pnpm（由 prepare-runtime-assets.sh 安装）
 runtime/pnpm/
 acceptance/
+.preview/

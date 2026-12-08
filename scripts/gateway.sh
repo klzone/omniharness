@@ -6,10 +6,12 @@
 #   gateway.sh status  查看状态
 #   gateway.sh restart 重启
 set -u
-REPO="/Users/yvan/Code/MyWorkStation"
-CONFIG="/Users/yvan/OmniDesk/app/config/gateway/gateway-config.json"
-LOG="/Users/yvan/OmniDesk/app/logs/web-gateway.log"
-PIDFILE="/Users/yvan/OmniDesk/app/engine-state/web-gateway.pid"
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+REPO="${OMNIDESK_REPO_ROOT:-$(cd "$SCRIPT_DIR/.." && pwd)}"
+APP_ROOT="${OMNIDESK_APP_ROOT:-$HOME/OmniDesk/app}"
+CONFIG="${OMNIDESK_GATEWAY_CONFIG:-$APP_ROOT/config/gateway/gateway-config.json}"
+LOG="${OMNIDESK_GATEWAY_LOG:-$APP_ROOT/logs/web-gateway.log}"
+PIDFILE="${OMNIDESK_GATEWAY_PIDFILE:-$APP_ROOT/engine-state/web-gateway.pid}"
 
 gw_pid() {
   pgrep -f "omnidesk_engine.web_gateway --config $CONFIG" | head -1

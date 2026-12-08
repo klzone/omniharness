@@ -160,8 +160,8 @@ def main() -> int:
         [
             "bash",
             "-lc",
-            'eval "$(bash /mnt/data/Code/MyWorkStation/scripts/setup-desktop-toolchain.sh --print-env)"'
-            ' && cd /mnt/data/Code/MyWorkStation/desktop/src-tauri'
+            f'eval "$(bash {REPO}/scripts/setup-desktop-toolchain.sh --print-env)"'
+            f' && cd {REPO}/desktop/src-tauri'
             ' && cargo test --offline --lib project_items',
         ],
         capture_output=True,
