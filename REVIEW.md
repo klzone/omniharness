@@ -1,3 +1,20 @@
+## 0.2.77 全仓库技术审计与安全清理复核（2026-12-09）：通过（源码差异 + 全量自动化与隔离实启 E2E 回归；真实 GUI/LLM/Windows 待用户验收）
+
+**复核范围：** `e2cd20dbf4..HEAD` 分批清理提交（`e1200bd7f9`、`224ebc7038`、`9ab66c9b15`、`2bd74de1ae` 及台账/审计文档提交）、`docs/PROJECT_ASSET_LEDGER.md`、`docs/AUDIT_REPORT_0.2.77.md`。
+
+**五条安全规则逐项核验（file fact + script）：**
+1. 不改变业务目标：仅做死代码清理、路径脱敏、缺陷修复与文档对齐，未改动产品定位与已验收架构（中央 Agent/多端 Gateway/桌面线程镜像/双端同步均完整保留）。
+2. 证据驱动删除：4 个删除文件（`convert-and-sync-regulations.py`、`run-custom-prompt-task.py`、`od-kb-201.html`、`UsageLog.tsx`）均经全仓引用扫描确认为 0 生产/0 测试引用；受测试引用的历史文件（`ProjectBoard.tsx`、`KnowledgeReviewCenter.tsx`、`acp_adapter.py`、`build-portable-package.sh`）全部保留并登记于遗留台账。
+3. 不触碰用户数据：`~/OmniDesk/`、`用户成果/`、`.audit-repos/`、`dist-package/` 与 `runtime/` 均零修改、零删除。
+4. 分批可回滚：4 个代码/配置批次各自独立提交且未推送远端，任意批次可独立 `git revert`。
+5. 真实业务流程回归：除 Rust 1559、TS 208、Engine 298、Watcher 7、Gateway 196、18 组核心验证脚本全部通过外，在隔离 `/tmp` 根实启 `web_gateway` 完成 27/27 端到端 HTTP 业务流回归（静态资源/鉴权/CSRF/随记/任务/知识库+409 冲突/文件上传下载/同步清单/退出）。
+
+**关键架构风险已显性化（未越权改写，交由用户决策）：** ① `knowledge_watcher.py` 已实现（7/7 单测）但未接入任何生产启动入口；② Web Gateway 写路径未接入桌面 Rust 侧 `RulePolicy` 红线词库；③ HTTP `/api/sync/*` 与 Syncthing 两套同步方案并存；④ `lib.rs`（17,569 行）与主前端包（1.34 MB）存在后续拆分优化空间。
+
+**未验证：** 真实 Tauri 窗口交互、真实外部模型输出、Windows 实机与公网 Cloudflare Tunnel 实测。
+
+---
+
 ## OD-WT-800 沉浸式写作工作台 6A-6E 验收（2026-11-29，ARCHITECT）：通过（源码 diff + 全量复跑；真实窗口体验验收待用户）
 
 **范围：** 写作分页按专项评估（docs/od-wt-800-immersive-writing-evaluation.md）完成 6A 正文画布与草稿层、6B AI 助手侧栏、6C 模型解耦与三层风格、6D 审校模式与 PDF 修复、6E 三入口与专题研究。Phase 1-5（知识候选、简报编辑、审阅接入、状态断点、素材停用、知识/素材选段注入、风格卡基座、写前思考）已含在内。版本 0.2.69。

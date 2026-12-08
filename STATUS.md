@@ -1,5 +1,17 @@
 # 执行状态
 
+## 0.2.77 全仓库技术审计、安全清理与资产台账（2026-12-09）
+
+- **依据（file fact）：** 基线 `e2cd20dbf4`（VERSION 0.2.77），按六大审计领域、五条安全规则执行全仓审计、分批清理、全量回归与资产台账建设；详报见 `docs/AUDIT_REPORT_0.2.77.md`，持续台账见 `docs/PROJECT_ASSET_LEDGER.md`。
+- **改动（file fact，分 5 批可回滚提交，未推送）：**
+  1. `e1200bd7f9`：删除 0 引用废弃脚本/预览（`scripts/convert-and-sync-regulations.py`、`scripts/run-custom-prompt-task.py`、`.preview/od-kb-201.html`），`.gitignore` 补 `.preview/`；消除 `scripts/gateway.sh`、`samples/profiles/professional.profile.patch.yml`（2 处）与 `tests/verification/desktop/verify_project_102.py` 中的个人绝对路径硬编码。
+  2. `224ebc7038`：删除 0 引用死组件 `desktop/src/UsageLog.tsx`（260 行）；将 `ConsolidationRunner` 从 `ScenePage.tsx`（原仅在项目跟踪页挂载）提升至 `App.tsx` 全场景常驻挂载。
+  3. `9ab66c9b15`：`README.md` 版本号 `0.2.68→0.2.77`；修正 `engine/omnidesk_engine/gateway_{tasks,worklog,kb}.py` 过时「纯只读」模块 docstring；`samples/profiles/professional.yml` 注释对齐「专业」。
+  4. `2bd74de1ae`：`desktop/src-tauri/src/lib.rs` 为 `style_card_ipc_tests` 补齐 `#[cfg(test)]`，消除二进制构建 6 条 `dead_code` 告警。
+  5. 新增 `docs/PROJECT_ASSET_LEDGER.md`、`docs/AUDIT_REPORT_0.2.77.md`，更新 `STATUS.md` 与 `REVIEW.md`。
+- **验证（script，全部实际执行）：** `cargo test --lib --offline -- --test-threads=1` → 1559 passed / 0 failed / 2 ignored；`cargo check --bins --offline` → EXIT=0（4 条既有告警）；`cd desktop && npx tsc --noEmit && npm run test && npm run build` → tsc 0 / 208 passed / vite build 通过；Engine Adapter 263/263 + Engine Internal 35/35 + Knowledge Watcher 7/7 + Gateway 196/196；18 组核心专项/安全/QA 验证脚本 18/18 全通过；隔离 `/tmp` 实启 `web_gateway` 端到端业务回归（静态页/认证/CSRF/随记/任务/知识库/409 乐观锁/文件/同步/登出）27/27 通过；`git status --porcelain runtime/` 为空。
+- **未验证：** 真实 Tauri GUI 窗口点击流、外部真实大模型调用质量、Windows 实机与公网 Cloudflare Tunnel 通道。
+
 ## KUI-07 导航收尾与退役（2026-12-01，Knowledge Intelligence UI 专项）
 
 - **依据（file fact）：** docs/plans/knowledge-intelligence-ui/06-implementation-plans.md 第 8 节；基线 8598e9d248（KUI-01 至 KUI-06 已入库）。
