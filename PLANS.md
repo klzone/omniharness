@@ -2,6 +2,11 @@
 
 > 2026-11-24 起，Agent 角色、模型调度、会话与 Git 规则以 AGENTS.md 为准。下方历史任务中的 ARCHITECT/BUILDER 称谓按当时的执行记录理解。
 
+### OD-AUDIT-0278：0.2.77 审计后续分阶段任务规划（待 Codex 执行，2026-12-09）
+
+> 完整任务书（含每阶段目标、具体文件、硬边界与验收标准）见 `docs/OD-AUDIT-0278-FOLLOWUP-PLAN.md`，资产台账见 `docs/PROJECT_ASSET_LEDGER.md`。
+> 阶段顺序：**阶段一（P0）** 删 `knowledge_watcher.py`、清零 Rust 4 条二进制告警、升版发 `v0.2.78` → **阶段二（P1）** 补齐 `project_update`/`schedule_{lock,adjust,cancel}` UI 接线、退役 `ProjectBoard`/`KnowledgeReviewCenter` 与失效静态脚本 → **阶段三（P2）** 按 T14 渐进拆分 `lib.rs` 与超大前端组件 → **阶段四（P1，需用户参与）** macOS/Windows 实机、真实模型与公网通道验收。
+
 ### OD-0255：0.2.55 计划收尾（OD-GROW-301 接线补齐，用户授权执行，2026-11-24）
 
 > 触发：用户指令「继续 0.2.55 计划」并授权执行。执行：主 Agent 亲自实施（本会话未暴露子 Agent 调度工具），任务书 docs/od-0255-dispatch.md。
