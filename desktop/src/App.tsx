@@ -2,7 +2,6 @@ import { Suspense, lazy, useCallback, useEffect, useRef, useState } from "react"
 import { host, onProfileDeclSaved, shell } from "./api";
 import { hydrateThreads } from "./sceneThreads";
 import { refreshThreadCategories } from "./threadCategories";
-import SettingsPanel from "./SettingsPanel";
 import { Dock, type Scene } from "./shell/Dock";
 import { HomeCanvas } from "./shell/HomeCanvas";
 import { ConfirmDialog } from "./shell/ConfirmDialog";
@@ -27,6 +26,9 @@ const KnowledgeVaultPage = lazy(() =>
 const ReadingPage = lazy(() =>
   import("./shell/ReadingPage").then((m) => ({ default: m.ReadingPage })),
 );
+
+// 设置中心按需加载：包含全部模型、Profile、能力与诊断面板，不进首屏包体。
+const SettingsPanel = lazy(() => import("./SettingsPanel"));
 
 /**
  * 应用外壳（OD-ARCH-026）。
@@ -465,7 +467,11 @@ export default function App() {
           </Suspense>
         ) : scene === "settings" ? (
           <div className="flex-1 min-h-0 overflow-y-auto px-6 md:pl-28 md:pr-12 pb-6">
-            <SettingsPanel profileEpoch={profileEpoch} />
+            <Suspense
+              fallback={<p className="text-[12px] text-on-surface-variant">正在打开设置…</p>}
+            >
+              <SettingsPanel profileEpoch={profileEpoch} />
+            </Suspense>
           </div>
         ) : (
           // 兜底：声明里出现了未知入口时回首页，不渲染任何未实现页面。

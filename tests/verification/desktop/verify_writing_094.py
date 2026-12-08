@@ -323,7 +323,11 @@ def main() -> int:
     )
     check(
         "scene_uses_writing_desk",
-        'import { WritingDesk } from "./WritingDesk"' in scene_tsx and "<WritingDesk" in scene_tsx,
+        (
+            'import { WritingDesk } from "./WritingDesk"' in scene_tsx
+            or 'import("./WritingDesk")' in scene_tsx
+        )
+        and "<WritingDesk" in scene_tsx,
         "",
     )
     check(

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { Suspense, lazy, useCallback, useEffect, useMemo, useState } from "react";
 import { shell } from "../api";
 import { SCENES, sameScenario, type SceneKey } from "../scenes";
 import {
@@ -25,8 +25,12 @@ import { WeeklyTimeline } from "./WeeklyTimeline";
 import { TaskQuadrantBoard } from "./TaskManager";
 import { SourcePeekSheet } from "./SourcePeekSheet";
 import { WeeklyReportStatus } from "./WeeklyReportPanel";
-import { WritingDesk } from "./WritingDesk";
 import { staleFiles } from "../writingStudio";
+
+// 文案写作台按需加载：包含画布、助手侧栏、审校、研究与大纲编辑器，不进首屏主包。
+const WritingDesk = lazy(() =>
+  import("./WritingDesk").then((m) => ({ default: m.WritingDesk })),
+);
 import type { WorklogArchiveList, WorklogWeekFile, WorklogWeekView } from "../types";
 import {
   countReportEntries,
@@ -574,21 +578,29 @@ export function ScenePage({
       {scene === "writing" ? null : <AnnouncementBar onPendingChanged={bumpPending} />}
 
       {scene === "writing" ? (
-        <WritingDesk
-          artifacts={artifacts}
-          artifactsLoaded={artifactsLoaded}
-          artifactsError={artifactsError}
-          threads={threads}
-          nowSeconds={writingNow}
-          includeSubdirs={includeSubdirs}
-          onToggleSubdirs={toggleSubdirs}
-          stalePaths={writingStalePaths}
-          emptyHint={def.emptyHint}
-          onOpenArtifact={(path) => void openArtifact(path)}
-          onOpenThread={openThread}
-          onNewThread={newWritingThread}
-          onNavigateHome={() => onNavigate("home")}
-        />
+        <Suspense
+          fallback={
+            <div className="px-6 py-4">
+              <p className="text-[12px] text-on-surface-variant">正在打开文案写作台…</p>
+            </div>
+          }
+        >
+          <WritingDesk
+            artifacts={artifacts}
+            artifactsLoaded={artifactsLoaded}
+            artifactsError={artifactsError}
+            threads={threads}
+            nowSeconds={writingNow}
+            includeSubdirs={includeSubdirs}
+            onToggleSubdirs={toggleSubdirs}
+            stalePaths={writingStalePaths}
+            emptyHint={def.emptyHint}
+            onOpenArtifact={(path) => void openArtifact(path)}
+            onOpenThread={openThread}
+            onNewThread={newWritingThread}
+            onNavigateHome={() => onNavigate("home")}
+          />
+        </Suspense>
       ) : scene === "weekly" ? (
         /*
          * 工作记录主区（OD-ARCH-093 S03；2026-10-27 修订）：三栏同屏——左「四象限 + 历史对话」、
