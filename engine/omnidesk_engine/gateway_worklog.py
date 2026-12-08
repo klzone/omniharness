@@ -1,13 +1,14 @@
-"""工作记录远程只读层（Phase 3 后增量，Step 8）。
+"""工作记录远程读写层（Web Gateway 业务域）。
 
 复用 desktop/src-tauri/src/worklog_records.rs 的存储格式：
   * 每条记录一个 Markdown 文件：<work_root>/工作记录/<record_id>.md；
   * frontmatter 固定字段（schema/id/title/record_date/created_at/updated_at/
     category/tags/source/destination/ai_analysis_status/linked_task_ids/draft）；
   * YAML 标量为 JSON 字符串形式（serde_json::to_string 等价物，json.dumps）；
-  * 读取为纯只读，写入仍由桌面宿主独占（Rust 侧原子写语义不复制，避免双写者）。
+  * 支持读取（列表、详情）及写入（新建、更新、软删入 .trash），走 gateway_fs 乐观锁与原子替换。
 
-仅依赖标准库；只读接口不触碰 revisions.jsonl 与 .trash。
+仅依赖标准库；读取不触碰 revisions.jsonl，删除仅软删移入 .trash；
+注意：本层未接入桌面 Rust 宿主的 RulePolicy 红线扫描，部署边界见项目审计报告。
 """
 
 from __future__ import annotations

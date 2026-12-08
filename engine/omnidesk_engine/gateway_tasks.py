@@ -1,4 +1,4 @@
-"""任务管理远程只读层（Phase 3 后增量，Step 10）。
+"""任务管理远程读写层（Web Gateway 业务域）。
 
 复用 desktop/src-tauri/src/task_store.rs 的存储格式：
   * 每条任务一个 Markdown 文件：<work_root>/任务/<task_id>.md；
@@ -6,11 +6,13 @@
     updated_at/source_record_id/category/due_date/importance/due_kind/
     depends_on/estimated_minutes/parent_id/quadrant_override/project_id 等）；
   * 正文含 ## 进展 / ## 状态历史 / ## 优先级调整 分区；
-  * 纯只读：列表、四象限派生、详情（含状态历史与进展原文）。
+  * 支持读取（列表、四象限派生、详情）及写入（新建、更新、状态迁移、追加进展、软删入 .trash）。
+
+写路径通过 gateway_fs 执行 SHA-256 乐观锁与原子替换（不 physical unlink）；
+注意：本层未接入桌面 Rust 宿主的 RulePolicy 红线扫描，调用方与部署边界见项目审计报告。
 
 象限派生规则（与桌面 quadrant 派生一致）：importance（高/中/低）× due_date
-（有日期且未过期 → 紧急；无日期或已过期 → 按状态）。状态修改不走本层
-（写入统一由桌面宿主/中央 Engine 处理）。
+（有日期且未过期 → 紧急；无日期或已过期 → 按状态）。
 """
 
 from __future__ import annotations

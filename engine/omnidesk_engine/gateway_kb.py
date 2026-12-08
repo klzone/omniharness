@@ -1,13 +1,13 @@
-"""知识库远程只读层（Phase 3 后增量，Step 9）。
+"""知识库远程读写层（Web Gateway 业务域）。
 
 复用 desktop/src-tauri/src/knowledge_vault.rs 的边界规范：
   * 根来自 Gateway 配置（paths.knowledge_root），服务器侧固定，远程不可传；
   * 仅 .md/.markdown/.txt 文件；深度 ≤ 12；跳过隐藏目录与禁止目录；单文件 ≤ 2MB；
-  * 纯只读：浏览（树）、详情（frontmatter + 正文）、关键词搜索；
+  * 支持浏览（树）、详情（frontmatter + 正文）、关键词搜索，以及经路径沙箱与乐观锁保护的新建/保存/软删；
   * 双链 [[...]] 原样保留在正文中，不做展开解析。
 
-知识图谱与 AI 检索依赖 Rust 侧构建的索引，本轮不复制索引逻辑；
-图谱数据结构（related_knowledge 链接、双链）在只读详情中原文可见。
+知识图谱与 AI 检索索引依赖桌面 Rust 侧构建，本层不复制图谱索引逻辑；
+图谱数据结构（related_knowledge 链接、双链）在详情中原文可见。
 """
 
 from __future__ import annotations
