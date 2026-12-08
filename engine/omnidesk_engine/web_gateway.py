@@ -2205,24 +2205,50 @@ class GatewayRequestHandler(BaseHTTPRequestHandler):
         app_root = self._app_root()
         if app_root is None or not isinstance(payload, Mapping):
             return []
+        threads = list_desktop_threads(app_root)
+        by_engine = {
+            t.get("engineSessionId"): t
+            for t in threads
+            if isinstance(t.get("engineSessionId"), str) and t.get("engineSessionId")
+        }
         known: set[str] = set()
+        # 把桌面线程的标题/分类补到同一引擎会话上（引擎标题常是首条提示词，
+        # 桌面线程标题更适合侧栏展示）。
         for group in payload.get("groups") or []:
             if not isinstance(group, Mapping):
                 continue
-            for session in group.get("sessions") or []:
-                if isinstance(session, Mapping):
-                    sid = session.get("engine_session_id")
-                    if isinstance(sid, str) and sid:
-                        known.add(sid)
-        sessions: list[dict[str, Any]] = []
-        for thread in list_desktop_threads(app_root):
+            sessions = group.get("sessions")
+            if not isinstance(sessions, list):
+                continue
+            for index, session in enumerate(sessions):
+                if not isinstance(session, Mapping):
+                    continue
+                sid = session.get("engine_session_id")
+                if not isinstance(sid, str) or not sid:
+                    continue
+                known.add(sid)
+                thread = by_engine.get(sid)
+                if thread is None:
+                    continue
+                title = thread.get("title")
+                tag = thread.get("tag")
+                patch_fields: dict[str, Any] = {}
+                if isinstance(title, str) and title.strip():
+                    patch_fields["title"] = title.strip()
+                if isinstance(tag, str) and tag in ("plain", "weekly", "writing", "project"):
+                    if not session.get("category"):
+                        patch_fields["category"] = tag
+                if patch_fields:
+                    sessions[index] = dict(session, **patch_fields)
+        desk_sessions: list[dict[str, Any]] = []
+        for thread in threads:
             engine_sid = thread.get("engineSessionId")
             if isinstance(engine_sid, str) and engine_sid in known:
                 continue
             session = thread_to_session(thread)
             if session.get("engine_session_id"):
-                sessions.append(session)
-        return sessions
+                desk_sessions.append(session)
+        return desk_sessions
 
     def _mirror_session_threads(self, payload: Any) -> None:
         """GET /api/sessions 有标题后，把有轮次的会话镜像进桌面线程库。"""
