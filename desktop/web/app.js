@@ -375,6 +375,7 @@
     var capsule = select.closest(".capsule");
     if (capsule) capsule.style.display = "";
     renderSessions();
+    if (state.currentSession) updateHeader();
   }
 
   function profileSelects() {
@@ -497,6 +498,33 @@
       await backfillSessionCategories();
     } catch (error) {
       if (error.status !== 401) showToast("读取会话失败：" + error.message, "error");
+    }
+  }
+
+  async function onSessionCategoryChange() {
+    var select = $("session-category-select");
+    var session = state.currentSession;
+    if (!select || !session) return;
+    var sessionId = session.engine_session_id;
+    if (!sessionId) return;
+    var category = select.value || "plain";
+    select.disabled = true;
+    try {
+      await request("POST", "/api/sessions/" + encodeURIComponent(sessionId) + "/category", {
+        category: category
+      });
+      session.category = category;
+      state.sessionCategories[sessionId] = category;
+      state.categoryBackfillAttempted[sessionId] = true;
+      saveSessionCategories();
+      renderSessions();
+      updateHeader();
+      showToast("已归类为 " + (categoryLabelForKey(category) || category));
+    } catch (error) {
+      select.value = sessionCategoryKey(session);
+      handleWriteError(error);
+    } finally {
+      syncSessionCategorySelect();
     }
   }
 
@@ -1237,7 +1265,13 @@
       var item = el("button", "side-item");
       item.type = "button";
       item.appendChild(el("span", "item-title", record.title || record.id));
-      item.appendChild(el("span", "item-meta", record.record_date || ""));
+      var metaParts = [];
+      if (record.record_date) metaParts.push(record.record_date);
+      var recordCategory = workRecordCategoryLabel(record.category);
+      if (recordCategory) metaParts.push(recordCategory);
+      var recordTags = Array.isArray(record.tags) ? record.tags.filter(Boolean) : [];
+      if (recordTags.length) metaParts.push(recordTags.slice(0, 2).join(" / "));
+      item.appendChild(el("span", "item-meta", metaParts.join(" · ")));
       item.addEventListener("click", async function () {
         try {
           var data = await request("GET", "/api/work-records/" + encodeURIComponent(record.id));
@@ -1271,6 +1305,12 @@
     head.appendChild(el("h2", null, record.title || record.id));
     head.appendChild(el("span", "item-meta", (record.record_date || "") + " · " + (record.ai_analysis_status || "")));
     card.appendChild(head);
+    var tags = Array.isArray(record.tags) ? record.tags.filter(Boolean) : [];
+    if (tags.length) {
+      var tagWrap = el("div", "tag-wrap");
+      tags.forEach(function (tag) { tagWrap.appendChild(el("span", "tag-pill", tag)); });
+      card.appendChild(tagWrap);
+    }
     var body = el("pre", "worklog-body", record.body || "");
     card.appendChild(body);
     root.appendChild(card);
@@ -1298,9 +1338,41 @@
       title.textContent = "新任务";
       subtitle.textContent = "选择会话或直接发送消息";
     }
+    syncSessionCategorySelect();
     $("fork-button").disabled = !state.currentSession || !state.statuses[state.currentTask || ""] ||
       state.statuses[state.currentTask || ""].engine_turn_end_seq === null ||
       state.statuses[state.currentTask || ""].engine_turn_end_seq === undefined;
+  }
+
+  function workRecordCategoryLabel(category) {
+    if (typeof category !== "string" || !category.trim()) return "";
+    return categoryLabelForKey(category.trim()) || category.trim();
+  }
+
+  function syncSessionCategorySelect() {
+    var select = $("session-category-select");
+    if (!select) return;
+    var visible = !!(state.currentSession && state.categories.length > 1);
+    select.hidden = !visible;
+    select.disabled = !visible;
+    if (!visible) return;
+    var currentKey = sessionCategoryKey(state.currentSession);
+    var keys = [];
+    select.textContent = "";
+    state.categories.forEach(function (item) {
+      if (!item || !item.key || keys.indexOf(item.key) >= 0) return;
+      keys.push(item.key);
+      var option = el("option", null, item.label || item.key);
+      option.value = item.key;
+      select.appendChild(option);
+    });
+    if (keys.indexOf("plain") < 0) {
+      keys.push("plain");
+      var plainOption = el("option", null, "未分类");
+      plainOption.value = "plain";
+      select.appendChild(plainOption);
+    }
+    select.value = keys.indexOf(currentKey) < 0 ? "plain" : currentKey;
   }
 
   async function selectTask(id) {
@@ -2375,6 +2447,7 @@
     on("category-select", "change", function () {
       state.category = $("category-select").value || "plain";
     });
+    on("session-category-select", "change", onSessionCategoryChange);
     on("composer", "submit", submitTask);
     on("session-search", "input", function () {
       state.sessionQuery = $("session-search").value || "";

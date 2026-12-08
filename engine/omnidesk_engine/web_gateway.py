@@ -86,6 +86,7 @@ from .gateway_worklog import (
     update_record,
 )
 from .gateway_sessions import MAX_TURN_CHARS, SessionTranscriptStore
+from .gateway_threads import sync_session_threads
 from .process_owner import (
     OwnerConflict,
     claim_ownership,
@@ -2162,7 +2163,33 @@ class GatewayRequestHandler(BaseHTTPRequestHandler):
                     enriched.append(copied)
                 payload = dict(payload)
                 payload["groups"] = enriched
+        self._mirror_session_threads(payload)
         self._send_json(200, payload)
+
+    def _mirror_session_threads(self, payload: Any) -> None:
+        """GET /api/sessions 有标题后，把有轮次的会话镜像进桌面线程库。"""
+        try:
+            config_path = Path(self.app.config.path).expanduser().resolve()
+        except OSError:
+            return
+        # 生产布局：<app>/config/gateway/gateway-config.json。其它布局（含测试）
+        # 不推断应用根，避免误写 threads 目录。
+        if len(config_path.parents) < 3:
+            return
+        if config_path.parent.name != "gateway" or config_path.parent.parent.name != "config":
+            return
+        app_root = config_path.parents[2]
+        if not app_root.is_dir():
+            return
+        try:
+            sync_session_threads(
+                app_root,
+                payload,
+                self.app.session_store.list_turns,
+                self.app.session_store.get_category,
+            )
+        except Exception as exc:
+            _log("session thread mirror failed: " + type(exc).__name__ + ": " + str(exc))
 
     def _session_with_category(self, session: Any) -> Any:
         if not isinstance(session, Mapping):
