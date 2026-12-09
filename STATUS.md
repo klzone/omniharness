@@ -2209,19 +2209,19 @@ M desktop/src-tauri/src/model_settings.rs（阶段 A 并行改动，非本次）
 
 ## OD-WT-900 阶段二整体验收（2026-12-09）
 
-**文件事实：** W1–W4 已按四个独立提交落地，另有 W3 导出补充与复核修正：`cee5947243` 书房入口、`736b5e9610` 共创默认态与一键落纸、`bad56d7b01` 轻/严肃双模式、`32af9c9fef` 助手流式输出、`dc4eb19725` 轻写作完成与四格式导出、`7a3f0d5466` 异步竞态与选区修正。Rust 后端、`runtime/`、用户数据目录均零改动；`WritingDesk` 继续由 `React.lazy` 独立分包（build 产物 315.22 kB，主包 846.96 kB，与改造前 846.96 kB 持平）。资产台账与 REVIEW 已同步。
+**文件事实：** W1–W4 已按四个独立提交落地，另有 W3 导出补充与复核修正：`cee5947243` 书房入口、`736b5e9610` 共创默认态与一键落纸、`bad56d7b01` 轻/严肃双模式、`32af9c9fef` 助手流式输出、`dc4eb19725` 轻写作完成与四格式导出、`7a3f0d5466` 异步竞态与选区修正、`a954e05221` 切稿丢弃旧检索结果。Rust 后端、`runtime/`、用户数据目录均零改动；`WritingDesk` 继续由 `React.lazy` 独立分包（build 产物 315.53 kB，主包 846.96 kB，与改造前 846.96 kB 持平）。资产台账与 REVIEW 已同步。
 
 **验证（exec fact）：**
 - `npx tsc --noEmit` EXIT=0；`npm run test` 204 passed / 0 failed；`npm run build` EXIT=0（仅 Vite 大 chunk 提示）。
 - `verify_writing_094` 153/153、`verify_writing_ui_610` 50/50、`verify_writing_editor_611` 28/28、`verify_writing_review_612` 41/41、`verify_writing_store_601` 25/25、`verify_writing_archive_614` 23/23、`verify_writing_export_613` 29/29。
 - `verify_hardening_2043` cases=77 failures=0；`verify_security_phase4` 43/43。
-- `cargo test --lib --offline -- --test-threads=1` 1559 passed / 0 failed / 2 ignored（58.91s）。
+- `cargo test --lib --offline -- --test-threads=1` 1559 passed / 0 failed / 2 ignored（61.12s）。
 - `git status --porcelain runtime/` 为空；`git diff --check` EXIT=0。
 
 **未验证：** 真实桌面窗口 + 真实模型额度下按任务书走「灵感输入 → 流式对话 → 一键铺入 → 划词问搭档/润色 → 专注 → 导出」的用户手测，以及 PDF 导出对 `soffice` 的本机依赖。
 
 ## OD-WT-900 阶段二复核修正（2026-12-09）
 
-**文件事实：** 按 Eco 只读复核修复 7 项边界：切稿后旧草稿读取/保存结果丢弃；助手旧请求在每个 await 后校验稿件 ID，不再把旧稿回复或正文写进新稿；生成章节覆盖已有正文时记录撤销快照；「问搭档」把引用上下文与实时选区分离，输入框聚焦不再清空引用；发送用同步 `busyRef` 防双击并发，入口想法确认发送后才消费；「替换选中段」使用选区精确区间；`defaultWritingMode` 修正多章分支并等待大纲归属匹配；书房入口改为默认稳定可见，「← 作品」回到书架，书架摘要读取全部章节并按稿件更新时间缓存；专注模式段落编辑器在外部正文更新时同步。
+**文件事实：** 按 Eco 只读复核修复边界：切稿后旧草稿读取/保存结果丢弃；助手旧请求在每个 await 后校验稿件 ID，不再把旧稿回复、正文或检索结果写进新稿；生成章节覆盖已有正文时记录撤销快照；「问搭档」把引用上下文与实时选区分离，输入框聚焦不再清空引用；发送用同步 `busyRef` 防双击并发，入口想法确认发送后才消费；「替换选中段」使用选区精确区间；`defaultWritingMode` 修正多章分支并等待大纲归属匹配；书房入口改为默认稳定可见，「← 作品」回到书架，书架摘要读取全部章节并按稿件更新时间缓存；专注模式段落编辑器在外部正文更新时同步。
 
-**验证（exec fact）：** `npx tsc --noEmit` EXIT=0；`npm run test` 204 passed / 0 failed；`npm run build` EXIT=0（`WritingDesk` 315.22 kB，主包 846.96 kB 不变）；全部 `verify_writing_*` 通过（ui 50/50、094 153/153、editor 28/28、review 41/41、store 25/25、archive 23/23、export 29/29）；`verify_hardening_2043` 77/77、`verify_security_phase4` 43/43；cargo 未再改动。
+**验证（exec fact）：** `npx tsc --noEmit` EXIT=0；`npm run test` 204 passed / 0 failed；`npm run build` EXIT=0（`WritingDesk` 315.53 kB，主包 846.96 kB 不变）；全部 `verify_writing_*` 通过（ui 50/50、094 153/153、editor 28/28、review 41/41、store 25/25、archive 23/23、export 29/29）；`verify_hardening_2043` 77/77、`verify_security_phase4` 43/43；cargo 未再改动。
