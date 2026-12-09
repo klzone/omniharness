@@ -56,10 +56,17 @@ import {
   CanvasStatusBar,
   OutlineRail,
   WritingCanvas,
+  saveLabel,
   writingCanvasWords,
   type WritingSaveState,
 } from "./WritingCanvas";
-import { firstSentence, relativeTime } from "../writingStudioModel";
+import {
+  defaultWritingMode,
+  firstSentence,
+  readingMinutes,
+  relativeTime,
+  type WritingMode,
+} from "../writingStudioModel";
 
 const ACTIVE_KEY = "omnidesk.writing.active.v1";
 /** 首页写作场景「带入写作」留下的来源文本，写作页挂载时一次消费。 */
@@ -1731,6 +1738,7 @@ export function WritingDesk({
   const [saveState, setSaveState] = useState<WritingSaveState>({ kind: "idle" });
   const [focusMode, setFocusMode] = useState(false);
   const [viewMode, setViewMode] = useState<"write" | "review">("write");
+  const [writingMode, setWritingMode] = useState<WritingMode>("light");
   const [reviewBusy, setReviewBusy] = useState(false);
   const [locateTarget, setLocateTarget] = useState<{
     sectionNo: number;
@@ -1784,6 +1792,7 @@ export function WritingDesk({
   const selectionTimerRef = useRef<number | null>(null);
   /** 每个稿件固定续接同一引擎会话（OD-WT-812）；刷新页面后从空会话重新开始。 */
   const writingSessionRef = useRef<Record<string, string>>({});
+  const modeTaskRef = useRef<string | null>(null);
 
   // 首页写作场景把一段对话交给「带入写作」后，只经本机缓存交接一次来源文本；
   // 后续仍走既有的需求解析与任务创建，不另造会话或任务入口。
@@ -1904,6 +1913,18 @@ export function WritingDesk({
   }, [tasks, writingId, listLoading]);
 
   const activeWritingId = task?.writing_id ?? null;
+
+  // 双模式默认值：快速起稿默认轻写作；素材包或多章正式稿件默认严肃材料。
+  // 同一稿件内只判定一次，之后由用户手动切换，避免刷新时覆盖选择。
+  useEffect(() => {
+    if (!task) {
+      modeTaskRef.current = null;
+      return;
+    }
+    if (modeTaskRef.current === task.writing_id) return;
+    modeTaskRef.current = task.writing_id;
+    setWritingMode(defaultWritingMode(task, outline?.outline.sections.length ?? 0));
+  }, [task, outline]);
 
   // 书房入口的作品书架：只读已打开的稿件正文做首句摘录，不在前端伪造摘要。
   useEffect(() => {
@@ -2798,6 +2819,23 @@ export function WritingDesk({
     await applyFullscreen(true);
   }
 
+  /** 模式切换只改变视图密度；正文、草稿、素材包与大纲都不动。 */
+  function toggleWritingMode() {
+    const next: WritingMode = writingMode === "light" ? "formal" : "light";
+    setWritingMode(next);
+    setOutlineCollapsed(next === "light");
+    if (next === "light" && viewMode === "review") setViewMode("write");
+    setStageMenuOpen(false);
+    setMoreOpen(false);
+    setNotice({
+      kind: "ok",
+      text:
+        next === "light"
+          ? "已切到轻写作模式，正文和草稿都保留。"
+          : "已切到严肃材料模式，素材、核验与审校全部保留。",
+    });
+  }
+
   async function reloadDraft() {
     const writingIdToReload = writingIdRef.current;
     if (writingIdToReload) await loadDraft(writingIdToReload);
@@ -3643,6 +3681,28 @@ export function WritingDesk({
     </div>
   );
 
+  const modelChip = (dropUp: boolean) => (
+    <div className="wd-canvas-menu-anchor" data-writing-model-chip="">
+      <ModelPicker
+        currentProvider={scopeProvider}
+        currentModel={scopeModel}
+        groups={modelRoutes}
+        catalog={modelCatalog}
+        engineProfile={engineProfile}
+        effort={scopeEffort}
+        busy={modelPreferenceBusy || selectionSeconds !== null || assistantBusy || reviewBusy}
+        loading={modelRoutes.length === 0 && !modelCatalog}
+        dropUp={dropUp}
+        panelWidth={304}
+        badge={WRITING_MODEL_SCOPE_LABELS[modelScope]}
+        readOnly={modelScope === "default" || modelScope === "current"}
+        header={writingModelHeader}
+        onSelectModel={(_profile, provider, model) => selectWritingModel(provider, model)}
+        onSelectEffort={(effort) => selectWritingEffort(effort)}
+      />
+    </div>
+  );
+
   return (
     <WritingSubmitSettingsContext.Provider value={submitSettings}>
     <div
@@ -3653,9 +3713,9 @@ export function WritingDesk({
     >
       <header className="wd-canvas-top" data-writing-desk-head="">
         <button type="button" className="wd-canvas-back" onClick={() => openLibrary("tasks")}>
-          ← 稿件库
+          {writingMode === "light" ? "← 作品" : "← 稿件库"}
         </button>
-        {sourceThreadTitle ? (
+        {writingMode === "formal" && sourceThreadTitle ? (
           <span
             className="wd-canvas-source-note"
             data-writing-source-thread={sourceThreadTitle}
@@ -3676,6 +3736,26 @@ export function WritingDesk({
           }}
         />
         <div className="wd-canvas-top-actions">
+          {writingMode === "light" ? (
+            <>
+              <span
+                className={"wd-canvas-save is-" + saveState.kind}
+                title={saveState.kind === "error" ? saveState.message : undefined}
+                data-writing-save-state={saveState.kind}
+              >
+                {saveLabel(saveState)}
+              </span>
+              <button
+                type="button"
+                className="wd-canvas-quiet-btn"
+                onClick={() => setDrawer({ kind: "archive" })}
+                data-writing-export=""
+              >
+                导出
+              </button>
+            </>
+          ) : (
+            <>
           <div className="wd-mode-switch" role="tablist" aria-label="写作与审校">
             {(
               [
@@ -3696,27 +3776,7 @@ export function WritingDesk({
               </button>
             ))}
           </div>
-          <div className="wd-canvas-menu-anchor" data-writing-model-chip="">
-            <ModelPicker
-              currentProvider={scopeProvider}
-              currentModel={scopeModel}
-              groups={modelRoutes}
-              catalog={modelCatalog}
-              engineProfile={engineProfile}
-              effort={scopeEffort}
-              busy={
-                modelPreferenceBusy || selectionSeconds !== null || assistantBusy || reviewBusy
-              }
-              loading={modelRoutes.length === 0 && !modelCatalog}
-              dropUp={false}
-              panelWidth={304}
-              badge={WRITING_MODEL_SCOPE_LABELS[modelScope]}
-              readOnly={modelScope === "default" || modelScope === "current"}
-              header={writingModelHeader}
-              onSelectModel={(_profile, provider, model) => selectWritingModel(provider, model)}
-              onSelectEffort={(effort) => selectWritingEffort(effort)}
-            />
-          </div>
+          {modelChip(false)}
           <div className="wd-canvas-menu-anchor">
             <button
               type="button"
@@ -3768,6 +3828,8 @@ export function WritingDesk({
               </>
             ) : null}
           </div>
+            </>
+          )}
           <button
             type="button"
             className="wd-canvas-focus-btn"
@@ -3797,25 +3859,67 @@ export function WritingDesk({
                   onClick={() => setMoreOpen(false)}
                 />
                 <div className="wd-canvas-more-menu">
-                  {MORE_MENU_GROUPS.map((group, groupIndex) => (
-                    <div className="wd-canvas-more-group" key={groupIndex}>
-                      {groupIndex > 0 ? <div className="wd-canvas-more-sep" aria-hidden="true" /> : null}
-                      {group.map(([kind, label]) => (
+                  {writingMode === "light" ? (
+                    <>
+                      <div className="wd-canvas-more-group">
                         <button
-                          key={kind}
                           type="button"
                           onClick={() => {
                             setMoreOpen(false);
-                            if (kind === "archive") void flushDraft();
-                            setDrawer({ kind });
+                            void flushDraft();
+                            setDrawer({ kind: "archive" });
                           }}
-                          data-writing-context={kind === "context" ? "" : undefined}
                         >
-                          {label}
+                          导出归档
                         </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setMoreOpen(false);
+                            setDrawer({ kind: "versions" });
+                          }}
+                        >
+                          版本
+                        </button>
+                      </div>
+                      <div className="wd-canvas-more-sep" aria-hidden="true" />
+                      <div className="wd-canvas-more-group">
+                        <button type="button" onClick={toggleWritingMode} data-writing-mode-toggle="light">
+                          切换到严肃材料
+                        </button>
+                      </div>
+                    </>
+                  ) : (
+                    <>
+                      {MORE_MENU_GROUPS.map((group, groupIndex) => (
+                        <div className="wd-canvas-more-group" key={groupIndex}>
+                          {groupIndex > 0 ? (
+                            <div className="wd-canvas-more-sep" aria-hidden="true" />
+                          ) : null}
+                          {group.map(([kind, label]) => (
+                            <button
+                              key={kind}
+                              type="button"
+                              onClick={() => {
+                                setMoreOpen(false);
+                                if (kind === "archive") void flushDraft();
+                                setDrawer({ kind });
+                              }}
+                              data-writing-context={kind === "context" ? "" : undefined}
+                            >
+                              {label}
+                            </button>
+                          ))}
+                        </div>
                       ))}
-                    </div>
-                  ))}
+                      <div className="wd-canvas-more-sep" aria-hidden="true" />
+                      <div className="wd-canvas-more-group">
+                        <button type="button" onClick={toggleWritingMode} data-writing-mode-toggle="formal">
+                          切换到轻写作
+                        </button>
+                      </div>
+                    </>
+                  )}
                 </div>
               </>
             ) : null}
@@ -3845,7 +3949,7 @@ export function WritingDesk({
           (viewMode !== "review" && assistantCollapsed ? " is-assistant-collapsed" : "")
         }
       >
-        {!focusMode ? (
+        {!focusMode && writingMode === "formal" ? (
           <OutlineRail
             outline={outline}
             sectionStates={sectionStates}
@@ -3860,7 +3964,7 @@ export function WritingDesk({
         ) : null}
 
         <main className="wd-canvas-main" aria-label="正文">
-          {earlyStage ? (
+          {earlyStage && writingMode === "formal" ? (
             <section className="wd-canvas-actionbar" data-writing-actionbar="">
               <span className="wd-canvas-actionbar-status">{task.status}</span>
               <span className="wd-canvas-actionbar-hint">{nextStep.detail}</span>
@@ -3893,7 +3997,7 @@ export function WritingDesk({
             </section>
           ) : null}
 
-          {earlyStage ? (
+          {earlyStage && writingMode === "formal" ? (
             <div className="wd-canvas-early-note" data-writing-early="">
               <p>正文画布会在确认大纲后出现。当前先完成「{stepInfo?.label ?? "开始"}」这一步。</p>
               <span>
@@ -3959,6 +4063,7 @@ export function WritingDesk({
               activeSectionNo={activeSectionNo}
               saveState={saveState}
               conflict={draftConflict}
+              minimal={writingMode === "light"}
               onSelectSection={selectCanvasSection}
               onChange={handleDraftChange}
               onFlush={() => void flushDraft()}
@@ -3982,7 +4087,7 @@ export function WritingDesk({
         </main>
 
         {!focusMode ? (
-          viewMode === "review" ? (
+          viewMode === "review" && writingMode === "formal" ? (
             <WritingReviewWorkspace
               writingId={task.writing_id}
               status={task.status}
@@ -4001,6 +4106,7 @@ export function WritingDesk({
               sectionContent={activeSectionNo ? sectionText(activeSectionNo) : ""}
               selectionText={canvasSelection}
               collapsed={assistantCollapsed}
+              writingMode={writingMode}
               onToggle={() => setAssistantCollapsed((value) => !value)}
               focusSignal={assistantFocusTick}
               seedPrompt={seedPrompt}
@@ -4079,6 +4185,10 @@ export function WritingDesk({
         activeLabel={activeSectionLabel}
         focusMode={focusMode}
         currentVersion={currentVersion?.version ?? outline?.version ?? null}
+        mode={writingMode}
+        onToggleMode={toggleWritingMode}
+        modelSlot={writingMode === "light" ? modelChip(true) : null}
+        reading={readingMinutes(wordCount)}
       />
 
       {renderDrawer()}

@@ -2188,3 +2188,9 @@ M desktop/src-tauri/src/model_settings.rs（阶段 A 并行改动，非本次）
 **文件事实：** `assistantCollapsed` 默认改为 `false`，进入稿件与书房起稿都保持右栏可见；折叠把手与标题由「资料 / 本章资料」改为「AI 助手」。`WritingAssistantRail` 的助手消息卡增加「↙ 铺入画布 / 插入末尾 / 替换选中段」，按当前章正文与选区自动选择；落纸前保留原正文，本次写入未被后续编辑覆盖时可在对话下方撤销，写入仍走既有 `handleDraftChange` + 防抖保存。`WritingCanvas` 划词工具条增加「问搭档」，展开右栏、把选中片段挂为引用上下文并聚焦输入框。
 
 **验证（exec fact）：** `npx tsc --noEmit` EXIT=0；`npm run test` 203 passed / 0 failed；`npm run build` EXIT=0（`WritingDesk` 独立分包保留）；`verify_writing_ui_610.py` 47/47（新增默认展开/落纸/问搭档断言）。
+
+## OD-WT-900 阶段二 W3：轻写作 / 严肃材料双模式（2026-12-09）
+
+**文件事实：** 新增前端 `writingMode: "light" | "formal"`，`quick_start` 稿件默认轻写作，含素材包或多章大纲的稿件默认严肃材料；同一稿件内保留用户手动选择。轻写作顶栏收敛为「← 作品 / 可编辑标题 / 保存状态 / 专注 / 导出 / ⋯」，底栏为「字数 / 约 N 分钟 / 模式芯片 / 模型芯片」，隐藏流程条、章节版本标签、左栏目录与审校页签；严肃材料保留大纲、素材、核验、十维审校、风格与归档全部入口。底栏模式芯片与「⋯」菜单均可无损切换。
+
+**验证（exec fact）：** `npx tsc --noEmit` EXIT=0；`npm run test` 203 passed / 0 failed；`npm run build` EXIT=0；`verify_writing_ui_610.py` 48/48（新增双模式断言）；`verify_writing_094` 153/153、`verify_writing_editor_611` 28/28、`verify_writing_review_612` 41/41、`verify_writing_store_601` 25/25、`verify_writing_archive_614` 23/23、`verify_writing_export_613` 29/29。

@@ -395,6 +395,22 @@ def main() -> int:
         "划词工具条增加「问搭档」，展开右栏并聚焦输入框",
     )
     check(
+        "canvas_dual_writing_mode",
+        'const [writingMode, setWritingMode] = useState<WritingMode>("light")' in desk
+        and "defaultWritingMode(task" in desk
+        and "toggleWritingMode" in desk
+        and 'data-writing-mode-toggle={mode}' in canvas
+        and 'data-writing-mode-toggle="light"' in desk
+        and 'minimal={writingMode === "light"}' in desk
+        and 'writingMode === "light" ? "← 作品"' in desk
+        and 'writingMode === "light" ? modelChip(true) : null' in desk
+        and 'earlyStage && writingMode === "formal"' in desk
+        and '!focusMode && writingMode === "formal"' in desk
+        and 'data-writing-export=""' in desk
+        and ".wd-canvas-mode-chip" in theme,
+        "轻写作/严肃材料双模式：轻写作收敛顶栏底栏，严肃材料保留全部流程与侧栏",
+    )
+    check(
         "canvas_selection_verify_card",
         'data-writing-selection-verify=""' in desk
         and "data-writing-selection-verdict=" in desk

@@ -7031,6 +7031,44 @@ button.wr-backlink:hover {
   box-shadow: var(--od-neu-inset-1);
 }
 
+.wd-canvas-quiet-btn {
+  padding: 6px 10px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--od-neu-ink-2);
+  font-family: var(--font-body-sm);
+  font-size: 12px;
+  cursor: pointer;
+  transition: background-color 140ms ease, color 140ms ease;
+}
+
+.wd-canvas-quiet-btn:hover {
+  background: var(--od-neu-sunken);
+  color: var(--od-neu-accent-ink);
+}
+
+.wd-canvas-mode-chip {
+  padding: 2px 9px;
+  border: 1px solid var(--od-neu-line);
+  border-radius: 999px;
+  background: var(--od-neu-sunken);
+  color: var(--od-neu-accent-ink);
+  font-family: var(--font-body-sm);
+  font-size: 10.5px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.wd-canvas-mode-chip:hover {
+  border-color: var(--od-neu-accent-ink);
+}
+
+.wd-canvas-status-model {
+  display: inline-flex;
+  align-items: center;
+}
+
 .wd-canvas-shell {
   display: grid;
   flex: 1 1 auto;

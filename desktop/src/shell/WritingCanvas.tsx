@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { type ReactNode, useEffect, useRef, useState } from "react";
 
 import type { WritingOutlineConfirmed, WritingSectionState } from "../types";
 import { useFollowAnchor, type SelectionAnchor } from "./selectionAnchor";
@@ -53,7 +53,7 @@ function caretPoint(element: HTMLTextAreaElement, index: number): { x: number; y
   };
 }
 
-function saveLabel(state: WritingSaveState): string {
+export function saveLabel(state: WritingSaveState): string {
   switch (state.kind) {
     case "saved": {
       const date = new Date(state.at);
@@ -196,6 +196,7 @@ export function WritingCanvas({
   onSelectionAction,
   onSelectionChange,
   onAskAssistant,
+  minimal = false,
   reviewMode,
   locateTarget,
 }: {
@@ -230,6 +231,8 @@ export function WritingCanvas({
   onSelectionChange: (text: string | null) => void;
   /** 把选中片段挂到右栏搭档的引用上下文并聚焦输入框。 */
   onAskAssistant?: (text: string) => void;
+  /** 轻写作模式：隐藏已确认版本、锁图标等工程状态。 */
+  minimal?: boolean;
   reviewMode: boolean;
   locateTarget: { sectionNo: number; paragraphNo: number; tick: number } | null;
 }) {
@@ -407,7 +410,7 @@ export function WritingCanvas({
                   {cnNumber(section.no)}、{section.heading}
                 </h2>
                 <span className="wd-canvas-section-meta">
-                  <LockIcon />
+                  {minimal ? null : <LockIcon />}
                   {active ? <span className="wd-canvas-active-dot" title="当前章节" /> : null}
                   {countWords(content)} 字
                 </span>
@@ -474,9 +477,11 @@ export function WritingCanvas({
               )}
               {!readOnly && !focusMode ? (
                 <div className="wd-canvas-section-actions">
-                  <span className="wd-canvas-section-state">
-                    {state?.confirmed ? "已确认 · 第 " + state.version + " 版" : "草稿"}
-                  </span>
+                  {minimal ? null : (
+                    <span className="wd-canvas-section-state">
+                      {state?.confirmed ? "已确认 · 第 " + state.version + " 版" : "草稿"}
+                    </span>
+                  )}
                   <button
                     type="button"
                     className="wr-text-button"
@@ -723,29 +728,58 @@ export function CanvasStatusBar({
   activeLabel,
   focusMode,
   currentVersion,
+  mode,
+  onToggleMode,
+  modelSlot,
+  reading,
 }: {
   words: number;
   saveState: WritingSaveState;
   activeLabel: string;
   focusMode: boolean;
   currentVersion: number | null;
+  mode?: "light" | "formal";
+  onToggleMode?: () => void;
+  modelSlot?: ReactNode;
+  reading?: number;
 }) {
+  const light = mode === "light";
   return (
     <footer className={"wd-canvas-statusbar" + (focusMode ? " is-focus" : "")} data-writing-statusbar="">
       <span className="wd-canvas-status-item">
         <strong>{words.toLocaleString("zh-CN")}</strong> 字
       </span>
-      <span
-        className={"wd-canvas-status-item wd-canvas-save is-" + saveState.kind}
-        title={saveState.kind === "error" ? saveState.message : undefined}
-        data-writing-save-state={saveState.kind}
-      >
-        {saveLabel(saveState)}
-      </span>
-      <span className="wd-canvas-status-item">{activeLabel}</span>
-      {focusMode ? null : (
+      {light ? (
+        <span className="wd-canvas-status-item">约 {reading ?? 1} 分钟</span>
+      ) : (
+        <span
+          className={"wd-canvas-status-item wd-canvas-save is-" + saveState.kind}
+          title={saveState.kind === "error" ? saveState.message : undefined}
+          data-writing-save-state={saveState.kind}
+        >
+          {saveLabel(saveState)}
+        </span>
+      )}
+      {mode && onToggleMode ? (
+        <button
+          type="button"
+          className="wd-canvas-mode-chip"
+          onClick={onToggleMode}
+          title={light ? "切换到严肃材料模式" : "切换到轻写作模式"}
+          data-writing-mode-toggle={mode}
+        >
+          {light ? "轻写作" : "严肃材料"}
+        </button>
+      ) : null}
+      {light ? null : <span className="wd-canvas-status-item">{activeLabel}</span>}
+      {light || focusMode ? null : (
         currentVersion ? <span className="wd-canvas-status-item">第 {currentVersion} 版</span> : null
       )}
+      {modelSlot ? (
+        <span className="wd-canvas-status-model" data-writing-status-model="">
+          {modelSlot}
+        </span>
+      ) : null}
     </footer>
   );
 }

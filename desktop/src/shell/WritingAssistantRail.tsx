@@ -7,7 +7,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 
 import { host, shell } from "../api";
-import { appendParagraphs, dropActionFor } from "../writingStudioModel";
+import { appendParagraphs, dropActionFor, type WritingMode } from "../writingStudioModel";
 import { WritingResearchPanel } from "./WritingResearchPanel";
 import {
   useWritingSubmitSettings,
@@ -78,6 +78,8 @@ export interface WritingAssistantRailProps {
   /** 书房入口把首段想法交给搭档，只消费一次。 */
   seedPrompt?: { text: string; nonce: number } | null;
   onSeedConsumed?: () => void;
+  /** 轻写作隐藏审校页签；严肃材料保留全部能力。 */
+  writingMode?: WritingMode;
   /** 入口页「专题研究」把右栏直接切到研究页签。 */
   researchSignal?: number;
   onToggle: () => void;
@@ -368,6 +370,7 @@ export function WritingAssistantRail({
   focusSignal,
   seedPrompt = null,
   onSeedConsumed,
+  writingMode = "formal",
   onToggle,
   researchSignal = 0,
   onApplySection,
@@ -445,6 +448,10 @@ export function WritingAssistantRail({
     if (researchSignal <= 0) return;
     setTab("research");
   }, [researchSignal]);
+
+  useEffect(() => {
+    if (writingMode === "light" && tab === "review") setTab("chat");
+  }, [writingMode, tab]);
 
   async function loadMessages() {
     setMessagesLoading(true);
@@ -1152,12 +1159,18 @@ export function WritingAssistantRail({
           {degraded ? <MissingHostNotice /> : null}
           <div className="wd-assist-tabs" role="tablist" aria-label="助手页签">
             {(
-              [
-                ["chat", "对话"],
-                ["materials", "资料"],
-                ["research", "研究"],
-                ["review", "审校"],
-              ] as const
+              writingMode === "light"
+                ? ([
+                    ["chat", "对话"],
+                    ["materials", "资料"],
+                    ["research", "研究"],
+                  ] as const)
+                : ([
+                    ["chat", "对话"],
+                    ["materials", "资料"],
+                    ["research", "研究"],
+                    ["review", "审校"],
+                  ] as const)
             ).map(([key, label]) => (
               <button
                 key={key}
