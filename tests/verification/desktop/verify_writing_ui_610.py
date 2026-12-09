@@ -420,6 +420,24 @@ def main() -> int:
         and "host.cancelTask" in assistant_rail,
         "助手对话逐字流式渲染，seq 防串台，取消/失败保留片段",
     )
+    export_panel_path = SRC / "shell" / "WritingExportPanel.tsx"
+    export_panel = (
+        export_panel_path.read_text(encoding="utf-8") if export_panel_path.exists() else ""
+    )
+    check(
+        "canvas_export_wiring",
+        export_panel_path.exists()
+        and "WritingExportPanel" in desk
+        and "writingExport" in export_panel
+        and all(fmt in export_panel for fmt in ('"md"', '"docx"', '"pdf"', '"html"'))
+        and 'data-writing-export-format={item.key}' in export_panel
+        and 'data-writing-export-panel=""' in export_panel
+        and "finishLightAndExport" in desk
+        and "轻写作完成并导出" in desk
+        and 'testId="writing-finish-export"' in desk
+        and ".wd-export-formats" in theme,
+        "四格式导出复用既有 writing_export；轻写作可先提交草稿并定稿再导出",
+    )
     check(
         "canvas_selection_verify_card",
         'data-writing-selection-verify=""' in desk

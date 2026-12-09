@@ -32,7 +32,9 @@ import type {
 import { ArtifactExplorer } from "./ArtifactExplorer";
 import { ModelPicker, type ModelRouteGroup } from "./ModelPicker";
 import { WritingArchivePanel } from "./WritingArchivePanel";
+import { ConfirmDialog } from "./ConfirmDialog";
 import { WritingCollectPanel } from "./WritingCollectPanel";
+import { WritingExportPanel } from "./WritingExportPanel";
 import { WritingFactCheckPanel } from "./WritingFactCheckPanel";
 import { WritingInspirationShelf } from "./WritingStudio";
 import { WritingMaterialBasket } from "./WritingMaterialBasket";
@@ -1761,6 +1763,8 @@ export function WritingDesk({
   const [quickSeed, setQuickSeed] = useState("");
   const [quickBusy, setQuickBusy] = useState(false);
   const [quickError, setQuickError] = useState<string | null>(null);
+  const [finishExportOpen, setFinishExportOpen] = useState(false);
+  const [finishing, setFinishing] = useState(false);
   const [seedPrompt, setSeedPrompt] = useState<{ text: string; nonce: number } | null>(null);
   const [shelfPreviews, setShelfPreviews] = useState<
     Record<string, { excerpt: string; words: number }>
@@ -2315,6 +2319,7 @@ export function WritingDesk({
     setViewMode("write");
     setLocateTarget(null);
     setSeedPrompt(null);
+    setFinishExportOpen(false);
     setAssistantCollapsed(false);
     // 「仅本次」不跨稿件：切稿即清空，避免把上一份的选择带进新任务。
     setOnceModel(null);
@@ -3063,6 +3068,61 @@ export function WritingDesk({
     }
   }
 
+  /**
+   * 轻写作完成：提交草稿并按既有状态表走到已定稿，再打开四格式导出。
+   * 不做事实核验或十维审校；需要这些能力时用户可切回严肃材料模式。
+   */
+  async function finishLightAndExport() {
+    if (!task || finishing) return;
+    setFinishing(true);
+    try {
+      const hasText =
+        Object.values(draftRef.current).some((value) => value.trim().length > 0) ||
+        Object.values(sectionStates).some((state) => (state.content ?? "").trim().length > 0);
+      if (!hasText) throw new Error("正文还是空的，先写一点再完成。");
+      const saved = await flushDraft();
+      if (!saved) throw new Error("草稿尚未保存，先处理保存冲突再完成。");
+      if (Object.values(draftRef.current).some((value) => value.trim().length > 0)) {
+        const committed = await shell.writingDraftCommit({
+          writing_id: task.writing_id,
+          note: "轻写作完成",
+        });
+        draftRef.current = {};
+        setDraftSections({});
+        dirtyRef.current = false;
+        if (typeof committed.version === "number") draftBaseRef.current = committed.version;
+      }
+      let status: WritingTaskStatus = task.status;
+      const route: Array<[WritingTaskStatus, WritingTaskStatus]> = [
+        ["写作中", "待核验"],
+        ["待核验", "待审核"],
+        ["待审核", "已定稿"],
+      ];
+      for (const [from, to] of route) {
+        if (status !== from) continue;
+        await shell.writingStatusTransition({
+          writing_id: task.writing_id,
+          to,
+          reason: "轻写作完成并导出",
+        });
+        status = to;
+      }
+      if (status !== "已定稿" && status !== "已归档") {
+        throw new Error(
+          "当前状态「" + task.status + "」还不能直接完成；请切到严肃材料模式走核验与审校。",
+        );
+      }
+      setFinishExportOpen(false);
+      setDrawer({ kind: "archive" });
+      setNotice({ kind: "ok", text: "已定稿，选择导出格式。" });
+      bump();
+    } catch (error) {
+      setNotice({ kind: "err", text: "完成定稿失败：" + errText(error) });
+    } finally {
+      setFinishing(false);
+    }
+  }
+
   async function confirmDemand() {
     if (!task) return;
     try {
@@ -3424,6 +3484,11 @@ export function WritingDesk({
         return (
           <Drawer title="导出与归档" onClose={close}>
             <div className="flex min-h-0 flex-col gap-3">
+              <WritingExportPanel
+                writingId={task.writing_id}
+                status={task.status}
+                onExported={() => bump()}
+              />
               <WritingArchivePanel
                 writingId={task.writing_id}
                 status={task.status}
@@ -3748,7 +3813,13 @@ export function WritingDesk({
               <button
                 type="button"
                 className="wd-canvas-quiet-btn"
-                onClick={() => setDrawer({ kind: "archive" })}
+                onClick={() => {
+                  if (task.status === "已定稿" || task.status === "已归档") {
+                    setDrawer({ kind: "archive" });
+                  } else {
+                    setFinishExportOpen(true);
+                  }
+                }}
                 data-writing-export=""
               >
                 导出
@@ -4189,6 +4260,16 @@ export function WritingDesk({
         onToggleMode={toggleWritingMode}
         modelSlot={writingMode === "light" ? modelChip(true) : null}
         reading={readingMinutes(wordCount)}
+      />
+
+      <ConfirmDialog
+        open={finishExportOpen}
+        title="完成并导出"
+        description="轻写作会先提交当前草稿并定稿，再打开四格式导出。不会自动做事实核验或十维审校；需要这些能力请切到严肃材料模式。"
+        confirmLabel={finishing ? "正在定稿…" : "完成并导出"}
+        onConfirm={() => void finishLightAndExport()}
+        onCancel={() => setFinishExportOpen(false)}
+        testId="writing-finish-export"
       />
 
       {renderDrawer()}

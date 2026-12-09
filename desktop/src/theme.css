@@ -7983,6 +7983,62 @@ button.wr-backlink:hover {
   text-underline-offset: 2px;
 }
 
+.wd-export {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px;
+  border: 1px solid var(--od-neu-line);
+  border-radius: 12px;
+  background: var(--od-neu-surface);
+  box-shadow: var(--od-neu-raise-1);
+}
+
+.wd-export-head {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+}
+
+.wd-export-head strong {
+  color: var(--od-neu-ink);
+  font-family: var(--font-body-sm);
+  font-size: 13px;
+}
+
+.wd-export-head span {
+  margin-left: auto;
+  color: var(--od-neu-ink-3);
+  font-size: 10.5px;
+}
+
+.wd-export-formats {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px;
+}
+
+.wd-export-formats button {
+  min-height: 34px;
+  font-size: 11.5px;
+}
+
+.wd-export-error {
+  margin: 0;
+  color: #93000a;
+  font-size: 11px;
+  line-height: 1.6;
+}
+
+.wd-export-result {
+  margin: 0;
+  color: var(--od-neu-ink-2);
+  font-size: 10.5px;
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+}
+
 .wd-assist-empty {
   margin: 0;
   padding: 12px 6px;
