@@ -2228,8 +2228,8 @@ M desktop/src-tauri/src/model_settings.rs（阶段 A 并行改动，非本次）
 
 ## OD-WT-900 移动端：Web 写作书房（2026-12-10）
 
-**文件事实：** 新增 `engine/omnidesk_engine/gateway_writing.py`，对既有写作文件做薄适配：任务列表、快速起稿、详情（任务/大纲/草稿）、草稿乐观锁保存、标题修改；只读写 `写作/<id>.md`、`outline.md`、`draft.json` 与只读 manifest，不复制 Rust 的版本、审校与导出引擎，不删除任何文件。`web_gateway.py` 新增 5 条 `/api/writing/*` 路由，写路径复用红线/阻断词闸门与原子替换。移动 Web 新增「写作」视图：书房大输入框、最近作品书架、单栏编辑、自动保存与冲突提示、标题编辑、轻写作/严肃材料切换、去对话预填上下文，以及已导出文件下载入口。
+**文件事实：** 新增 `engine/omnidesk_engine/gateway_writing.py`，对既有写作文件做薄适配：任务列表、快速起稿、详情（任务/大纲/草稿）、草稿乐观锁保存、标题修改；只读写 `写作/<id>.md`、`outline.md`、`draft.json` 与只读 manifest，不复制 Rust 的版本、审校与导出引擎，不删除任何文件。快速起稿会写入与桌面一致的 `omnidesk.document.v1` 大纲文档、`versions/v1_outline-confirmed.md` 与 manifest，桌面端可直接打开。`web_gateway.py` 新增 5 条 `/api/writing/*` 路由，写路径复用红线/阻断词闸门与原子替换。移动 Web 新增「写作」视图：书房大输入框、最近作品书架、单栏编辑、自动保存与冲突提示、标题编辑、轻写作/严肃材料切换、从随记带入，以及已导出文件下载入口；编辑页内新增「AI 搭档」底部抽屉，带当前标题/章节/正文/选区上下文，复用现有任务事件流逐字输出，可停止，并在回复上提供「插入正文 / 替换选中 / 复制」。
 
-**验证（exec fact）：** `PYTHONPATH=engine python3 -m pytest tests/gateway -q` → 206 passed；`node --check desktop/web/app.js` 通过；`verify_writing_mobile_900.py` 23/23；`verify_hardening_2043` 77/77、`verify_security_phase4` 43/43。另用临时 Playwright + mock Gateway 在 390×844 与 1280×820 实跑：进入写作、输入想法回车起稿、正文自动保存、模式切换、返回书架、重新打开稿件正文仍在，控制台 0 error；脚本与截图在 `/tmp`，未入库。
+**验证（exec fact）：** `PYTHONPATH=engine python3 -m pytest tests/gateway -q` → 206 passed；`node --check desktop/web/app.js` 通过；`verify_writing_mobile_900.py` 25/25；`verify_hardening_2043` 77/77、`verify_security_phase4` 43/43。另用临时 Playwright + mock Gateway 在 390×844 与 1280×820 实跑：进入写作、输入想法回车起稿、正文自动保存、模式切换、返回书架、重新打开稿件正文仍在；AI 搭档能读取选中 9 字、返回回复并执行「替换选中」，控制台 0 error；脚本与截图在 `/tmp`，未入库。
 
-**边界与未验证：** 移动端只编辑草稿，不生成版本快照，不执行事实核验/十维审校，也不生成 Word/PDF；定稿与四格式导出仍在桌面端完成，手机可下载已导出文件。真实手机/平板（含软键盘与 safe-area）与真实 Gateway + 真实写作数据的实机验收尚未完成。
+**边界与未验证：** 移动端只编辑草稿，不生成版本快照，不执行事实核验/十维审校，也不生成 Word/PDF；AI 搭档是带当前稿件上下文的通用模型对话，不执行桌面端的「生成大纲/分章/审校动作」白名单。定稿与四格式导出仍在桌面端完成，手机可下载已导出文件。真实手机/平板（含软键盘与 safe-area）与真实 Gateway + 真实写作数据的实机验收尚未完成。
