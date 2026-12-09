@@ -161,7 +161,7 @@ export function defaultWritingMode(
   const packs =
     (task.selected_material_ids?.length ?? 0) + (task.selected_knowledge_ids?.length ?? 0);
   if (packs > 0) return "formal";
-  if (task.quick_start) return "light";
   if (sectionCount > 1) return "formal";
+  if (task.quick_start) return "light";
   return "formal";
 }

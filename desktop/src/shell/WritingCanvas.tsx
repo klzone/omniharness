@@ -10,6 +10,8 @@ export type WritingSaveState =
   | { kind: "saved"; at: number }
   | { kind: "error"; message: string };
 
+export type CanvasSelectionRange = { sectionNo: number; start: number; end: number };
+
 const CN_NUMBERS = ["零", "一", "二", "三", "四", "五", "六", "七", "八", "九", "十"];
 
 const SELECTION_ACTIONS = ["润色", "精简", "扩写", "查证", "改写"] as const;
@@ -142,6 +144,14 @@ function FocusParagraphEditor({
     return () => cancelAnimationFrame(frame);
   }, []);
 
+  // 版本恢复或外部写入时同步段落，避免下一次编辑用旧内容覆盖新正文。
+  useEffect(() => {
+    setParts((previous) => {
+      if (previous.join("\n\n") === content) return previous;
+      return content.length > 0 ? content.split(/\n{2,}/) : [""];
+    });
+  }, [content]);
+
   function update(index: number, value: string) {
     const next = parts.map((part, partIndex) => (partIndex === index ? value : part));
     setParts(next);
@@ -228,9 +238,9 @@ export function WritingCanvas({
     action: (typeof SELECTION_ACTIONS)[number],
     anchor: SelectionAnchor,
   ) => void;
-  onSelectionChange: (text: string | null) => void;
+  onSelectionChange: (text: string | null, range?: CanvasSelectionRange) => void;
   /** 把选中片段挂到右栏搭档的引用上下文并聚焦输入框。 */
-  onAskAssistant?: (text: string) => void;
+  onAskAssistant?: (text: string, range: CanvasSelectionRange) => void;
   /** 轻写作模式：隐藏已确认版本、锁图标等工程状态。 */
   minimal?: boolean;
   reviewMode: boolean;
@@ -325,7 +335,11 @@ export function WritingCanvas({
         elementScrollTop: element.scrollTop,
       },
     });
-    onSelectionChange(text);
+    onSelectionChange(text, {
+      sectionNo: Number(element.dataset.writingCanvasInput),
+      start,
+      end,
+    });
   }
 
   function clearSelectionToolbar() {
@@ -550,7 +564,11 @@ export function WritingCanvas({
               onClick={() => {
                 const picked = toolbar.text;
                 setToolbar(null);
-                onAskAssistant(picked);
+                onAskAssistant(picked, {
+                  sectionNo: toolbar.sectionNo,
+                  start: toolbar.start,
+                  end: toolbar.end,
+                });
               }}
             >
               问搭档

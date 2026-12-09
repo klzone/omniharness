@@ -391,8 +391,12 @@ def main() -> int:
         'data-writing-selection-ask=""' in canvas
         and "onAskAssistant" in canvas
         and "onAskAssistant" in desk
+        and "assistantSelection" in desk
+        and "assistantSelectionRange" in desk
+        and "selectionRange={assistantSelectionRange ?? canvasSelectionRange}" in desk
+        and "onApplySectionRange" in assistant_rail
         and "assistantFocusTick" in desk,
-        "划词工具条增加「问搭档」，展开右栏并聚焦输入框",
+        "划词工具条增加「问搭档」，引用上下文与实时选区分离，替换保留精确范围",
     )
     check(
         "canvas_dual_writing_mode",
@@ -416,6 +420,8 @@ def main() -> int:
         and "shouldAcceptTaskEvent" in assistant_rail
         and "extractStreamingReply" in assistant_rail
         and "streamingFailure" in assistant_rail
+        and "busyRef" in assistant_rail
+        and "writingIdRef.current !== originId" in assistant_rail
         and 'data-writing-assistant-streaming={run ? "" : undefined}' in assistant_rail
         and "host.cancelTask" in assistant_rail,
         "助手对话逐字流式渲染，seq 防串台，取消/失败保留片段",
@@ -479,6 +485,10 @@ def main() -> int:
         and "onSeedConsumed" in desk
         and "firstSentence" in desk
         and "relativeTime" in desk
+        and "const [entryOpen, setEntryOpen] = useState(true)" in desk
+        and "if (entryOpen) return;" in desk
+        and "if (showStudy || !task)" in desk
+        and "setEntryOpen(true)" in desk
         and ".wd-study-paper" in theme
         and ".wd-shelf-grid" in theme,
         "书房入口：灵感大输入框、轻次入口与作品书架",

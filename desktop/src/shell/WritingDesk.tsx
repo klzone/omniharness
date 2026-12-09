@@ -60,6 +60,7 @@ import {
   WritingCanvas,
   saveLabel,
   writingCanvasWords,
+  type CanvasSelectionRange,
   type WritingSaveState,
 } from "./WritingCanvas";
 import {
@@ -1718,11 +1719,13 @@ export function WritingDesk({
   onNavigateHome,
 }: WritingDeskProps) {
   const [tasks, setTasks] = useState<WritingTask[]>([]);
+  const [entryOpen, setEntryOpen] = useState(true);
   const [listLoading, setListLoading] = useState(true);
   const [listError, setListError] = useState<string | null>(null);
   const [writingId, setWritingId] = useState<string | null>(() => readActiveId());
   const [task, setTask] = useState<WritingTask | null>(null);
   const [outline, setOutline] = useState<WritingOutlineConfirmed | null>(null);
+  const [outlineWritingId, setOutlineWritingId] = useState<string | null>(null);
   const [outlineLoading, setOutlineLoading] = useState(false);
   const [outlineError, setOutlineError] = useState<string | null>(null);
   const [sectionStates, setSectionStates] = useState<Record<number, WritingSectionState>>({});
@@ -1754,6 +1757,11 @@ export function WritingDesk({
   const [assistantFocusTick, setAssistantFocusTick] = useState(0);
   const [assistantResearchTick, setAssistantResearchTick] = useState(0);
   const [canvasSelection, setCanvasSelection] = useState<string | null>(null);
+  const [canvasSelectionRange, setCanvasSelectionRange] = useState<CanvasSelectionRange | null>(null);
+  // 划词「问搭档」后，输入框聚焦会让画布失焦并清空实时选区；引用上下文单独保留。
+  const [assistantSelection, setAssistantSelection] = useState<string | null>(null);
+  const [assistantSelectionRange, setAssistantSelectionRange] =
+    useState<CanvasSelectionRange | null>(null);
   const [selectionEdit, setSelectionEdit] = useState<SelectionEdit | null>(null);
   const [selectionSeconds, setSelectionSeconds] = useState<number | null>(null);
   const [selectionStopping, setSelectionStopping] = useState(false);
@@ -1765,10 +1773,12 @@ export function WritingDesk({
   const [quickError, setQuickError] = useState<string | null>(null);
   const [finishExportOpen, setFinishExportOpen] = useState(false);
   const [finishing, setFinishing] = useState(false);
+  const [exportTick, setExportTick] = useState(0);
   const [seedPrompt, setSeedPrompt] = useState<{ text: string; nonce: number } | null>(null);
   const [shelfPreviews, setShelfPreviews] = useState<
     Record<string, { excerpt: string; words: number }>
   >({});
+  const shelfPreviewCacheRef = useRef<Map<string, { excerpt: string; words: number }>>(new Map());
   const [modelScope, setModelScope] = useState<WritingModelScope>("task");
   const [modelRoutes, setModelRoutes] = useState<ModelRouteGroup[]>([]);
   const [modelCatalog, setModelCatalog] = useState<EngineModelCatalog | null>(null);
@@ -1797,6 +1807,7 @@ export function WritingDesk({
   /** 每个稿件固定续接同一引擎会话（OD-WT-812）；刷新页面后从空会话重新开始。 */
   const writingSessionRef = useRef<Record<string, string>>({});
   const modeTaskRef = useRef<string | null>(null);
+  const modeUserRef = useRef<string | null>(null);
 
   // 首页写作场景把一段对话交给「带入写作」后，只经本机缓存交接一次来源文本；
   // 后续仍走既有的需求解析与任务创建，不另造会话或任务入口。
@@ -1889,6 +1900,7 @@ export function WritingDesk({
   }, []);
 
   useEffect(() => {
+    if (entryOpen) return;
     if (tasks.length === 0) {
       if (!listLoading) {
         setTask(null);
@@ -1914,7 +1926,7 @@ export function WritingDesk({
     setWritingId(candidate.writing_id);
     setTask(candidate);
     writeActiveId(candidate.writing_id);
-  }, [tasks, writingId, listLoading]);
+  }, [tasks, writingId, listLoading, entryOpen]);
 
   const activeWritingId = task?.writing_id ?? null;
 
@@ -1923,16 +1935,21 @@ export function WritingDesk({
   useEffect(() => {
     if (!task) {
       modeTaskRef.current = null;
+      modeUserRef.current = null;
       return;
     }
-    if (modeTaskRef.current === task.writing_id) return;
-    modeTaskRef.current = task.writing_id;
-    setWritingMode(defaultWritingMode(task, outline?.outline.sections.length ?? 0));
-  }, [task, outline]);
+    if (modeUserRef.current === task.writing_id) return;
+    const sectionCount =
+      outlineWritingId === task.writing_id ? outline?.outline.sections.length ?? 0 : 0;
+    const key = task.writing_id + ":" + sectionCount;
+    if (modeTaskRef.current === key) return;
+    modeTaskRef.current = key;
+    setWritingMode(defaultWritingMode(task, sectionCount));
+  }, [task, outline, outlineWritingId]);
 
   // 书房入口的作品书架：只读已打开的稿件正文做首句摘录，不在前端伪造摘要。
   useEffect(() => {
-    if (task || tasks.length === 0) {
+    if (!entryOpen || tasks.length === 0) {
       setShelfPreviews({});
       return;
     }
@@ -1943,6 +1960,9 @@ export function WritingDesk({
     void (async () => {
       const entries = await Promise.all(
         recent.map(async (item) => {
+          const cacheKey = item.writing_id + ":" + item.updated_at;
+          const cached = shelfPreviewCacheRef.current.get(cacheKey);
+          if (cached) return [item.writing_id, cached] as const;
           let content = "";
           try {
             const result = await shell.writingDraftGet(item.writing_id);
@@ -1956,22 +1976,27 @@ export function WritingDesk({
           if (!content.trim()) {
             try {
               const confirmed = await shell.writingOutlineGet(item.writing_id);
-              const first = confirmed.outline.sections[0];
-              if (first) {
-                const state = await shell.writingSectionGet(item.writing_id, first.no);
-                content = state.content ?? "";
-              }
+              const states = await Promise.all(
+                confirmed.outline.sections.map((section) =>
+                  shell
+                    .writingSectionGet(item.writing_id, section.no)
+                    .catch(() => null),
+                ),
+              );
+              content = states
+                .map((state) => state?.content ?? "")
+                .filter(Boolean)
+                .join("\n\n");
             } catch {
               // 还没有大纲的稿件按空态轻提示处理。
             }
           }
-          return [
-            item.writing_id,
-            {
-              excerpt: firstSentence(content),
-              words: content.replace(/\s/g, "").length,
-            },
-          ] as const;
+          const preview = {
+            excerpt: firstSentence(content),
+            words: content.replace(/\s/g, "").length,
+          };
+          shelfPreviewCacheRef.current.set(cacheKey, preview);
+          return [item.writing_id, preview] as const;
         }),
       );
       if (!alive) return;
@@ -1980,7 +2005,7 @@ export function WritingDesk({
     return () => {
       alive = false;
     };
-  }, [tasks, task]);
+  }, [tasks, entryOpen]);
 
   useEffect(() => {
     if (!activeWritingId) {
@@ -2064,6 +2089,7 @@ export function WritingDesk({
   useEffect(() => {
     if (!activeWritingId) {
       setOutline(null);
+      setOutlineWritingId(null);
       setOutlineError(null);
       setSectionStates({});
       setActiveSectionNo(null);
@@ -2073,6 +2099,7 @@ export function WritingDesk({
     }
     let alive = true;
     const writingIdForLoad = activeWritingId;
+    setOutlineWritingId(writingIdForLoad);
     setOutlineLoading(true);
     setOutlineError(null);
     setOutline(null);
@@ -2170,6 +2197,9 @@ export function WritingDesk({
 
   useEffect(() => {
     setCanvasSelection(null);
+    setCanvasSelectionRange(null);
+    setAssistantSelection(null);
+    setAssistantSelectionRange(null);
     setSelectionEdit(null);
     return () => {
       const taskId = selectionTaskRef.current;
@@ -2311,6 +2341,7 @@ export function WritingDesk({
 
   async function selectTask(writingIdToOpen: string) {
     await flushDraft();
+    setEntryOpen(false);
     const local = tasks.find((item) => item.writing_id === writingIdToOpen) ?? null;
     setWritingId(writingIdToOpen);
     writeActiveId(writingIdToOpen);
@@ -2319,6 +2350,8 @@ export function WritingDesk({
     setViewMode("write");
     setLocateTarget(null);
     setSeedPrompt(null);
+    setAssistantSelection(null);
+    setAssistantSelectionRange(null);
     setFinishExportOpen(false);
     setAssistantCollapsed(false);
     // 「仅本次」不跨稿件：切稿即清空，避免把上一份的选择带进新任务。
@@ -2341,10 +2374,13 @@ export function WritingDesk({
   }
 
   async function loadDraft(writingIdToLoad: string) {
+    if (writingIdRef.current !== writingIdToLoad) return;
     setDraftState("loading");
     backendRef.current = "loading";
     try {
       const result = await shell.writingDraftGet(writingIdToLoad);
+      // 切稿后旧请求晚到：丢弃，避免 A 的正文覆盖 B 的画布。
+      if (writingIdRef.current !== writingIdToLoad) return;
       const next: Record<number, string> = {};
       for (const section of result.draft?.sections ?? result.sections ?? []) {
         next[section.section_no] = section.content;
@@ -2365,6 +2401,7 @@ export function WritingDesk({
             : { kind: "idle" },
       );
     } catch {
+      if (writingIdRef.current !== writingIdToLoad) return;
       draftRef.current = {};
       dirtyRef.current = false;
       setDraftSections({});
@@ -2379,6 +2416,7 @@ export function WritingDesk({
   async function persistDraft(): Promise<boolean> {
     const writingIdForSave = writingIdRef.current;
     if (!writingIdForSave || backendRef.current !== "ready") return false;
+    if (writingIdRef.current !== writingIdForSave) return false;
     if (!dirtyRef.current) return true;
     dirtyRef.current = false;
     const snapshot = draftRef.current;
@@ -2400,6 +2438,7 @@ export function WritingDesk({
         base_version: draftBaseRef.current,
         sections,
       });
+      if (writingIdRef.current !== writingIdForSave) return false;
       if (result.has_conflict) {
         dirtyRef.current = true;
         setDraftConflict(true);
@@ -2411,6 +2450,7 @@ export function WritingDesk({
       setSaveState({ kind: "saved", at: Date.now() });
       return true;
     } catch (error) {
+      if (writingIdRef.current !== writingIdForSave) return false;
       dirtyRef.current = true;
       const message = errText(error);
       if (message.includes("草稿冲突") || message.includes("不一致")) {
@@ -2827,6 +2867,7 @@ export function WritingDesk({
   /** 模式切换只改变视图密度；正文、草稿、素材包与大纲都不动。 */
   function toggleWritingMode() {
     const next: WritingMode = writingMode === "light" ? "formal" : "light";
+    modeUserRef.current = task?.writing_id ?? null;
     setWritingMode(next);
     setOutlineCollapsed(next === "light");
     if (next === "light" && viewMode === "review") setViewMode("write");
@@ -2982,12 +3023,15 @@ export function WritingDesk({
         created,
         ...previous.filter((item) => item.writing_id !== created.writing_id),
       ]);
+      setEntryOpen(false);
       setWritingId(created.writing_id);
       setTask(created);
       writeActiveId(created.writing_id);
       setQuickSeed("");
       setOutlineCollapsed(true);
       setAssistantCollapsed(false);
+      setAssistantSelection(null);
+      setAssistantSelectionRange(null);
       setSeedPrompt(seed ? { text: seed, nonce: Date.now() } : null);
       setNotice({
         kind: "ok",
@@ -3012,6 +3056,7 @@ export function WritingDesk({
     try {
       const created = await shell.writingQuickStart({ title: null, document_type: null, seed_text: null });
       setTasks((previous) => [created, ...previous.filter((item) => item.writing_id !== created.writing_id)]);
+      setEntryOpen(false);
       setWritingId(created.writing_id);
       setTask(created);
       writeActiveId(created.writing_id);
@@ -3487,9 +3532,13 @@ export function WritingDesk({
               <WritingExportPanel
                 writingId={task.writing_id}
                 status={task.status}
-                onExported={() => bump()}
+                onExported={() => {
+                  setExportTick((value) => value + 1);
+                  bump();
+                }}
               />
               <WritingArchivePanel
+                key={exportTick}
                 writingId={task.writing_id}
                 status={task.status}
                 onArchived={() => bump()}
@@ -3510,7 +3559,9 @@ export function WritingDesk({
     }
   }
 
-  if (!task) {
+  const showStudy = entryOpen || !task;
+
+  if (showStudy || !task) {
     return (
       <WritingSubmitSettingsContext.Provider value={submitSettings}>
       <div className="wd-page wd-canvas-page" data-writing-desk="" data-writing-board="">
@@ -3777,7 +3828,18 @@ export function WritingDesk({
       data-writing-focus={focusMode ? "" : undefined}
     >
       <header className="wd-canvas-top" data-writing-desk-head="">
-        <button type="button" className="wd-canvas-back" onClick={() => openLibrary("tasks")}>
+        <button
+          type="button"
+          className="wd-canvas-back"
+          onClick={() => {
+            if (writingMode === "light") {
+              void flushDraft();
+              setEntryOpen(true);
+              return;
+            }
+            openLibrary("tasks");
+          }}
+        >
           {writingMode === "light" ? "← 作品" : "← 稿件库"}
         </button>
         {writingMode === "formal" && sourceThreadTitle ? (
@@ -4145,12 +4207,25 @@ export function WritingDesk({
               onTypewriter={typewriterScroll}
               onSelectionAction={(sectionNo, start, end, text, action, anchor) => {
                 setCanvasSelection(text);
+                setCanvasSelectionRange({ sectionNo, start, end });
+                setAssistantSelection(null);
+                setAssistantSelectionRange(null);
                 void runSelectionEdit(sectionNo, start, end, text, action, anchor, 0);
               }}
-              onSelectionChange={setCanvasSelection}
-              onAskAssistant={(text) => {
+              onSelectionChange={(text, range) => {
+                setCanvasSelection(text);
+                setCanvasSelectionRange(range ?? null);
+                if (text) {
+                  setAssistantSelection(null);
+                  setAssistantSelectionRange(null);
+                }
+              }}
+              onAskAssistant={(text, range) => {
                 setAssistantCollapsed(false);
                 setCanvasSelection(text);
+                setCanvasSelectionRange(range);
+                setAssistantSelection(text);
+                setAssistantSelectionRange(range);
                 setAssistantFocusTick((value) => value + 1);
               }}
             />
@@ -4175,7 +4250,8 @@ export function WritingDesk({
               sectionNo={activeSectionNo}
               sectionHeading={activeSection?.heading ?? null}
               sectionContent={activeSectionNo ? sectionText(activeSectionNo) : ""}
-              selectionText={canvasSelection}
+              selectionText={assistantSelection ?? canvasSelection}
+              selectionRange={assistantSelectionRange ?? canvasSelectionRange}
               collapsed={assistantCollapsed}
               writingMode={writingMode}
               onToggle={() => setAssistantCollapsed((value) => !value)}
@@ -4184,6 +4260,10 @@ export function WritingDesk({
               onSeedConsumed={() => setSeedPrompt(null)}
               researchSignal={assistantResearchTick}
               onApplySection={applyAssistantSection}
+              readSectionText={(sectionNo) => sectionText(sectionNo)}
+              onApplySectionRange={(sectionNo, start, end, original, replacement) =>
+                replaceInDraft(sectionNo, original, replacement, start, end)
+              }
               onApplySectionText={(sectionNo, original, replacement) =>
                 replaceInDraft(sectionNo, original, replacement)
               }

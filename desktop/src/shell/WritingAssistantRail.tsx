@@ -80,6 +80,7 @@ export interface WritingAssistantRailProps {
   sectionHeading: string | null;
   sectionContent: string;
   selectionText: string | null;
+  selectionRange?: { sectionNo: number; start: number; end: number } | null;
   collapsed: boolean;
   focusSignal: number;
   /** 书房入口把首段想法交给搭档，只消费一次。 */
@@ -92,6 +93,15 @@ export interface WritingAssistantRailProps {
   onToggle: () => void;
   onApplySection: (sectionNo: number, content: string) => void;
   onApplySectionText: (sectionNo: number, original: string, replacement: string) => boolean;
+  onApplySectionRange?: (
+    sectionNo: number,
+    start: number,
+    end: number,
+    original: string,
+    replacement: string,
+  ) => boolean;
+  /** 读取任意章节当前正文，用于生成动作前的落纸撤销快照。 */
+  readSectionText?: (sectionNo: number) => string;
   onOpenOutline: () => void;
   onOpenReview: () => void;
   /** 切到整页审校模式：右栏换成问题工作区，正文只读可定位。 */
@@ -373,6 +383,7 @@ export function WritingAssistantRail({
   sectionHeading,
   sectionContent,
   selectionText,
+  selectionRange = null,
   collapsed,
   focusSignal,
   seedPrompt = null,
@@ -382,6 +393,8 @@ export function WritingAssistantRail({
   researchSignal = 0,
   onApplySection,
   onApplySectionText,
+  onApplySectionRange,
+  readSectionText,
   onOpenOutline,
   onOpenReview,
   onOpenReviewMode,
@@ -423,6 +436,9 @@ export function WritingAssistantRail({
   const timerRef = useRef<number | null>(null);
   const mountedRef = useRef(true);
   const seedNonceRef = useRef(0);
+  const busyRef = useRef(false);
+  const writingIdRef = useRef(writingId);
+  const runTokenRef = useRef(0);
   const streamRawRef = useRef("");
   const lastSeqRef = useRef(0);
   const chatStreamRef = useRef(false);
@@ -435,6 +451,10 @@ export function WritingAssistantRail({
       onBusyChange?.(false);
     };
   }, [onBusyChange]);
+
+  useEffect(() => {
+    writingIdRef.current = writingId;
+  }, [writingId]);
 
   // 逐字输出：只消费当前任务的 text_delta，seq 严格递增，旧任务帧直接丢弃。
   useEffect(() => {
@@ -484,13 +504,14 @@ export function WritingAssistantRail({
   // 书房入口的首段想法：打开稿件后自动发出一次，之后仍走同一套对话与历史。
   useEffect(() => {
     if (!seedPrompt || seedPrompt.nonce === seedNonceRef.current) return;
+    if (busyRef.current || run || degraded) return;
     seedNonceRef.current = seedPrompt.nonce;
     setTab("chat");
-    void send(seedPrompt.text);
     onSeedConsumed?.();
+    void send(seedPrompt.text);
     // 只在入口交接时触发；sectionNo 稍后加载不重复发送。
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [seedPrompt, writingId]);
+  }, [seedPrompt, writingId, run, degraded]);
 
   useEffect(() => {
     if (researchSignal <= 0) return;
@@ -501,15 +522,17 @@ export function WritingAssistantRail({
     if (writingMode === "light" && tab === "review") setTab("chat");
   }, [writingMode, tab]);
 
-  async function loadMessages() {
+  async function loadMessages(targetId = writingId) {
     setMessagesLoading(true);
     try {
-      const data = await shell.writingAssistantMessages(writingId);
+      const data = await shell.writingAssistantMessages(targetId);
+      if (writingIdRef.current !== targetId) return;
       const list = data.messages ?? [];
       setMessages(list);
       setMessagesError(null);
       setDegraded(false);
     } catch (error) {
+      if (writingIdRef.current !== targetId) return;
       const message = errText(error);
       if (isMissingCommand(message)) {
         setDegraded(true);
@@ -518,7 +541,7 @@ export function WritingAssistantRail({
         setMessagesError(message);
       }
     } finally {
-      setMessagesLoading(false);
+      if (writingIdRef.current === targetId) setMessagesLoading(false);
     }
   }
 
@@ -534,7 +557,7 @@ export function WritingAssistantRail({
     setRevisePreview(null);
     setBrief(null);
     setLastApply(null);
-    void loadMessages();
+    void loadMessages(writingId);
     // 只在稿件切换时重建会话；消息追加由发送后刷新。
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [writingId]);
@@ -556,7 +579,9 @@ export function WritingAssistantRail({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [tab, issues, issuesLoading, writingId]);
 
-  function beginRun(label: string) {
+  function beginRun(label: string): number {
+    const token = runTokenRef.current + 1;
+    runTokenRef.current = token;
     stopRef.current = false;
     taskIdRef.current = null;
     setRun({ label, seconds: 0, stopping: false });
@@ -565,9 +590,11 @@ export function WritingAssistantRail({
     timerRef.current = window.setInterval(() => {
       setRun((previous) => (previous ? { ...previous, seconds: previous.seconds + 1 } : previous));
     }, 1000);
+    return token;
   }
 
-  function endRun() {
+  function endRun(token?: number) {
+    if (token !== undefined && token !== runTokenRef.current) return;
     if (timerRef.current !== null) {
       window.clearInterval(timerRef.current);
       timerRef.current = null;
@@ -595,13 +622,13 @@ export function WritingAssistantRail({
       streamRawRef.current = "";
       lastSeqRef.current = 0;
     }
-    beginRun(label);
+    const token = beginRun(label);
     try {
       const raw = await runWritingPrompt(prompt, {
         settings: submitSettings,
         shouldStop: () => stopRef.current,
         onTask: (taskId) => {
-          taskIdRef.current = taskId;
+          if (runTokenRef.current === token) taskIdRef.current = taskId;
         },
       });
       return raw;
@@ -609,8 +636,10 @@ export function WritingAssistantRail({
       if (stopRef.current) throw new Error("已停止生成。");
       throw error;
     } finally {
-      chatStreamRef.current = false;
-      endRun();
+      if (runTokenRef.current === token) {
+        chatStreamRef.current = false;
+        endRun(token);
+      }
     }
   }
 
@@ -629,9 +658,11 @@ export function WritingAssistantRail({
     return { reply: stripFence(raw), action: null };
   }
 
-  async function send(textOverride?: string) {
+  async function send(textOverride?: string): Promise<boolean> {
     const text = (textOverride ?? input).trim();
-    if (!text || run || degraded) return;
+    if (!text || busyRef.current || run || degraded) return false;
+    const originId = writingId;
+    busyRef.current = true;
     if (textOverride === undefined) setInput("");
     setTurn({ user: text, reply: "", actionName: null, error: null });
     try {
@@ -641,21 +672,28 @@ export function WritingAssistantRail({
         selection: selectionText,
         user_text: text,
       });
-      await appendMessage({ role: "user", text });
+      if (writingIdRef.current !== originId) return true;
+      await appendMessage({ role: "user", text }, originId);
+      if (writingIdRef.current !== originId) return true;
       const raw = await modelCall(prepared.prompt, "回复中", true);
+      if (writingIdRef.current !== originId) return true;
       const parsed = await parseModelOutput(raw);
+      if (writingIdRef.current !== originId) return true;
       setTurn({ user: text, reply: parsed.reply, actionName: parsed.action?.name ?? null, error: null });
       await appendMessage({
         role: "assistant",
         text: parsed.reply,
         action: parsed.action ?? null,
-      });
-      await loadMessages();
+      }, originId);
+      if (writingIdRef.current !== originId) return true;
+      await loadMessages(originId);
       if (parsed.action) {
-        await executeAction(parsed.action, text);
-        await loadMessages();
+        await executeAction(parsed.action, text, originId);
+        if (writingIdRef.current === originId) await loadMessages(originId);
       }
+      return true;
     } catch (error) {
+      if (writingIdRef.current !== originId) return true;
       const message = errText(error);
       if (isMissingCommand(message)) setDegraded(true);
       const failure = streamingFailure(extractStreamingReply(streamRawRef.current), message);
@@ -665,6 +703,9 @@ export function WritingAssistantRail({
         actionName: null,
         error: failure.error,
       });
+      return true;
+    } finally {
+      busyRef.current = false;
     }
   }
 
@@ -672,18 +713,33 @@ export function WritingAssistantRail({
   function dropReply(text: string) {
     const body = text.trim();
     if (!body || run) return;
-    const target = sectionNo ?? 1;
-    const action = dropActionFor(sectionContent, selectionText);
+    const target = selectionRange?.sectionNo ?? sectionNo ?? 1;
+    const current =
+      target === sectionNo ? sectionContent : readSectionText?.(target) ?? sectionContent;
+    const action = dropActionFor(current, selectionText);
     if (action.kind === "replace") {
-      if (!selectionText || !onApplySectionText(target, selectionText, body)) return;
-      const next = sectionContent.replace(selectionText, body);
-      setLastApply({ sectionNo: target, previous: sectionContent, next, label: action.label });
+      if (!selectionText) return;
+      const range =
+        selectionRange && selectionRange.sectionNo === target ? selectionRange : null;
+      let next: string | null = null;
+      if (range) {
+        if (current.slice(range.start, range.end) !== selectionText) {
+          onNotice("err", "选区已变化，未应用。请重新选中后再试。");
+          return;
+        }
+        if (!onApplySectionRange?.(target, range.start, range.end, selectionText, body)) return;
+        next = current.slice(0, range.start) + body + current.slice(range.end);
+      } else {
+        if (!onApplySectionText(target, selectionText, body)) return;
+        next = current.replace(selectionText, body);
+      }
+      setLastApply({ sectionNo: target, previous: current, next, label: action.label });
       onNotice("ok", "已替换选中段，可在对话下方撤销。");
       return;
     }
-    const next = action.kind === "fill" ? body : appendParagraphs(sectionContent, body);
+    const next = action.kind === "fill" ? body : appendParagraphs(current, body);
     onApplySection(target, next);
-    setLastApply({ sectionNo: target, previous: sectionContent, next, label: action.label });
+    setLastApply({ sectionNo: target, previous: current, next, label: action.label });
     onNotice("ok", "已" + action.label + "，可在对话下方撤销。");
   }
 
@@ -704,17 +760,23 @@ export function WritingAssistantRail({
     role: "user" | "assistant";
     text: string;
     action?: WritingAssistantAction | null;
-  }) {
+  }, targetId = writingId) {
     try {
-      await shell.writingAssistantMessages(writingId, message);
+      await shell.writingAssistantMessages(targetId, message);
     } catch (error) {
+      if (writingIdRef.current !== targetId) return;
       const note = errText(error);
       if (isMissingCommand(note)) setDegraded(true);
       else setMessagesError("对话记录暂未写入：" + note);
     }
   }
 
-  async function executeAction(action: WritingAssistantAction, userText: string) {
+  async function executeAction(
+    action: WritingAssistantAction,
+    userText: string,
+    originId = writingId,
+  ) {
+    if (writingIdRef.current !== originId) return;
     const query =
       keywordsParam(action.params) ||
       strParam(action.params, ["query", "keyword", "topic", "text"]) ||
@@ -883,9 +945,12 @@ export function WritingAssistantRail({
   }
 
   async function generateOutline() {
+    const originId = writingId;
     try {
       const prompt = await shell.writingOutlineGenerate({ writing_id: writingId });
+      if (writingIdRef.current !== originId) return;
       const raw = await modelCall(prompt.prompt, "生成大纲");
+      if (writingIdRef.current !== originId) return;
       const outline = parseOutlineResult(raw);
       setOutlinePreview({ outline, busy: false });
       setTurn((previous) =>
@@ -899,6 +964,7 @@ export function WritingAssistantRail({
 
   async function confirmOutlinePreview() {
     if (!outlinePreview || outlinePreview.busy) return;
+    const originId = writingId;
     setOutlinePreview({ ...outlinePreview, busy: true });
     try {
       await shell.writingOutlineConfirm({
@@ -906,6 +972,7 @@ export function WritingAssistantRail({
         outline: outlinePreview.outline,
         note: "助手生成后经用户确认",
       });
+      if (writingIdRef.current !== originId) return;
       setOutlinePreview(null);
       onNotice("ok", "已用作大纲，正文画布可以按章节展开。");
       onRefreshWriting();
@@ -916,14 +983,21 @@ export function WritingAssistantRail({
   }
 
   async function generateSection(sectionNoToUse: number) {
+    const originId = writingId;
     try {
       const prompt = await shell.writingSectionGenerate({
         writing_id: writingId,
         section_no: sectionNoToUse,
       });
+      if (writingIdRef.current !== originId) return;
       const raw = await modelCall(prompt.prompt, "生成第 " + sectionNoToUse + " 章");
+      if (writingIdRef.current !== originId) return;
       const content = parseSectionContent(raw);
       if (!content) throw new Error("模型没有返回可用正文。");
+      const previous = readSectionText?.(sectionNoToUse) ?? "";
+      if (previous.trim()) {
+        setLastApply({ sectionNo: sectionNoToUse, previous, next: content, label: "生成正文" });
+      }
       onApplySection(sectionNoToUse, content);
       onNotice("ok", "第 " + sectionNoToUse + " 章正文已写入草稿，可继续修改或提交版本。");
       setTurn((previous) =>
@@ -936,6 +1010,7 @@ export function WritingAssistantRail({
   }
 
   async function previewSelectionAction(params: Record<string, unknown>, sectionNoToUse: number) {
+    const originId = writingId;
     const requestedKind = strParam(params, ["instruction_kind", "kind"]);
     const kind: WritingReviseKind =
       requestedKind && (REVISE_KINDS as string[]).includes(requestedKind)
@@ -955,7 +1030,9 @@ export function WritingAssistantRail({
         instruction_kind: kind,
         instruction: strParam(params, ["instruction"]) ?? "",
       });
+      if (writingIdRef.current !== originId) return;
       const raw = await modelCall(prompt.prompt, "局部修订");
+      if (writingIdRef.current !== originId) return;
       const suggestion = stripFence(raw);
       setRevisePreview((previous) =>
         previous ? { ...previous, suggestion, busy: false, error: null } : previous,

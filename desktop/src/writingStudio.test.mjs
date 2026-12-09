@@ -73,6 +73,7 @@ test("书架摘录、阅读分钟与轻/严肃模式默认值", () => {
   assert.equal(readingMinutes(0), 1);
   assert.equal(readingMinutes(801), 3);
   assert.equal(defaultWritingMode({ quick_start: true }, 1), "light");
+  assert.equal(defaultWritingMode({ quick_start: true }, 3), "formal");
   assert.equal(defaultWritingMode({ quick_start: true, selected_material_ids: ["m"] }, 1), "formal");
   assert.equal(defaultWritingMode({ quick_start: false }, 1), "formal");
   assert.equal(defaultWritingMode({ quick_start: false }, 3), "formal");
