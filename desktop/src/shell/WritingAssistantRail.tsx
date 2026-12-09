@@ -818,6 +818,7 @@ export function WritingAssistantRail({
 
   async function runSearch(kind: ResultKind, query: string) {
     if (resultsBusy) return;
+    const originId = writingId;
     setTab("materials");
     setResultsQuery(query);
     setResultsBusy(kind);
@@ -829,6 +830,7 @@ export function WritingAssistantRail({
           writing_id: writingId,
           knowledge_hints: query ? [query] : [],
         });
+        if (writingIdRef.current !== originId) return;
         const cards = data.items
           .filter((item) => item.kind === "knowledge" && item.knowledge_id)
           .map((item): ResultCard => ({
@@ -844,6 +846,7 @@ export function WritingAssistantRail({
         setResults(cards);
       } else if (kind === "worklog") {
         const data = await shell.writingWorklogCandidates(query);
+        if (writingIdRef.current !== originId) return;
         const cards = data.items.map((item): ResultCard => ({
           key: "worklog-" + item.record_id,
           kind: "worklog",
@@ -856,6 +859,7 @@ export function WritingAssistantRail({
         setResults(cards);
       } else if (kind === "task") {
         const data = await shell.writingTaskCandidates(query);
+        if (writingIdRef.current !== originId) return;
         const cards = data.items.map((item): ResultCard => ({
           key: "task-" + item.task_id,
           kind: "task",
@@ -868,6 +872,7 @@ export function WritingAssistantRail({
         setResults(cards);
       } else if (kind === "web") {
         const data = await shell.writingWebSearch({ query, max_results: 8 });
+        if (writingIdRef.current !== originId) return;
         const cards = data.items.map((item, index): ResultCard => ({
           key: "web-" + (item.url || item.title) + "-" + index,
           kind: "web",
@@ -880,6 +885,7 @@ export function WritingAssistantRail({
         setResults(cards);
       } else {
         const data = await shell.writingCollectMaterials({ writing_id: writingId });
+        if (writingIdRef.current !== originId) return;
         const cards = data.items
           .filter((item) => item.kind === "material" && item.material_id)
           .map((item): ResultCard => ({
@@ -895,11 +901,12 @@ export function WritingAssistantRail({
         setResults(cards);
       }
     } catch (error) {
+      if (writingIdRef.current !== originId) return;
       const message = errText(error);
       if (isMissingCommand(message)) setDegraded(true);
       setResultsError(message);
     } finally {
-      setResultsBusy(null);
+      if (writingIdRef.current === originId) setResultsBusy(null);
     }
   }
 
@@ -1171,6 +1178,7 @@ export function WritingAssistantRail({
 
   async function makeBrief() {
     if (briefBusy) return;
+    const originId = writingId;
     const topic = resultsQuery || sectionHeading || "";
     if (!topic) {
       setResultsError("先检索一轮资料，再整理研究简报。");
@@ -1184,8 +1192,11 @@ export function WritingAssistantRail({
         topic,
         stage: "synthesize",
       });
+      if (writingIdRef.current !== originId) return;
       const raw = await modelCall(prompt.prompt, "整理研究简报");
+      if (writingIdRef.current !== originId) return;
       const applied: WritingResearchApplied = await shell.writingResearchApply(raw);
+      if (writingIdRef.current !== originId) return;
       const brief = applied.brief;
       if (typeof brief === "string" && brief.trim()) {
         setBrief(brief.trim());
@@ -1207,7 +1218,7 @@ export function WritingAssistantRail({
       if (isMissingCommand(message)) setDegraded(true);
       setResultsError(message);
     } finally {
-      setBriefBusy(false);
+      if (writingIdRef.current === originId) setBriefBusy(false);
     }
   }
 
