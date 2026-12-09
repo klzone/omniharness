@@ -7,6 +7,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 
 import { host, shell } from "../api";
+import { appendParagraphs, dropActionFor } from "../writingStudioModel";
 import { WritingResearchPanel } from "./WritingResearchPanel";
 import {
   useWritingSubmitSettings,
@@ -399,6 +400,12 @@ export function WritingAssistantRail({
   const [revisePreview, setRevisePreview] = useState<RevisePreview | null>(null);
   const [brief, setBrief] = useState<string | null>(null);
   const [briefBusy, setBriefBusy] = useState(false);
+  const [lastApply, setLastApply] = useState<{
+    sectionNo: number;
+    previous: string;
+    next: string;
+    label: string;
+  } | null>(null);
 
   const inputRef = useRef<HTMLTextAreaElement | null>(null);
   const taskIdRef = useRef<string | null>(null);
@@ -471,6 +478,7 @@ export function WritingAssistantRail({
     setOutlinePreview(null);
     setRevisePreview(null);
     setBrief(null);
+    setLastApply(null);
     void loadMessages();
     // 只在稿件切换时重建会话；消息追加由发送后刷新。
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -590,6 +598,38 @@ export function WritingAssistantRail({
       if (isMissingCommand(message)) setDegraded(true);
       setTurn({ user: text, reply: "", actionName: null, error: message });
     }
+  }
+
+  /** 一键落纸：空稿铺入、非空插到末尾、有选区替换；保留上一次内容供撤销。 */
+  function dropReply(text: string) {
+    const body = text.trim();
+    if (!body || run) return;
+    const target = sectionNo ?? 1;
+    const action = dropActionFor(sectionContent, selectionText);
+    if (action.kind === "replace") {
+      if (!selectionText || !onApplySectionText(target, selectionText, body)) return;
+      const next = sectionContent.replace(selectionText, body);
+      setLastApply({ sectionNo: target, previous: sectionContent, next, label: action.label });
+      onNotice("ok", "已替换选中段，可在对话下方撤销。");
+      return;
+    }
+    const next = action.kind === "fill" ? body : appendParagraphs(sectionContent, body);
+    onApplySection(target, next);
+    setLastApply({ sectionNo: target, previous: sectionContent, next, label: action.label });
+    onNotice("ok", "已" + action.label + "，可在对话下方撤销。");
+  }
+
+  /** 只在正文仍等于刚落纸的结果时允许撤销，避免覆盖之后的手工修改。 */
+  function undoDrop() {
+    if (!lastApply) return;
+    if (sectionContent !== lastApply.next) {
+      setLastApply(null);
+      onNotice("err", "正文已继续编辑，这次落纸不能再撤销。");
+      return;
+    }
+    onApplySection(lastApply.sectionNo, lastApply.previous);
+    setLastApply(null);
+    onNotice("ok", "已撤销上次落纸。");
   }
 
   async function appendMessage(message: {
@@ -1031,6 +1071,7 @@ export function WritingAssistantRail({
     ? "第 " + sectionNo + " 章" + (sectionHeading ? " · " + sectionHeading : "")
     : "未选章节";
   const lastAssistant = messages.filter((message) => message.role === "assistant").slice(-1)[0];
+  const dropAction = dropActionFor(sectionContent, selectionText);
   const turnCovered =
     Boolean(turn?.reply) &&
     Boolean(lastAssistant) &&
@@ -1063,7 +1104,7 @@ export function WritingAssistantRail({
             type="button"
             className="wd-rail-handle"
             onClick={onToggle}
-            title="展开本章资料与助手"
+            title="展开 AI 助手"
             aria-expanded={false}
             data-writing-assistant-toggle=""
           >
@@ -1077,7 +1118,7 @@ export function WritingAssistantRail({
               />
               <path d="M12.2 10.6l.5 1.4 1.4.5-1.4.5-.5 1.4-.5-1.4-1.4-.5 1.4-.5.5-1.4z" fill="currentColor" />
             </svg>
-            <span className="wd-rail-handle-label">资料</span>
+            <span className="wd-rail-handle-label">AI 助手</span>
           </button>
         ) : (
           <>
@@ -1092,12 +1133,12 @@ export function WritingAssistantRail({
                 />
               </svg>
             </span>
-            <span className="wd-assist-title">本章资料</span>
+            <span className="wd-assist-title">AI 助手</span>
             <button
               type="button"
               className="wd-canvas-rail-toggle"
               onClick={onToggle}
-              title="收起本章资料与助手"
+              title="收起 AI 助手"
               aria-expanded={true}
               data-writing-assistant-toggle=""
             >
@@ -1190,6 +1231,17 @@ export function WritingAssistantRail({
                         {ACTION_LABELS[message.action.name] ?? message.action.name}
                       </span>
                     ) : null}
+                    {message.role === "assistant" && message.text.trim() ? (
+                      <button
+                        type="button"
+                        className="wd-assist-drop"
+                        onClick={() => dropReply(message.text)}
+                        disabled={Boolean(run)}
+                        data-writing-assistant-drop={dropAction.kind}
+                      >
+                        ↙ {dropAction.label}
+                      </button>
+                    ) : null}
                   </article>
                 ))}
                 {visibleTurn ? (
@@ -1207,6 +1259,15 @@ export function WritingAssistantRail({
                             {visibleTurn.actionName}
                           </span>
                         ) : null}
+                        <button
+                          type="button"
+                          className="wd-assist-drop"
+                          onClick={() => dropReply(visibleTurn.reply)}
+                          disabled={Boolean(run)}
+                          data-writing-assistant-drop={dropAction.kind}
+                        >
+                          ↙ {dropAction.label}
+                        </button>
                       </article>
                     ) : null}
                     {visibleTurn.error ? (
@@ -1301,6 +1362,17 @@ export function WritingAssistantRail({
                       取消
                     </button>
                   </div>
+                </div>
+              ) : null}
+
+              {lastApply ? (
+                <div className="wd-assist-undo" data-writing-assistant-undo="">
+                  <span>
+                    已{lastApply.label} · 第 {lastApply.sectionNo} 章
+                  </span>
+                  <button type="button" onClick={undoDrop}>
+                    撤销
+                  </button>
                 </div>
               ) : null}
 

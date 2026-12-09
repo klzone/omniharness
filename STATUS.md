@@ -2182,3 +2182,9 @@ M desktop/src-tauri/src/model_settings.rs（阶段 A 并行改动，非本次）
 **文件事实：** `WritingDesk.tsx` 空态三张流程卡替换为「今天想写点什么？」暖纸输入框；回车/「开始」调用既有 `writingQuickStart`，有想法时经 `seedPrompt` 交给 `WritingAssistantRail` 自动发出首轮对话；`从随记/对话带入` 打开既有 sources 抽屉，`联网查资料` 走既有 `openResearch`，`空白纸直接写` 零延迟建空稿。底部最近稿件改为 6 张作品书架卡，首句摘录来自草稿或首章正文，轻写作卡不显示工程状态词。新增纯逻辑模块 `desktop/src/writingStudioModel.ts` 与 6 项单测；`types.ts` 补 `quick_start` 字段（与 Rust 既有序列化一致，无后端改动）。
 
 **验证（exec fact）：** `npx tsc --noEmit` EXIT=0；`npm run test` 203 passed / 0 failed；`npm run build` EXIT=0，`WritingDesk` 仍为独立 303.42 kB chunk；`verify_writing_ui_610.py` 45/45（新增 `canvas_study_entry` 断言）；`verify_writing_094` 153/153、`verify_writing_editor_611` 28/28、`verify_writing_review_612` 41/41、`verify_writing_store_601` 25/25、`verify_writing_archive_614` 23/23。
+
+## OD-WT-900 阶段二 W2：共创双栏默认态与一键落纸（2026-12-09）
+
+**文件事实：** `assistantCollapsed` 默认改为 `false`，进入稿件与书房起稿都保持右栏可见；折叠把手与标题由「资料 / 本章资料」改为「AI 助手」。`WritingAssistantRail` 的助手消息卡增加「↙ 铺入画布 / 插入末尾 / 替换选中段」，按当前章正文与选区自动选择；落纸前保留原正文，本次写入未被后续编辑覆盖时可在对话下方撤销，写入仍走既有 `handleDraftChange` + 防抖保存。`WritingCanvas` 划词工具条增加「问搭档」，展开右栏、把选中片段挂为引用上下文并聚焦输入框。
+
+**验证（exec fact）：** `npx tsc --noEmit` EXIT=0；`npm run test` 203 passed / 0 failed；`npm run build` EXIT=0（`WritingDesk` 独立分包保留）；`verify_writing_ui_610.py` 47/47（新增默认展开/落纸/问搭档断言）。

@@ -376,6 +376,25 @@ def main() -> int:
         "选中文字轻量工具条与对照预览",
     )
     check(
+        "canvas_co_creation_default_and_drop",
+        "const [assistantCollapsed, setAssistantCollapsed] = useState(false)" in desk
+        and "wd-rail-handle-label\">AI 助手" in assistant_rail
+        and 'data-writing-assistant-drop={dropAction.kind}' in assistant_rail
+        and 'data-writing-assistant-undo=""' in assistant_rail
+        and "dropActionFor" in assistant_rail
+        and "appendParagraphs" in assistant_rail
+        and ".wd-assist-drop" in theme,
+        "搭档默认展开；空稿铺入、有稿插末尾、选区替换，并可撤销上次落纸",
+    )
+    check(
+        "canvas_selection_ask_assistant",
+        'data-writing-selection-ask=""' in canvas
+        and "onAskAssistant" in canvas
+        and "onAskAssistant" in desk
+        and "assistantFocusTick" in desk,
+        "划词工具条增加「问搭档」，展开右栏并聚焦输入框",
+    )
+    check(
         "canvas_selection_verify_card",
         'data-writing-selection-verify=""' in desk
         and "data-writing-selection-verdict=" in desk

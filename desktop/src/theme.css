@@ -7888,6 +7888,63 @@ button.wr-backlink:hover {
   font-size: 9.5px;
 }
 
+.wd-assist-drop {
+  align-self: flex-start;
+  margin-top: 3px;
+  padding: 3px 9px;
+  border: 1px solid var(--od-neu-line);
+  border-radius: 8px;
+  background: transparent;
+  color: var(--od-neu-ink-2);
+  font-family: var(--font-body-sm);
+  font-size: 10.5px;
+  cursor: pointer;
+  transition: color 140ms ease, border-color 140ms ease, background-color 140ms ease;
+}
+
+.wd-assist-drop:hover:not(:disabled) {
+  border-color: var(--od-neu-accent-ink);
+  background: var(--od-neu-accent-soft);
+  color: var(--od-neu-accent-ink);
+}
+
+.wd-assist-drop:disabled {
+  cursor: default;
+  opacity: 0.5;
+}
+
+.wd-assist-undo {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 10px;
+  border: 1px solid var(--od-neu-line);
+  border-radius: 8px;
+  background: var(--od-neu-sunken);
+  box-shadow: var(--od-neu-inset-1);
+  color: var(--od-neu-ink-2);
+  font-family: var(--font-body-sm);
+  font-size: 10.5px;
+}
+
+.wd-assist-undo span {
+  min-width: 0;
+  flex: 1 1 auto;
+}
+
+.wd-assist-undo button {
+  border: 0;
+  background: transparent;
+  color: var(--od-neu-accent-ink);
+  font-size: 10.5px;
+  cursor: pointer;
+}
+
+.wd-assist-undo button:hover {
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
 .wd-assist-empty {
   margin: 0;
   padding: 12px 6px;
@@ -8279,6 +8336,13 @@ button.wr-backlink:hover {
 
 .wd-assist-toolbar-btn:hover {
   background: var(--od-neu-accent-soft);
+  color: var(--od-neu-accent-ink);
+}
+
+.wd-assist-toolbar-btn.is-ask {
+  margin-left: 2px;
+  border-left: 1px solid var(--od-neu-line);
+  border-radius: 0 8px 8px 0;
   color: var(--od-neu-accent-ink);
 }
 

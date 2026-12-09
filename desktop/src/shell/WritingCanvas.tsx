@@ -195,6 +195,7 @@ export function WritingCanvas({
   onTypewriter,
   onSelectionAction,
   onSelectionChange,
+  onAskAssistant,
   reviewMode,
   locateTarget,
 }: {
@@ -227,6 +228,8 @@ export function WritingCanvas({
     anchor: SelectionAnchor,
   ) => void;
   onSelectionChange: (text: string | null) => void;
+  /** 把选中片段挂到右栏搭档的引用上下文并聚焦输入框。 */
+  onAskAssistant?: (text: string) => void;
   reviewMode: boolean;
   locateTarget: { sectionNo: number; paragraphNo: number; tick: number } | null;
 }) {
@@ -502,7 +505,7 @@ export function WritingCanvas({
                 : Math.min(window.innerHeight - 44, toolbarPoint.y + 16),
             left: Math.min(
               Math.max(8, toolbarPoint.x - 36),
-              Math.max(8, window.innerWidth - 380),
+              Math.max(8, window.innerWidth - 440),
             ),
           }}
           data-writing-selection-toolbar=""
@@ -533,6 +536,21 @@ export function WritingCanvas({
               {action}
             </button>
           ))}
+          {onAskAssistant ? (
+            <button
+              type="button"
+              className="wd-assist-toolbar-btn is-ask"
+              data-writing-selection-ask=""
+              onMouseDown={(event) => event.preventDefault()}
+              onClick={() => {
+                const picked = toolbar.text;
+                setToolbar(null);
+                onAskAssistant(picked);
+              }}
+            >
+              问搭档
+            </button>
+          ) : null}
         </div>
       ) : null}
     </div>

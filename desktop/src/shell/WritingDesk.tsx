@@ -1737,10 +1737,10 @@ export function WritingDesk({
     paragraphNo: number;
     tick: number;
   } | null>(null);
-  // 默认专注写作：左右两栏（目录大纲、本章资料与助手）初始收起，只显示中间写作画布；
-  // 点击边缘「目录 / 资料」把手或触发助手快捷键时按需展开。
+  // 共创默认态（OD-WT-900 W2）：右栏 AI 助手默认展开，左栏目录保持收起；
+  // 用户点「专注」或手动收起时才隐藏右栏。
   const [outlineCollapsed, setOutlineCollapsed] = useState(true);
-  const [assistantCollapsed, setAssistantCollapsed] = useState(true);
+  const [assistantCollapsed, setAssistantCollapsed] = useState(false);
   const [assistantFocusTick, setAssistantFocusTick] = useState(0);
   const [assistantResearchTick, setAssistantResearchTick] = useState(0);
   const [canvasSelection, setCanvasSelection] = useState<string | null>(null);
@@ -2294,6 +2294,7 @@ export function WritingDesk({
     setViewMode("write");
     setLocateTarget(null);
     setSeedPrompt(null);
+    setAssistantCollapsed(false);
     // 「仅本次」不跨稿件：切稿即清空，避免把上一份的选择带进新任务。
     setOnceModel(null);
     // 创建、确认、生成都可能刚改过状态，打开前先刷新一次列表，避免拿到旧状态。
@@ -3971,6 +3972,11 @@ export function WritingDesk({
                 void runSelectionEdit(sectionNo, start, end, text, action, anchor, 0);
               }}
               onSelectionChange={setCanvasSelection}
+              onAskAssistant={(text) => {
+                setAssistantCollapsed(false);
+                setCanvasSelection(text);
+                setAssistantFocusTick((value) => value + 1);
+              }}
             />
           )}
         </main>
