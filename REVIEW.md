@@ -912,3 +912,8 @@
 - T4：项目编辑与排期锁定/调整/取消已接入现有 IPC，专项静态断言 14/14；未改排期算法和右侧统计口径。
 - T5：退役 ProjectBoard/Gantt/KnowledgeReviewCenter 与 7 个失效历史脚本；核心门禁清单落到 docs/verification-core-gates.md。
 - 验收：project 601/602、knowledge_s5、hardening 77/77、security 43/43、tsc、197 前端测试与构建全绿。
+
+## OD-AUDIT-0278 阶段一发布验收（2026-12-09）
+
+- Release run 48315593646 的 meta/test/macos/windows/publish 全部 success。
+- Release v0.2.78 已发布，包含 macOS universal dmg、Windows x64 setup 与 SHA256SUMS.txt。

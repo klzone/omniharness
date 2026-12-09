@@ -2170,3 +2170,7 @@ M desktop/src-tauri/src/model_settings.rs（阶段 A 并行改动，非本次）
 **文件事实：** 删除 ProjectBoard.tsx、projectGantt.ts、projectGantt.test.mjs、KnowledgeReviewCenter.tsx；删除 7 个只验证已退役组件的脚本及 1 个 JSON；verify_project_602、verify_knowledge_s5、verify_security_phase3、verify_weekly_091/092 已移除退役组件断言；新增 docs/verification-core-gates.md 与资产台账 L-01/L-02/L-08 更新。
 
 **验证（exec fact）：** verify_project_601 15/15、verify_project_602 17/17、verify_knowledge_s5 31/31、verify_hardening_2043 77/77、verify_security_phase4 43/43、npx tsc EXIT=0、npm run test 197/197、npm run build EXIT=0（仅 Vite 大 chunk 提示）。
+
+## OD-AUDIT-0278 阶段一发布完成（2026-12-09）
+
+**发布事实：** Release workflow run 48315593646 全部成功（meta/test/macos/windows/publish）；GitHub Release v0.2.78 已生成，资产 3 个：OmniDesk_0.2.78_universal.dmg、OmniDesk_0.2.78_x64-setup.exe、SHA256SUMS.txt。
