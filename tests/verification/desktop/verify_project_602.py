@@ -26,7 +26,6 @@ LIB_RS = DESKTOP / "src-tauri" / "src" / "lib.rs"
 PROJECT_ITEMS_RS = DESKTOP / "src-tauri" / "src" / "project_items.rs"
 TYPES_TS = SRC / "types.ts"
 KNOWLEDGE_LINK_RS = DESKTOP / "src-tauri" / "src" / "knowledge_link_store.rs"
-PROJECT_BOARD = SRC / "shell" / "ProjectBoard.tsx"
 EVIDENCE = ROOT / "tests" / "verification" / "desktop" / "evidence" / "od-prj-602"
 
 RESULTS: list[tuple[str, bool, str]] = []
@@ -207,11 +206,6 @@ def main() -> int:
         and "PROJECT_ITEMS_FILE" in read(PROJECT_ITEMS_RS)
         and all(needle in lib for needle in ("fn project_items_read(", "fn project_items_save(", "project_items_read,", "project_items_save,")),
     )
-    check(
-        "S3 ProjectBoard 历史文件保留且不挂载",
-        PROJECT_BOARD.exists() and "ProjectBoard" not in scene_page,
-    )
-
     # S3 甘特 / 维护 / 复盘同源：projectList + taskList + task.project_id。
     check(
         "S3 甘特与维护区同源 taskList/projectList",

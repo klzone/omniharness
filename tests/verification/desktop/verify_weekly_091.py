@@ -229,7 +229,7 @@ def main() -> int:
     check("weekly_three_columns", "lg:grid-cols-[minmax(0,1fr)_minmax(0,1.4fr)_minmax(0,1fr)]" in scene_tsx, "")
     check("archive_threads_in_left_column", "max-lg:order-4" in scene_tsx, "history in the left column")
     # 其他两个场景的既有区块必须原样保留（098 后 project 由 ProjectBoard 承载两个视图）。
-    check("progress_view_kept", "def.hasProgress" in scene_tsx and "<ProjectBoard" in scene_tsx, "")
+    check("progress_view_kept", "def.hasProgress" in scene_tsx and "TaskQuadrantBoard" in scene_tsx, "")
     check("artifacts_view_kept", 'useState<"timeline" | "artifacts">' in scene_tsx, "")
     check("threads_section_kept", "会话历史" in scene_tsx, "")
     check("announcement_kept", "AnnouncementBar" in scene_tsx, "")

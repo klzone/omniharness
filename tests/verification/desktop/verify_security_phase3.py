@@ -127,7 +127,6 @@ def main() -> int:
         SRC / "shell" / "WritingMaterialBasket.tsx",
         SRC / "shell" / "KnowledgeLinkPanel.tsx",
         SRC / "shell" / "WritingStudio.tsx",
-        SRC / "shell" / "ProjectBoard.tsx",
         SRC / "shell" / "WorkRecordLibrary.tsx",
         SRC / "shell" / "TaskManager.tsx",
         SRC / "shell" / "KnowledgeVaultPage.tsx",

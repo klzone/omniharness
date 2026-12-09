@@ -2158,3 +2158,15 @@ M desktop/src-tauri/src/model_settings.rs（阶段 A 并行改动，非本次）
 - verify_hardening_2043.py → cases=77 failures=0；verify_security_phase4.py → 43/43。
 - git status --porcelain runtime/ → 空；git diff --check → EXIT=0。
 - 变更文件敏感词/个人路径扫描 0 命中。全仓历史文档 REVIEW.md/PLANS.md 仍含既有本机路径与测试脚本私有网段样例，非本次新增，未改写历史记录。
+
+## OD-AUDIT-0278 阶段二 T4：项目编辑与排期动作接线（2026-12-09）
+
+**文件事实：** ProjectMaintenance 增加项目编辑弹层（名称/目标/日期/状态，调用既有 shell.projectUpdate）；TaskManager 的今日排期行增加锁定、调整（开始/结束/理由）、取消（ConfirmDialog）动作，保留右侧统计口径与排期算法不变。新增 verify_project_schedule_wiring_0_2_78.py 14 项静态断言。
+
+**验证（exec fact）：** npx tsc --noEmit EXIT=0；专项脚本 cases=14 failures=0。
+
+## OD-AUDIT-0278 阶段二 T5：退役组件与历史脚本清理（2026-12-09）
+
+**文件事实：** 删除 ProjectBoard.tsx、projectGantt.ts、projectGantt.test.mjs、KnowledgeReviewCenter.tsx；删除 7 个只验证已退役组件的脚本及 1 个 JSON；verify_project_602、verify_knowledge_s5、verify_security_phase3、verify_weekly_091/092 已移除退役组件断言；新增 docs/verification-core-gates.md 与资产台账 L-01/L-02/L-08 更新。
+
+**验证（exec fact）：** verify_project_601 15/15、verify_project_602 17/17、verify_knowledge_s5 31/31、verify_hardening_2043 77/77、verify_security_phase4 43/43、npx tsc EXIT=0、npm run test 197/197、npm run build EXIT=0（仅 Vite 大 chunk 提示）。

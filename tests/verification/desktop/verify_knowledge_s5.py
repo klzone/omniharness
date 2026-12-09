@@ -17,7 +17,6 @@ RETRIEVAL = REPO / "desktop/src/knowledgeRetrieval.ts"
 RETRIEVAL_TEST = REPO / "desktop/src/knowledgeRetrieval.test.mjs"
 HUB_TEST = REPO / "desktop/src/knowledgeHub.test.mjs"
 REVIEW_RS = REPO / "desktop/src-tauri/src/knowledge_review.rs"
-REVIEW_UI = REPO / "desktop/src/shell/KnowledgeReviewCenter.tsx"
 INGEST_PANEL = REPO / "desktop/src/shell/KnowledgeIngestPanel.tsx"
 
 CASES = []
@@ -38,7 +37,6 @@ def main() -> int:
     retrieval_test = RETRIEVAL_TEST.read_text(encoding="utf-8")
     hub_test = HUB_TEST.read_text(encoding="utf-8")
     review_rs = REVIEW_RS.read_text(encoding="utf-8")
-    review_ui = REVIEW_UI.read_text(encoding="utf-8")
     ingest_panel = INGEST_PANEL.read_text(encoding="utf-8")
 
     # A：规范与校验同口径。
@@ -59,7 +57,6 @@ def main() -> int:
     check("archive_rewrite_test", "sources: [知识库/原文/合成制度.md]" in ingest)
     check("raw_source_test", "validator_accepts_raw_attachment_as_source" in ingest)
     check("partial_stage_keeps_valid_cards", "validation.cards.is_empty()" in review_rs and "rejected_cards: validation.rejected_cards.clone()" in review_rs)
-    check("review_shows_skipped_cards", "review-stage-warnings" in review_ui and "item.rejected_cards" in review_ui)
     check("ingest_poll_waits_900", "i < 900" in ingest_panel and "不会自动取消" in ingest_panel)
     check("host_auto_split", "fn auto_split_overlong" in review_rs and "宿主自动拆分" in review_rs)
     check("split_links_normalized", "fn normalize_split_links" in review_rs and "拆分卡基名链接" in review_rs)

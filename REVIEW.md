@@ -906,3 +906,9 @@
 - 版本文件与 README/CHANGELOG/资产台账同步 0.2.78。
 - Rust 0 告警、1559 库测试通过；TS 208 测试与构建通过；Gateway 198 测试通过；两组安全/硬化脚本 77/77 与 43/43。
 - runtime/ 零改动，变更文件扫描无个人路径或凭证。
+
+## OD-AUDIT-0278 阶段二验收（2026-12-09）
+
+- T4：项目编辑与排期锁定/调整/取消已接入现有 IPC，专项静态断言 14/14；未改排期算法和右侧统计口径。
+- T5：退役 ProjectBoard/Gantt/KnowledgeReviewCenter 与 7 个失效历史脚本；核心门禁清单落到 docs/verification-core-gates.md。
+- 验收：project 601/602、knowledge_s5、hardening 77/77、security 43/43、tsc、197 前端测试与构建全绿。

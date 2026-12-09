@@ -163,13 +163,13 @@
 
 | 编号 | 对象 | 类型 | 依赖与验证证据 | 当前处置 | 建议后续动作 |
 | --- | --- | --- | --- | --- | --- |
-| L-01 | `desktop/src/shell/ProjectBoard.tsx`（1468 行）+ `desktop/src/projectGantt.ts`（279 行） | 已退役组件 | `main.tsx` 不可达；但 `verify_project_602.py:211` 显式断言该文件存在且未挂载 | **保留（未删除）** | 若用户确认不再维护旧验收脚本，可同步更新 `verify_project_602.py` 后整体移除 |
-| L-02 | `desktop/src/shell/KnowledgeReviewCenter.tsx`（582 行） | 已退役组件 | `main.tsx` 不可达（KUI-07 已被 `KnowledgeGovernance.tsx` 替代）；仍被 `verify_knowledge_s5.py` 等 4 个旧静态脚本引用 | **保留（未删除）** | 随知识库旧静态脚本归档/更新后移除 |
+| L-01 | `ProjectBoard.tsx` / `projectGantt.ts` / `projectGantt.test.mjs` | 已退役组件 | 无生产入口；相关旧静态脚本已清理 | **已移除（0.2.78）** | 历史由 Git 保留 |
+| L-02 | `KnowledgeReviewCenter.tsx` | 已退役组件 | 无生产入口；`verify_knowledge_s5.py` 已移除旧断言 | **已移除（0.2.78）** | 历史由 Git 保留 |
 | L-03 | `desktop/src-tauri/src/lib.rs`（17,569 行，含 305 个命令） | 超大单文件债务 | 仅 `reading`/`habits`/`consolidation` 28 个命令迁入 `commands/` | **保持现状（合规不一次大重构）** | 按 `PLANS.md` T14 计划分领域渐进迁入 `commands/{tasks,worklog,knowledge,writing,settings,engine}.rs` |
 | L-04 | `desktop/src/SettingsPanel.tsx`（5995 行）、`HomeChat.tsx`（5323 行）、`WritingDesk.tsx`（3994 行） | 超大前端组件 | 均为主路径核心页面 | **保持现状** | 后续按功能子面板按需拆分 |
 | L-06 | Syncthing 四目录脚本与 `.stignore` 模板 | 已移除方案 | 用户明确不需要 Syncthing 四目录方案，已移除 6 个文件 | **已移除（`157f6d8ea1`）** | 若同步确认不需要 `knowledge_watcher.py`，可再独立移除（见 L-05） |
 | L-07 | 34 个未在可达 UI 中调用的 `api.ts` 方法 + 3 个未在 `api.ts` 封装的 Rust 命令 | 遗留/未接线接口 | 含早期离线分析/usage 命令、`project_items_*`、`knowledge_consolidate_prepare/apply`、`app_paths_info` 及 `project_update`/`schedule_{lock,adjust,cancel}` | **保留（维持 333 命令基线）** | 区分两类：①缺失 UI 接线（如项目编辑、排期锁定）排入迭代；②早期离线试点接口随下个大版本清理并重生成命令基线 |
-| L-08 | `tests/verification/desktop/`（221 个脚本，含 26 个历史 `preview_*/probe_*` 与部分因 KUI-07 失效脚本如 `verify_knowledge_hub_ui_s3.py`） | 测试债务 | 核心 12 组脚本全通过；部分早期静态脚本引用已删的 `KnowledgeDashboard.tsx` 或需 Xvfb | **保留并分类登记** | 区分「CI/核心回归门禁脚本」与「历史里程碑验收脚本」，归档过时脚本 |
+| L-08 | `tests/verification/desktop/` 历史脚本 | 测试债务 | 0.2.78 已清理 7 个引用退役组件的脚本；核心门禁见 `docs/verification-core-gates.md` | **部分清理** | 其余历史脚本按需归档 |
 | L-09 | `scripts/build-portable-package.sh` | 历史打包脚本 | 发布已取消便携 zip，但 `verify_macos_bundle_136.py` 与 `verify_windows_installer_135.py` 仍引用 | **保留** | 更新两个 bundle 校验脚本后可退役 |
 | L-10 | 本地 gitignored 大体积目录：`.audit-repos/`（3.3 GB）、`dist-package/`（2.8 GB） | 本机磁盘冗余 | 经用户授权已于 2026-12-09 删除释放 ~6.1 GB | **已释放** | `用户成果/` 保持不动 |
 | L-11 | 本轮已清理项：`scripts/convert-and-sync-regulations.py`、`scripts/run-custom-prompt-task.py`、`.preview/od-kb-201.html`、`desktop/src/UsageLog.tsx` | 已清理废弃物 | 清理前经全仓引用扫描确认 0 生产/0 测试引用 | **本轮分批删除（可随时回滚）** | 已记录于 `docs/AUDIT_REPORT_0.2.77.md` |
