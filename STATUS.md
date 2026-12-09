@@ -2201,13 +2201,19 @@ M desktop/src-tauri/src/model_settings.rs（阶段 A 并行改动，非本次）
 
 **验证（exec fact）：** `npx tsc --noEmit` EXIT=0；`npm run test` 204 passed / 0 failed；`npm run build` EXIT=0；`verify_writing_ui_610.py` 49/49（新增流式断言）；`verify_writing_094` 153/153、`verify_writing_editor_611` 28/28、`verify_writing_review_612` 41/41、`verify_writing_store_601` 25/25、`verify_writing_archive_614` 23/23、`verify_writing_export_613` 29/29。
 
+## OD-WT-900 阶段二 W3 补充：轻写作完成与四格式导出接线（2026-12-09）
+
+**文件事实：** 新增 `WritingExportPanel.tsx`，只调用既有 `writing_export`，提供 Markdown / Word / PDF / 公众号 HTML 四个入口；导出与归档抽屉同时展示导出清单。轻写作顶栏「导出」在未定稿时打开应用内确认框，先提交草稿并按既有状态表走到「已定稿」，再打开导出面板；不做事实核验或十维审校，需要时切回严肃材料模式。Rust 命令与导出门禁未改。
+
+**验证（exec fact）：** `npx tsc --noEmit` EXIT=0；`npm run test` 204 passed / 0 failed；`npm run build` EXIT=0（`WritingDesk` 312.67 kB 独立分包，主包 846.96 kB 不变）；`verify_writing_ui_610.py` 50/50（新增导出接线断言）；其余 6 组写作脚本全过。
+
 ## OD-WT-900 阶段二整体验收（2026-12-09）
 
-**文件事实：** W1–W4 已按四个独立提交落地：`cee5947243` 书房入口、`736b5e9610` 共创默认态与一键落纸、`bad56d7b01` 轻/严肃双模式、`32af9c9fef` 助手流式输出。Rust 后端、`runtime/`、用户数据目录均零改动；`WritingDesk` 继续由 `React.lazy` 独立分包（build 产物 309.62 kB，主包 846.96 kB，与改造前 846.96 kB 持平）。资产台账与 REVIEW 已同步。
+**文件事实：** W1–W4 已按四个独立提交落地，另有 W3 导出补充：`cee5947243` 书房入口、`736b5e9610` 共创默认态与一键落纸、`bad56d7b01` 轻/严肃双模式、`32af9c9fef` 助手流式输出、`dc4eb19725` 轻写作完成与四格式导出。Rust 后端、`runtime/`、用户数据目录均零改动；`WritingDesk` 继续由 `React.lazy` 独立分包（build 产物 312.67 kB，主包 846.96 kB，与改造前 846.96 kB 持平）。资产台账与 REVIEW 已同步。
 
 **验证（exec fact）：**
 - `npx tsc --noEmit` EXIT=0；`npm run test` 204 passed / 0 failed；`npm run build` EXIT=0（仅 Vite 大 chunk 提示）。
-- `verify_writing_094` 153/153、`verify_writing_ui_610` 49/49、`verify_writing_editor_611` 28/28、`verify_writing_review_612` 41/41、`verify_writing_store_601` 25/25、`verify_writing_archive_614` 23/23、`verify_writing_export_613` 29/29。
+- `verify_writing_094` 153/153、`verify_writing_ui_610` 50/50、`verify_writing_editor_611` 28/28、`verify_writing_review_612` 41/41、`verify_writing_store_601` 25/25、`verify_writing_archive_614` 23/23、`verify_writing_export_613` 29/29。
 - `verify_hardening_2043` cases=77 failures=0；`verify_security_phase4` 43/43。
 - `cargo test --lib --offline -- --test-threads=1` 1559 passed / 0 failed / 2 ignored（58.91s）。
 - `git status --porcelain runtime/` 为空；`git diff --check` EXIT=0。
