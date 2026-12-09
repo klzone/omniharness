@@ -4,6 +4,7 @@
 - **参考文档**：
   - [docs/AUDIT_REPORT_0.2.77.md](AUDIT_REPORT_0.2.77.md)（全仓技术审计报告）
   - [docs/PROJECT_ASSET_LEDGER.md](PROJECT_ASSET_LEDGER.md)（六张持续维护资产台账）
+  - [docs/OD-WT-900-WRITING-STUDIO-REDESIGN.md](OD-WT-900-WRITING-STUDIO-REDESIGN.md)（文案写作「书房与共创态」体验重构专项任务书）
 - **执行方式**：严格遵循 `AGENTS.md`（主 Agent 统筹 + `OpenDesign/deepseek-v4.1-flash-eco` 高思考执行；分阶段、分批次独立提交，每批可回滚）。
 - **硬边界（不可违反）**：
   1. 绝不修改 `runtime/` 下 DSH Runtime 核心代码。
@@ -46,7 +47,23 @@
 
 ---
 
-## 阶段二：尾部功能接线与退役组件/脚本收口（优先级 P1 · 预计 1 天 · 中低风险）
+## 阶段二：文案写作「书房与共创态」体验重构（OD-WT-900 · 优先级 P0/P1 · 预计 1–2 天 · 中低风险）
+
+### 目标
+解决用户实测「打开文案写作即失去创作欲」的体验根因，将写作页从「公文审批流水线入口」重构为「灵感对话起手 + 左稿纸右搭档共创 + 轻写作/严肃材料双模式分流」的书房体验，**不重写 Rust 后端、100% 保留严肃材料能力**。
+
+### 关键任务（完整设计规范与分批细节见 [OD-WT-900-WRITING-STUDIO-REDESIGN.md](OD-WT-900-WRITING-STUDIO-REDESIGN.md)）
+1. **W1 · 书房入口重构**：三张流程卡片 → 顶部灵感大输入框（回车直接建稿并带入右栏开聊）+ 轻次入口 + 底部最近作品书架卡（首句摘录+字数+时间，隐藏工程状态词）。
+2. **W2 · 共创双栏默认态与「一键落纸」**：空稿/起草期右栏 AI 助手默认展开（把手改名「AI 助手」）；搭档消息增加「↙ 铺入画布 / 插入末尾 / 替换选中段」；划词工具条增加「问搭档」。
+3. **W3 · 轻写作 / 严肃材料双模式分流**：轻写作模式隐藏早期流程条与状态徽标，连续流畅编辑；严肃材料模式保留素材包、引文溯源、事实核验、十维审校与风格三层卡，随时可无损切换。
+4. **W4 · 写作助手流式输出**：复用 `HomeChat.tsx` 事件流消费逻辑，把 `WritingAssistantRail.tsx` 从轮询批处理升级为逐字流式输出。
+
+### 阶段二验收标准
+- `tsc --noEmit` / `npm run test` / `npm run build` 全绿（`WritingDesk` 维持 `React.lazy` 独立分包）；全部 `verify_writing_*`、`verify_hardening_2043`、`verify_security_phase4` 全绿；`cargo test --lib --offline` 全绿。
+
+---
+
+## 阶段三：尾部功能接线与退役组件/脚本收口（优先级 P1 · 预计 1 天 · 中低风险）
 
 ### 目标
 补齐后端已就绪但桌面前端缺少按钮的两项高频管理能力，并彻底清理已退役组件与失效历史验证脚本，消除资产台账 L-01/L-02/L-07/L-08 债务。
@@ -62,14 +79,14 @@
      - `desktop/src/shell/KnowledgeReviewCenter.tsx`（582 行）
    - 同步更新 `docs/PROJECT_ASSET_LEDGER.md` 遗留台账。
 
-### 阶段二验收标准
+### 阶段三验收标准
 - 项目编辑与排期锁定/调整/取消均补齐前端单测或专项验证断言；`tsc`/`npm test`/`npm build`/`cargo test` 全绿。
 - `verify_project_601.py`、`verify_project_602.py`、`verify_knowledge_s5.py`、`verify_hardening_2043.py`、`verify_security_phase4.py` 全部通过。
 - 前端可达性图无新增孤立死文件。
 
 ---
 
-## 阶段三：核心大文件渐进模块化重构（优先级 P2 · 预计 2–3 天 · 中风险）
+## 阶段四：核心大文件渐进模块化重构（优先级 P2 · 预计 2–3 天 · 中风险）
 
 ### 目标
 降低核心超大文件的 AI/人工维护成本，严禁一次性大规模重写，严格分领域小步提交。
@@ -84,13 +101,13 @@
    - `desktop/src/shell/HomeChat.tsx`（5,323 行）与 `desktop/src/shell/WritingDesk.tsx`（3,994 行）→ 仅在明确受益处提取独立子面板与纯逻辑 hook。
    - 铁律：严守 `GOALS.md` 已确认 UI 基线，不改变视觉样式、布局与 `data-*` 测试锚点。
 
-### 阶段三验收标准
+### 阶段四验收标准
 - `lib.rs` 行数显著收敛（目标 < 3,000 行），命令集合与基线 100% 逐项一致。
 - 每批独立提交后全量 Rust/TS/Python/18 组专项验证脚本 100% 通过。
 
 ---
 
-## 阶段四：个人生产级最终实机验收（优先级 P1，需用户参与与真实模型额度）
+## 阶段五：个人生产级最终实机验收（优先级 P1，需用户参与与真实模型额度）
 
 ### 目标
 补齐本轮自动化审计无法覆盖的真实交互、真实大模型质量与跨平台实机缺口，完成个人自用生产级闭环。

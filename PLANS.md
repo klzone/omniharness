@@ -4,8 +4,8 @@
 
 ### OD-AUDIT-0278：0.2.77 审计后续分阶段任务规划（待 Codex 执行，2026-12-09）
 
-> 完整任务书（含每阶段目标、具体文件、硬边界与验收标准）见 `docs/OD-AUDIT-0278-FOLLOWUP-PLAN.md`，资产台账见 `docs/PROJECT_ASSET_LEDGER.md`。
-> 阶段顺序：**阶段一（P0）** 删 `knowledge_watcher.py`、清零 Rust 4 条二进制告警、升版发 `v0.2.78` → **阶段二（P1）** 补齐 `project_update`/`schedule_{lock,adjust,cancel}` UI 接线、退役 `ProjectBoard`/`KnowledgeReviewCenter` 与失效静态脚本 → **阶段三（P2）** 按 T14 渐进拆分 `lib.rs` 与超大前端组件 → **阶段四（P1，需用户参与）** macOS/Windows 实机、真实模型与公网通道验收。
+> 完整任务书见 `docs/OD-AUDIT-0278-FOLLOWUP-PLAN.md`，文案写作重构详案见 `docs/OD-WT-900-WRITING-STUDIO-REDESIGN.md`，资产台账见 `docs/PROJECT_ASSET_LEDGER.md`。
+> 阶段顺序：**阶段一（P0）** 删 `knowledge_watcher.py`、清零 Rust 4 条二进制告警、升版发 `v0.2.78` → **阶段二（P0/P1 · OD-WT-900）** 文案写作「书房与共创态」体验重构（W1 书房入口 → W2 右栏默认展开与一键落纸 → W3 轻写作/严肃材料双模式 → W4 助手流式输出）→ **阶段三（P1）** 补齐 `project_update`/`schedule_{lock,adjust,cancel}` UI 接线、退役 `ProjectBoard`/`KnowledgeReviewCenter` 与失效静态脚本 → **阶段四（P2）** 按 T14 渐进拆分 `lib.rs` 与超大前端组件 → **阶段五（P1，需用户参与）** macOS/Windows 实机、真实模型与公网通道验收。
 
 ### OD-0255：0.2.55 计划收尾（OD-GROW-301 接线补齐，用户授权执行，2026-11-24）
 
