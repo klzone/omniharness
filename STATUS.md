@@ -2200,3 +2200,16 @@ M desktop/src-tauri/src/model_settings.rs（阶段 A 并行改动，非本次）
 **文件事实：** `WritingAssistantRail` 订阅 `onTaskEvent` 的 `text_delta`，按 `omni_task_id` 与严格递增 `seq` 过滤旧任务/乱序帧；`extractStreamingReply` 从未闭合 JSON 中逐字提取 `reply` 渲染，终态仍以宿主校验结果为准。仅聊天回复进入流式通道，生成大纲/章节/简报等内部动作不会污染对话。取消与失败保留已输出片段并标注「已中止 / 生成失败」，历史 jsonl 只在成功后追加。`writingStudio.test.mjs` 新增逐帧累积用例，取消/失败与 seq 校验均有单测。
 
 **验证（exec fact）：** `npx tsc --noEmit` EXIT=0；`npm run test` 204 passed / 0 failed；`npm run build` EXIT=0；`verify_writing_ui_610.py` 49/49（新增流式断言）；`verify_writing_094` 153/153、`verify_writing_editor_611` 28/28、`verify_writing_review_612` 41/41、`verify_writing_store_601` 25/25、`verify_writing_archive_614` 23/23、`verify_writing_export_613` 29/29。
+
+## OD-WT-900 阶段二整体验收（2026-12-09）
+
+**文件事实：** W1–W4 已按四个独立提交落地：`cee5947243` 书房入口、`736b5e9610` 共创默认态与一键落纸、`bad56d7b01` 轻/严肃双模式、`32af9c9fef` 助手流式输出。Rust 后端、`runtime/`、用户数据目录均零改动；`WritingDesk` 继续由 `React.lazy` 独立分包（build 产物 309.62 kB，主包 846.96 kB，与改造前 846.96 kB 持平）。资产台账与 REVIEW 已同步。
+
+**验证（exec fact）：**
+- `npx tsc --noEmit` EXIT=0；`npm run test` 204 passed / 0 failed；`npm run build` EXIT=0（仅 Vite 大 chunk 提示）。
+- `verify_writing_094` 153/153、`verify_writing_ui_610` 49/49、`verify_writing_editor_611` 28/28、`verify_writing_review_612` 41/41、`verify_writing_store_601` 25/25、`verify_writing_archive_614` 23/23、`verify_writing_export_613` 29/29。
+- `verify_hardening_2043` cases=77 failures=0；`verify_security_phase4` 43/43。
+- `cargo test --lib --offline -- --test-threads=1` 1559 passed / 0 failed / 2 ignored（58.91s）。
+- `git status --porcelain runtime/` 为空；`git diff --check` EXIT=0。
+
+**未验证：** 真实桌面窗口 + 真实模型额度下按任务书走「灵感输入 → 流式对话 → 一键铺入 → 划词问搭档/润色 → 专注 → 导出」的用户手测，以及 PDF 导出对 `soffice` 的本机依赖。

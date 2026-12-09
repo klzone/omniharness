@@ -10,7 +10,7 @@
 
 | 模块 / 层 | 位置 | 代码规模 | 核心职责 | 入口 | 主要依赖 |
 | --- | --- | --- | --- | --- | --- |
-| 桌面前端外壳 | `desktop/src/` | ~125 文件 / ~75.6k 行 TS/TSX | 窗口外壳、首页对话、工作记录/复盘、任务四象限与甘特、沉浸式写作工作台、知识库四视图、健脑室、习惯管理、设置中心 | `desktop/src/main.tsx` → `App.tsx` | React 19、Vite 8、Tailwind CSS 4、`@tauri-apps/api`、`react-markdown` |
+| 桌面前端外壳 | `desktop/src/` | ~127 文件 / ~75.9k 行 TS/TSX | 窗口外壳、首页对话、工作记录/复盘、任务四象限与甘特、书房式写作工作台（轻写作/严肃材料双模式）、知识库四视图、健脑室、习惯管理、设置中心 | `desktop/src/main.tsx` → `App.tsx` | React 19、Vite 8、Tailwind CSS 4、`@tauri-apps/api`、`react-markdown` |
 | 桌面宿主（Tauri / Rust） | `desktop/src-tauri/src/` | 108 文件 / ~129.9k 行 Rust | 333 个 IPC 命令、权限与红线闸门、路径边界、本地文件/Markdown 存储、写作与导出引擎、知识索引/检索、进程与引擎生命周期管理 | `desktop/src-tauri/src/main.rs` → `lib.rs` | Tauri 2.12、`serde`/`serde_yaml`、`reqwest`、`encoding_rs`、`tauri-plugin-dialog`/`single-instance` |
 | 宿主命令子模块 | `desktop/src-tauri/src/commands/` | 4 文件（28 命令） | 从 `lib.rs` 抽离的领域命令封装（`reading.rs` 11、`habits.rs` 11、`consolidation.rs` 6） | `desktop/src-tauri/src/commands/mod.rs` | `lib.rs` `SharedHost` 与对应 store |
 | Python 引擎适配层 | `engine/omnidesk_engine/` | 34 文件 / ~17.2k 行 Python | DSH 进程管理与双通道适配（`web_api_adapter` / `acp_adapter`）、JSON-RPC/事件归一化、数据脱敏与流式还原、提示词组装器 | `engine/omnidesk_engine/__main__.py` → `serve.py` | 仅 Python 标准库（运行 DSH 子进程依赖 Node 24.9+） |
@@ -39,7 +39,7 @@
 | 4. AI 任务提取与任务管理 | 工作记录显式触发任务提取、候选审定、四象限、横向滚动项目甘特、项目维护与 AI 项目复盘 | 已实现并验证 | `TaskManager.tsx`、`TaskReviewPanel.tsx`、`ProjectMaintenance.tsx`、`ProjectReviewCard.tsx`、`task_extract.rs`、`task_store.rs`、`project_store.rs` | Rust + `verify_project_601`/`602` 通过 | 后端 `project_update` / `schedule_lock` / `schedule_adjust` / `schedule_cancel` 有 IPC 但桌面 UI 未暴露完整交互 |
 | 4. AI 任务提取与任务管理 | 智能排期引擎（容量与可用时间） | 已实现（部分接线） | `scheduling.rs`、`schedule_store.rs`、`availability.rs`、`TaskManager.tsx` | Rust 单测通过 | UI 已接 `scheduleList`/`scheduleConfirm`/`scheduleGenerate`，调整/锁定/取消命令暂未挂 UI |
 | 5. 本地 AI 知识库及检索 | Raw/Wiki/Governance/Index 四层库、全景/探索/AI 研究/治理四视图、双链图谱、两档检索、AI 整理导入与暂存审核 | 已实现并验证 | `KnowledgeVaultPage.tsx`、`KnowledgeOverview/Explorer/Research/Governance.tsx`、`knowledge_*.rs`、`vault_*.rs`、`wiki_*.rs` | Rust + TS 208 + QA Eval 277/277 + `verify_consolidation_501` 124/124 | `knowledge_consolidate_prepare/apply` 已注册但未直接从前端调用 |
-| 6. 文案写作 | 三栏沉浸式画布、草稿自动保存与冲突保护、AI 助手侧栏、选中工具条、专题研究、三层风格卡、十维审校、MD/DOCX/PDF/HTML 导出与定稿回流 | 已实现并验证 | `WritingDesk.tsx`、`WritingCanvas.tsx`、`WritingAssistantRail.tsx`、`WritingReviewWorkspace.tsx`、`writing_*.rs`、`style_card.rs`、`export_engine.rs` | Rust + `verify_writing_*`（7 组全过） | 助手流式输出为轮询+取消降级；真实窗口体验与 PDF `soffice` 依环境而定 |
+| 6. 文案写作 | 书房灵感起手与作品书架、轻写作/严肃材料双模式、三栏共创画布、草稿自动保存与冲突保护、搭档逐字流式对话与一键落纸/撤销、划词问搭档、专题研究、三层风格卡、十维审校、MD/DOCX/PDF/HTML 导出与定稿回流 | 已实现并验证 | `WritingDesk.tsx`、`WritingCanvas.tsx`、`WritingAssistantRail.tsx`、`writingStudioModel.ts`、`WritingReviewWorkspace.tsx`、`writing_*.rs`、`style_card.rs`、`export_engine.rs` | Rust + `verify_writing_*`（7 组全过）+ `writingStudio.test.mjs` 7 项 | 流式输出依赖宿主 `omni://task-event`；真实窗口体验与 PDF `soffice` 依环境而定 |
 | 7. 技能管理 | 9 个内置 Skill 同步、设置页能力/插件/Skill 范围查看与启停 | 已实现并验证 | `capabilities.rs`、`profile_assets.rs`、`SettingsPanel.tsx`、`skills/*/SKILL.md`、`scripts/sync-skills.sh` | Rust 单测通过 | 已安装隔离根的旧 Skill 漂移需手动执行同步 |
 | 8. 用户配置与运行环境 | 模型端点 v2、Profile 生命周期/导入导出、环境体检、配置解释诊断页、单实例与数据根接管 | 已实现并验证 | `SettingsPanel.tsx`、`EnvironmentCheck.tsx`、`settings.rs`、`profile_*.rs`、`diagnostics.rs`、`process_owner.rs/py` | Rust + `process_owner` 18/18 通过 | Windows 实机安装与接管需目标平台验收 |
 | 9. 多终端远程访问 | 本地/公网双通道 Gateway、Cloudflare Access JWT、SSE 事件流、交付物与附件下载/上传、跨端会话同步 | 已实现并验证 | `web_gateway.py`、`gateway_cf_access.py`、`desktop/web/*`、`scripts/gateway.sh` | `tests/gateway` 196/196 + 本轮实启回归通过 | 写作与阅读管理暂未在 Web 端提供编辑（只读下载交付物） |
@@ -166,7 +166,7 @@
 | L-01 | `ProjectBoard.tsx` / `projectGantt.ts` / `projectGantt.test.mjs` | 已退役组件 | 无生产入口；相关旧静态脚本已清理 | **已移除（0.2.78）** | 历史由 Git 保留 |
 | L-02 | `KnowledgeReviewCenter.tsx` | 已退役组件 | 无生产入口；`verify_knowledge_s5.py` 已移除旧断言 | **已移除（0.2.78）** | 历史由 Git 保留 |
 | L-03 | `desktop/src-tauri/src/lib.rs`（17,569 行，含 305 个命令） | 超大单文件债务 | 仅 `reading`/`habits`/`consolidation` 28 个命令迁入 `commands/` | **保持现状（合规不一次大重构）** | 按 `PLANS.md` T14 计划分领域渐进迁入 `commands/{tasks,worklog,knowledge,writing,settings,engine}.rs` |
-| L-04 | `desktop/src/SettingsPanel.tsx`（5995 行）、`HomeChat.tsx`（5323 行）、`WritingDesk.tsx`（3994 行） | 超大前端组件 | 均为主路径核心页面 | **保持现状** | 后续按功能子面板按需拆分 |
+| L-04 | `desktop/src/SettingsPanel.tsx`（5995 行）、`HomeChat.tsx`（5323 行）、`WritingDesk.tsx`（4198 行） | 超大前端组件 | 均为主路径核心页面 | **保持现状** | 后续按功能子面板按需拆分 |
 | L-06 | Syncthing 四目录脚本与 `.stignore` 模板 | 已移除方案 | 用户明确不需要 Syncthing 四目录方案，已移除 6 个文件 | **已移除（`157f6d8ea1`）** | 若同步确认不需要 `knowledge_watcher.py`，可再独立移除（见 L-05） |
 | L-07 | 34 个未在可达 UI 中调用的 `api.ts` 方法 + 3 个未在 `api.ts` 封装的 Rust 命令 | 遗留/未接线接口 | 含早期离线分析/usage 命令、`project_items_*`、`knowledge_consolidate_prepare/apply`、`app_paths_info` 及 `project_update`/`schedule_{lock,adjust,cancel}` | **保留（维持 333 命令基线）** | 区分两类：①缺失 UI 接线（如项目编辑、排期锁定）排入迭代；②早期离线试点接口随下个大版本清理并重生成命令基线 |
 | L-08 | `tests/verification/desktop/` 历史脚本 | 测试债务 | 0.2.78 已清理 7 个引用退役组件的脚本；核心门禁见 `docs/verification-core-gates.md` | **部分清理** | 其余历史脚本按需归档 |
