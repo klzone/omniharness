@@ -166,7 +166,7 @@
 | L-01 | `ProjectBoard.tsx` / `projectGantt.ts` / `projectGantt.test.mjs` | 已退役组件 | 无生产入口；相关旧静态脚本已清理 | **已移除（0.2.78）** | 历史由 Git 保留 |
 | L-02 | `KnowledgeReviewCenter.tsx` | 已退役组件 | 无生产入口；`verify_knowledge_s5.py` 已移除旧断言 | **已移除（0.2.78）** | 历史由 Git 保留 |
 | L-03 | `desktop/src-tauri/src/lib.rs`（17,569 行，含 305 个命令） | 超大单文件债务 | 仅 `reading`/`habits`/`consolidation` 28 个命令迁入 `commands/` | **保持现状（合规不一次大重构）** | 按 `PLANS.md` T14 计划分领域渐进迁入 `commands/{tasks,worklog,knowledge,writing,settings,engine}.rs` |
-| L-04 | `desktop/src/SettingsPanel.tsx`（5995 行）、`HomeChat.tsx`（5323 行）、`WritingDesk.tsx`（4279 行） | 超大前端组件 | 均为主路径核心页面 | **保持现状** | 后续按功能子面板按需拆分 |
+| L-04 | `desktop/src/SettingsPanel.tsx`（5995 行）、`HomeChat.tsx`（5323 行）、`WritingDesk.tsx`（4359 行） | 超大前端组件 | 均为主路径核心页面 | **保持现状** | 后续按功能子面板按需拆分 |
 | L-06 | Syncthing 四目录脚本与 `.stignore` 模板 | 已移除方案 | 用户明确不需要 Syncthing 四目录方案，已移除 6 个文件 | **已移除（`157f6d8ea1`）** | 若同步确认不需要 `knowledge_watcher.py`，可再独立移除（见 L-05） |
 | L-07 | 34 个未在可达 UI 中调用的 `api.ts` 方法 + 3 个未在 `api.ts` 封装的 Rust 命令 | 遗留/未接线接口 | 含早期离线分析/usage 命令、`project_items_*`、`knowledge_consolidate_prepare/apply`、`app_paths_info` 及 `project_update`/`schedule_{lock,adjust,cancel}` | **保留（维持 333 命令基线）** | 区分两类：①缺失 UI 接线（如项目编辑、排期锁定）排入迭代；②早期离线试点接口随下个大版本清理并重生成命令基线 |
 | L-08 | `tests/verification/desktop/` 历史脚本 | 测试债务 | 0.2.78 已清理 7 个引用退役组件的脚本；核心门禁见 `docs/verification-core-gates.md` | **部分清理** | 其余历史脚本按需归档 |
