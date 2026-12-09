@@ -2133,3 +2133,9 @@ M desktop/src-tauri/src/model_settings.rs（阶段 A 并行改动，非本次）
 **验证（exec fact）：** pytest tests/gateway/ 150 passed（较 M1 前 +33）；node --check 通过；HTML 无重复 ID；M1/M5 无头验收 36/36 PASS（390×844 / 1280×800）；敏感词扫描仅命中 127.0.0.1 与 example.com 占位；com.omnidesk.web-gateway 已重启验活（HTTP 200、no-store、?v=20261207b、未授权 sync API 401）。
 
 **后续（详 docs/remote-access/overnight-report.md）：** Service Token 与 Cloudflare Service Auth 策略均已就绪，公网链路实测通过（manifest、下载 SHA、上传、软删、越权 403）；Mac 端 allowed_service_tokens 已配置，Windows 配置已生成于 ~/.omnidesk/win-sync-config.json（未入 Git）。剩余 Windows 实机安装定时任务与一次 --once 联测。
+
+## OD-AUDIT-0278 阶段一 T1：移除未接线 knowledge_watcher（2026-12-09，用户指令）
+
+**文件事实：** 删除 engine/omnidesk_engine/knowledge_watcher.py（263 行）、engine/omnidesk_engine/tests/test_knowledge_watcher.py 与空 tests/__init__.py；全仓引用扫描确认除自身测试与文档外 0 生产调用。docs/PROJECT_ASSET_LEDGER.md 已移除模块行、功能行、依赖与数据表引用及 L-05 遗留项。
+
+**验证（exec fact）：** git status 仅含本次删除与文档修改；后续阶段一全量命令见 T3 记录。

@@ -13,11 +13,10 @@
 | 桌面前端外壳 | `desktop/src/` | ~125 文件 / ~75.6k 行 TS/TSX | 窗口外壳、首页对话、工作记录/复盘、任务四象限与甘特、沉浸式写作工作台、知识库四视图、健脑室、习惯管理、设置中心 | `desktop/src/main.tsx` → `App.tsx` | React 19、Vite 8、Tailwind CSS 4、`@tauri-apps/api`、`react-markdown` |
 | 桌面宿主（Tauri / Rust） | `desktop/src-tauri/src/` | 108 文件 / ~129.9k 行 Rust | 333 个 IPC 命令、权限与红线闸门、路径边界、本地文件/Markdown 存储、写作与导出引擎、知识索引/检索、进程与引擎生命周期管理 | `desktop/src-tauri/src/main.rs` → `lib.rs` | Tauri 2.12、`serde`/`serde_yaml`、`reqwest`、`encoding_rs`、`tauri-plugin-dialog`/`single-instance` |
 | 宿主命令子模块 | `desktop/src-tauri/src/commands/` | 4 文件（28 命令） | 从 `lib.rs` 抽离的领域命令封装（`reading.rs` 11、`habits.rs` 11、`consolidation.rs` 6） | `desktop/src-tauri/src/commands/mod.rs` | `lib.rs` `SharedHost` 与对应 store |
-| Python 引擎适配层 | `engine/omnidesk_engine/` | 35 文件 / ~17.5k 行 Python | DSH 进程管理与双通道适配（`web_api_adapter` / `acp_adapter`）、JSON-RPC/事件归一化、数据脱敏与流式还原、提示词组装器 | `engine/omnidesk_engine/__main__.py` → `serve.py` | 仅 Python 标准库（运行 DSH 子进程依赖 Node 24.9+） |
+| Python 引擎适配层 | `engine/omnidesk_engine/` | 34 文件 / ~17.2k 行 Python | DSH 进程管理与双通道适配（`web_api_adapter` / `acp_adapter`）、JSON-RPC/事件归一化、数据脱敏与流式还原、提示词组装器 | `engine/omnidesk_engine/__main__.py` → `serve.py` | 仅 Python 标准库（运行 DSH 子进程依赖 Node 24.9+） |
 | 远程 Web Gateway | `engine/omnidesk_engine/web_gateway.py` + `gateway_*.py` | 10 文件 / ~5.6k 行 Python | 远程 HTTP/SSE 网关、Cloudflare Access JWT/Service Token 与本地 Token/Cookie/CSRF 认证、多端文件同步、会话持久化与桌面线程镜像、工作记录/任务/知识库远程 CRUD | `python3 -m omnidesk_engine.web_gateway --config ...`（`scripts/gateway.sh`） | Python 标准库、`web_api_adapter`、`serve.py` |
 | 移动/平板 Web 前端 | `desktop/web/` | 3 文件 / ~4.2k 行 HTML/CSS/JS | 移动端/平板端自适应工作台（对话、任务、知识库、随记、交付物/写作导出下载、模型与工作区切换） | `desktop/web/index.html` + `app.js` | 原生 ES/DOM（无打包器），调用 Web Gateway `/api/*` |
 | 安全脱敏子包 | `engine/omnidesk_engine/security/` | 4 文件 / ~1.4k 行 Python | 词典与规则脱敏（`DataMasker`）、跨会话实体别名表（`AliasStore`）、流式还原（`StreamUnmasker`） | `engine/omnidesk_engine/security/__init__.py` | Python 标准库 |
-| 知识库文件监听器 | `engine/omnidesk_engine/knowledge_watcher.py` | 1 文件 / 263 行 Python | Syncthing 同步目录下的 `.md` 增量轮询索引（SQLite）与 `.sync-conflict-*` 冲突登记 | `KnowledgeWatcher.run_forever()`（**当前未接入生产启动入口**） | Python 标准库（`sqlite3`） |
 | DSH 运行底座（只读边界） | `runtime/` | 锁定清单 + submodule + Linux 打包补丁 | 锁定 `@deepseek-ai/dsh@0.2.2-rc.5`，不修改其核心源码 | `runtime/RUNTIME.lock`、`scripts/bootstrap-runtime.sh` | Node.js `>=24.9.0`、pnpm `11.28.11` |
 | 专业技能库 | `skills/` | 9 个 Skill 目录 | 联网检索、公文审校、知识整理/检索、材料写作、随手记、周报、周期复盘、项目跟踪 | `skills/*/SKILL.md` | 由 `scripts/sync-skills.sh` 同步至隔离根 |
 | Profile 与工作流样例 | `samples/`、`profiles/`、`templates/`、`config/` | 31 文件 | 3 套 Profile 声明与锁文件（`omnidesk-base`、`professional`、`web`）、脱敏样例词典、写作导出样式、Syncthing `.stignore` 模板 | `samples/profiles/*.json` / `*.yml` | 编译期 `include_str!` 嵌入 Rust 宿主 |
@@ -40,7 +39,6 @@
 | 4. AI 任务提取与任务管理 | 工作记录显式触发任务提取、候选审定、四象限、横向滚动项目甘特、项目维护与 AI 项目复盘 | 已实现并验证 | `TaskManager.tsx`、`TaskReviewPanel.tsx`、`ProjectMaintenance.tsx`、`ProjectReviewCard.tsx`、`task_extract.rs`、`task_store.rs`、`project_store.rs` | Rust + `verify_project_601`/`602` 通过 | 后端 `project_update` / `schedule_lock` / `schedule_adjust` / `schedule_cancel` 有 IPC 但桌面 UI 未暴露完整交互 |
 | 4. AI 任务提取与任务管理 | 智能排期引擎（容量与可用时间） | 已实现（部分接线） | `scheduling.rs`、`schedule_store.rs`、`availability.rs`、`TaskManager.tsx` | Rust 单测通过 | UI 已接 `scheduleList`/`scheduleConfirm`/`scheduleGenerate`，调整/锁定/取消命令暂未挂 UI |
 | 5. 本地 AI 知识库及检索 | Raw/Wiki/Governance/Index 四层库、全景/探索/AI 研究/治理四视图、双链图谱、两档检索、AI 整理导入与暂存审核 | 已实现并验证 | `KnowledgeVaultPage.tsx`、`KnowledgeOverview/Explorer/Research/Governance.tsx`、`knowledge_*.rs`、`vault_*.rs`、`wiki_*.rs` | Rust + TS 208 + QA Eval 277/277 + `verify_consolidation_501` 124/124 | `knowledge_consolidate_prepare/apply` 已注册但未直接从前端调用 |
-| 5. 本地 AI 知识库及检索 | 知识库文件监听器（SQLite 增量索引 + Syncthing 冲突检测） | **已实现未接入** | `engine/omnidesk_engine/knowledge_watcher.py` | 7/7 pytest 单测通过 | **无任何生产入口调用**，未挂载到 `web_gateway.py` 或宿主 |
 | 6. 文案写作 | 三栏沉浸式画布、草稿自动保存与冲突保护、AI 助手侧栏、选中工具条、专题研究、三层风格卡、十维审校、MD/DOCX/PDF/HTML 导出与定稿回流 | 已实现并验证 | `WritingDesk.tsx`、`WritingCanvas.tsx`、`WritingAssistantRail.tsx`、`WritingReviewWorkspace.tsx`、`writing_*.rs`、`style_card.rs`、`export_engine.rs` | Rust + `verify_writing_*`（7 组全过） | 助手流式输出为轮询+取消降级；真实窗口体验与 PDF `soffice` 依环境而定 |
 | 7. 技能管理 | 9 个内置 Skill 同步、设置页能力/插件/Skill 范围查看与启停 | 已实现并验证 | `capabilities.rs`、`profile_assets.rs`、`SettingsPanel.tsx`、`skills/*/SKILL.md`、`scripts/sync-skills.sh` | Rust 单测通过 | 已安装隔离根的旧 Skill 漂移需手动执行同步 |
 | 8. 用户配置与运行环境 | 模型端点 v2、Profile 生命周期/导入导出、环境体检、配置解释诊断页、单实例与数据根接管 | 已实现并验证 | `SettingsPanel.tsx`、`EnvironmentCheck.tsx`、`settings.rs`、`profile_*.rs`、`diagnostics.rs`、`process_owner.rs/py` | Rust + `process_owner` 18/18 通过 | Windows 实机安装与接管需目标平台验收 |
@@ -127,7 +125,7 @@
 
 | 包名 | 版本范围 | 用途 | 适用范围 |
 | --- | --- | --- | --- |
-| Python 核心引擎与 Gateway | 仅标准库 | `omnidesk_engine/*`（含 `web_gateway`、`masker`、`knowledge_watcher`） | 零第三方强依赖 |
+| Python 核心引擎与 Gateway | 仅标准库 | `omnidesk_engine/*`（含 `web_gateway`、`masker`） | 零第三方强依赖 |
 | `requests` / `certifi` | `>=2.31,<3` / `>=2024.2.2` | AnySearch 联网检索 CLI 与 HTTPS 证书链 | 随包内置 `runtime/python-vendor/` |
 | `python-docx` / `lxml` | `>=1.1,<2` / `>=5,<7` | DOCX 读取/导出与沙箱文档处理 | 随包内置 |
 | `pypdf` | `>=4,<7` | PDF 文本抽取（阅读/附件导入） | 随包内置 |
@@ -153,7 +151,7 @@
 | 模型与权限配置 | `~/OmniDesk/app/config/` | `omnidesk.settings.v1`、`omnidesk.model-settings.v2`、`omnidesk-model.yml`、`omnidesk.consolidation.v1`、`omnidesk.sensitive-dict.v2` | 桌面宿主 | `model-settings` v1→v2 自动升级并保留 `.bak-*`；密钥不落此目录，仅存隔离 DSH `.credentials.yaml`（0600） |
 | 会话线程 | `~/OmniDesk/app/threads/<project>/<id>.json` + Gateway `<config>.web-sessions.json` | JSON 线程档案（桌面）+ Web 轮次/分类 JSON | 桌面宿主 + `gateway_threads.py`（`web-*` 前缀隔离） | 前端 localStorage 仅存元数据（`MIGRATED_KEY` 迁移清理正文）；桌面已有同 `engineSessionId` 不被 Web 覆盖 |
 | 工作区业务数据 | `~/OmniDesk/work/`（可配置） | Markdown + YAML Frontmatter + JSONL 台账：`工作记录/` (`omnidesk.worklog-record.v1`)、`任务/` (`omnidesk.task.v1`)、`项目/` (`omnidesk.project.v1`)、`素材篮/` (`omnidesk.material.v1`)、`写作/` (`omnidesk.writing.v1`/`draft.v1`)、`复盘/` (`period-review.v1`/`project-review.v1`)、`风格卡/` (`style-card.v1`) | 桌面宿主 + **Web Gateway**（`工作记录`/`任务` 双向原子写） | 原子写（同目录 tmp + fsync + replace）；软删入 `.trash/`；Gateway 写路径带 SHA-256 乐观锁；`worklog_migrate.rs` 支持旧周文件迁移 |
-| 知识库（Vault） | 用户配置路径（如 `~/OmniDesk/库/知识库/`） | Raw / Wiki (`omnidesk.wiki.v1`) / Governance / Index / `.history` / `.candidates` | 桌面宿主 + Web Gateway（CRUD）+ `knowledge_watcher.py`（未接线） | 原始 Raw 不可由 AI 改写；定稿/整理走暂存审核；同步冲突保留 `.sync-conflict-*` |
+| 知识库（Vault） | 用户配置路径（如 `~/OmniDesk/库/知识库/`） | Raw / Wiki (`omnidesk.wiki.v1`) / Governance / Index / `.history` / `.candidates` | 桌面宿主 + Web Gateway（CRUD） | 原始 Raw 不可由 AI 改写；定稿/整理走暂存审核；同步冲突保留 `.sync-conflict-*` |
 | 业务成果目录 | `~/OmniDesk/workspace/artifacts/`（`OMNIDESK_LOCAL_DATA_ROOT`） | Obsidian 兼容 Markdown（含 5 字段 frontmatter） | 桌面宿主（Web Gateway 只读下载） | `write_new_file_durable` 拒绝覆盖同名；失败清理半成品 |
 | 健脑室（阅读/RSS） | `~/OmniDesk/reading/`（`OMNIDESK_READING_ROOT`） | `books/`、`meta/`、`progress/`、`notes/`、`exports/`（`omnidesk.reading.v1`、`omnidesk.rss.v1`） | 桌面宿主独占 | 滚动进度与正文分文件；重复导入按 SHA-256 去重；RSS 抓取经 `net_guard` 防 SSRF |
 | 每日习惯与未决问题 | `~/OmniDesk/app/habits/` | `candidates/`、`active/`、`archive/`、`open-questions/`、`state/`、`pending-review/`（`habit-card.v1`、`open-question.v1`） | 桌面宿主独占 | 7 天未处理候选自动归档；只归档不删除；红线命中入待审定队列 |
@@ -169,7 +167,6 @@
 | L-02 | `desktop/src/shell/KnowledgeReviewCenter.tsx`（582 行） | 已退役组件 | `main.tsx` 不可达（KUI-07 已被 `KnowledgeGovernance.tsx` 替代）；仍被 `verify_knowledge_s5.py` 等 4 个旧静态脚本引用 | **保留（未删除）** | 随知识库旧静态脚本归档/更新后移除 |
 | L-03 | `desktop/src-tauri/src/lib.rs`（17,569 行，含 305 个命令） | 超大单文件债务 | 仅 `reading`/`habits`/`consolidation` 28 个命令迁入 `commands/` | **保持现状（合规不一次大重构）** | 按 `PLANS.md` T14 计划分领域渐进迁入 `commands/{tasks,worklog,knowledge,writing,settings,engine}.rs` |
 | L-04 | `desktop/src/SettingsPanel.tsx`（5995 行）、`HomeChat.tsx`（5323 行）、`WritingDesk.tsx`（3994 行） | 超大前端组件 | 均为主路径核心页面 | **保持现状** | 后续按功能子面板按需拆分 |
-| L-05 | `engine/omnidesk_engine/knowledge_watcher.py`（263 行） | 已实现未接线 | 7 个 pytest 单测通过，但全仓 0 个生产引用 | **保留并告警** | 明确是否由 `web_gateway.py` 或独立守护进程启动，并评估 SQLite 索引与 Rust `vault_index.rs` 的职责分工 |
 | L-06 | Syncthing 四目录脚本与 `.stignore` 模板 | 已移除方案 | 用户明确不需要 Syncthing 四目录方案，已移除 6 个文件 | **已移除（`157f6d8ea1`）** | 若同步确认不需要 `knowledge_watcher.py`，可再独立移除（见 L-05） |
 | L-07 | 34 个未在可达 UI 中调用的 `api.ts` 方法 + 3 个未在 `api.ts` 封装的 Rust 命令 | 遗留/未接线接口 | 含早期离线分析/usage 命令、`project_items_*`、`knowledge_consolidate_prepare/apply`、`app_paths_info` 及 `project_update`/`schedule_{lock,adjust,cancel}` | **保留（维持 333 命令基线）** | 区分两类：①缺失 UI 接线（如项目编辑、排期锁定）排入迭代；②早期离线试点接口随下个大版本清理并重生成命令基线 |
 | L-08 | `tests/verification/desktop/`（221 个脚本，含 26 个历史 `preview_*/probe_*` 与部分因 KUI-07 失效脚本如 `verify_knowledge_hub_ui_s3.py`） | 测试债务 | 核心 12 组脚本全通过；部分早期静态脚本引用已删的 `KnowledgeDashboard.tsx` 或需 Xvfb | **保留并分类登记** | 区分「CI/核心回归门禁脚本」与「历史里程碑验收脚本」，归档过时脚本 |
