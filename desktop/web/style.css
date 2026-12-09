@@ -740,3 +740,26 @@ pre { margin: 0; }
 .md-body .md-img { max-width: 100%; border-radius: var(--od-radius-well); }
 .md-body a { color: var(--od-neu-accent); }
 
+
+/* ---------- 文件视图（独立页面，与运行详情并列） ---------- */
+.files-sections {
+  display: grid; grid-template-columns: repeat(auto-fill, minmax(320px, 1fr));
+  gap: 12px; padding: 4px 18px 16px; overflow-y: auto; flex: 1;
+  align-content: start;
+}
+.files-section { min-height: 0; }
+.files-section h3 { display: flex; align-items: center; gap: 6px; font-size: 13px; color: var(--od-neu-ink-2); margin-bottom: 8px; }
+.files-list { display: flex; flex-direction: column; gap: 4px; max-height: 260px; overflow-y: auto; }
+.file-row { display: flex; align-items: center; gap: 8px; padding: 6px 10px; border-radius: 10px; background: var(--od-neu-surface); box-shadow: var(--od-shadow-raised-sm); font-size: 12.5px; }
+.file-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--od-neu-ink); }
+.file-meta { color: var(--od-neu-ink-3); font-size: 11.5px; flex: none; }
+.file-link { color: var(--od-neu-accent); font-size: 12px; text-decoration: none; flex: none; }
+.file-link:hover { text-decoration: underline; }
+.files-upload-row { display: flex; align-items: center; gap: 8px; margin-left: auto; }
+.files-upload-row input[type=file] { font-size: 12px; color: var(--od-neu-ink-2); max-width: 220px; }
+.files-upload-row button { padding: 6px 14px; border-radius: var(--od-radius-pill); background: var(--od-neu-accent); color: #FFF8EF; font-size: 12.5px; box-shadow: var(--od-shadow-raised-sm); }
+
+@media (max-width: 767.98px) {
+  .files-sections { grid-template-columns: 1fr; padding: 0 12px 12px; }
+  .files-upload-row { margin-left: 0; flex-wrap: wrap; }
+}

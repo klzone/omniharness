@@ -57,6 +57,7 @@
         <button class="segment" data-view="tasks" type="button">任务</button>
         <button class="segment" data-view="kb" type="button">知识库</button>
         <button class="segment" data-view="notes" type="button">随记</button>
+        <button class="segment" data-view="files" type="button">文件</button>
       </nav>
 
       <div class="topbar-right">
@@ -85,6 +86,7 @@
       <button class="segment" data-view="tasks" type="button">任务</button>
       <button class="segment" data-view="kb" type="button">知识库</button>
       <button class="segment" data-view="notes" type="button">随记</button>
+      <button class="segment" data-view="files" type="button">文件</button>
     </nav>
 
     <div class="layout">
@@ -122,6 +124,7 @@
             <div class="conversation-actions">
               <select id="session-category-select" class="session-category-select ghost sm" aria-label="会话分类" hidden></select>
               <button id="fork-button" class="ghost sm" type="button" disabled>分支会话</button>
+              <button id="files-tab-button" class="ghost sm" type="button">文件</button>
               <button id="detail-toggle" class="ghost sm" type="button">运行详情 ▾</button>
             </div>
           </header>
@@ -147,25 +150,6 @@
               <section class="detail-block">
                 <h3>事件流 <span id="event-count" class="count">0</span></h3>
                 <div id="event-log" class="event-log sunken-well"></div>
-              </section>
-              <section id="files-block" class="detail-block detail-block-wide">
-                <h3>素材与同步</h3>
-                <div class="files-upload-row">
-                  <input id="files-input" type="file" multiple>
-                  <button id="files-upload-button" type="button">上传到素材</button>
-                </div>
-                <div class="files-subhead">交付物</div>
-                <div id="files-deliverables" class="files-list"></div>
-                <div class="files-subhead">成果附件</div>
-                <div id="files-artifacts" class="files-list"></div>
-                <div class="files-subhead">写作导出</div>
-                <div id="files-exports" class="files-list"></div>
-                <div class="files-subhead">素材</div>
-                <div id="files-materials" class="files-list"></div>
-                <div class="files-subhead">写作目录</div>
-                <div id="files-writing" class="files-list"></div>
-                <div class="files-subhead">同步状态</div>
-                <div id="files-sync" class="files-list"></div>
               </section>
             </div>
           </div>
@@ -247,6 +231,43 @@
           </div>
         </section>
 
+        <!-- ======== 文件视图（交付物/附件/导出/素材/写作） ======== -->
+        <section id="view-files" class="view files-view">
+          <header class="view-head">
+            <h1>文件</h1>
+            <div class="files-upload-row">
+              <input id="files-input" type="file" multiple>
+              <button id="files-upload-button" type="button">上传到素材</button>
+            </div>
+          </header>
+          <div class="files-sections">
+            <section class="detail-block files-section">
+              <h3>交付物 <span id="files-deliverables-count" class="count">0</span></h3>
+              <div id="files-deliverables" class="files-list"></div>
+            </section>
+            <section class="detail-block files-section">
+              <h3>成果附件 <span id="files-artifacts-count" class="count">0</span></h3>
+              <div id="files-artifacts" class="files-list"></div>
+            </section>
+            <section class="detail-block files-section">
+              <h3>写作导出 <span id="files-exports-count" class="count">0</span></h3>
+              <div id="files-exports" class="files-list"></div>
+            </section>
+            <section class="detail-block files-section">
+              <h3>素材 <span id="files-materials-count" class="count">0</span></h3>
+              <div id="files-materials" class="files-list"></div>
+            </section>
+            <section class="detail-block files-section">
+              <h3>写作目录 <span id="files-writing-count" class="count">0</span></h3>
+              <div id="files-writing" class="files-list"></div>
+            </section>
+            <section class="detail-block files-section">
+              <h3>同步状态</h3>
+              <div id="files-sync" class="files-list"></div>
+            </section>
+          </div>
+        </section>
+
       </main>
     </div>
 
@@ -256,6 +277,7 @@
       <button class="tab" data-view="tasks" type="button"><span class="tab-icon">✓</span><span class="tab-label">任务</span></button>
       <button class="tab" data-view="kb" type="button"><span class="tab-icon">📚</span><span class="tab-label">知识库</span></button>
       <button class="tab" data-view="notes" type="button"><span class="tab-icon">✎</span><span class="tab-label">随记</span></button>
+      <button class="tab" data-view="files" type="button"><span class="tab-icon">📁</span><span class="tab-label">文件</span></button>
     </nav>
   </div>
 

@@ -889,6 +889,8 @@
     var root = $(rootId);
     if (!root) return;
     root.textContent = "";
+    var countEl = $(rootId + "-count");
+    if (countEl) countEl.textContent = String(items.length);
     if (!items.length) {
       root.appendChild(el("div", "side-empty", "暂无文件"));
       return;
@@ -946,7 +948,6 @@
 
   async function loadFilesOverview(force) {
     if (state.filesLoaded && !force) return;
-    state.filesLoaded = true;
     var materials = $("files-materials");
     var writing = $("files-writing");
     var deliverables = $("files-deliverables");
@@ -2044,7 +2045,7 @@
 
   // ================= OD-UI-900 交互（视图切换/抽屉/面板/详情） =================
 
-  var VIEWS = ["chat", "tasks", "kb", "notes"];
+  var VIEWS = ["chat", "tasks", "kb", "notes", "files"];
 
   function switchView(view) {
     if (VIEWS.indexOf(view) < 0) return;
@@ -2066,6 +2067,7 @@
     if (view === "kb" && !state.kbLoaded) { loadKnowledge(); state.kbLoaded = true; }
     if (view === "tasks" && !state.taskItemsLoaded) { loadTaskItems(); state.taskItemsLoaded = true; }
     if (view === "notes" && !state.worklogLoaded) { loadWorkRecords(); state.worklogLoaded = true; }
+    if (view === "files" && !state.filesLoaded) { loadFilesOverview(); }
     // 按需重渲染当前视图列表。
     if (view === "tasks") renderTaskItems();
     if (view === "kb") renderKnowledge(state.kbNotes);
@@ -2447,6 +2449,7 @@
     on("drawer-button", "click", openDrawer);
     on("drawer-mask", "click", closeDrawer);
     on("detail-toggle", "click", toggleDetail);
+    on("files-tab-button", "click", function () { switchView("files"); });
     on("files-upload-button", "click", uploadSelectedFiles);
     on("goto-tasks-button", "click", function () { switchView("tasks"); });
     document.querySelectorAll("#task-quadrant-filter .chip").forEach(function (chip) {
