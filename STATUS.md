@@ -1630,7 +1630,7 @@ M desktop/src-tauri/src/model_settings.rs（阶段 A 并行改动，非本次）
 - 改名：`reading_store::rename_book_at` 校验安全 id、拒绝 rss、标题 1..=300 字符，用 `serde_json::Value` 仅改 `books/<id>.json` 与 `meta/<id>.json` 的 title；`reading_rename_book` / `readingRenameBook` 已注册。侧栏书籍行与书架管理弹窗各加铅笔按钮，保存后刷新 library，并同步当前打开书的 header 标题。
 - 订阅折叠：`collapsedSources` 默认 `true`；文章列表首次可用后 `Math.random` 选一个来源展开，`randomSourceExpanded` ref 只执行一次。
 - 按钮与文案：侧栏「订阅管理」「拉取全部」已删除，仪表盘「管理订阅」入口保留；RSS 空态改为指向仪表盘订阅入口。
-- 测试：`OMNIDESK_REPO_ROOT=/Users/yvan/Code/MyWorkStation /Users/yvan/.cargo/bin/cargo test --offline --lib -- --test-threads=1` → 1264 passed / 0 failed / 1 ignored（55.82s）；`npx tsc --noEmit` exit 0；`npm run build` exit 0；verify_reading_003 25/25、004 19/19、005 34/34、006 34/34、007 40/40、008 49/49、009 36/36、010 22/22、新增 011 47/47；`git diff --check` exit 0。
+- 测试：`OMNIDESK_REPO_ROOT=/Users/yvan/Code/MyWorkStation /Users/yvan/.cargo/bin/cargo test --offline --lib -- --test-threads=1` → 1264 passed / 0 failed / 1 ignored（55.82s）；`npx tsc --noEmit` exit 0；`npm run build` exit 0；verify_reading_003 25/25、004 19/19、005 34/34、006 34/34、007 40/40、008 49/49、009 36/36、010 23/23、新增 011 47/47；`git diff --check` exit 0。
 - 证据：`tests/verification/desktop/evidence/od-read-002/stage10.md`（`.gitignore` 忽略）。
 - 未验证：真实窗口的侧栏字号层级/铅笔按钮触控可见性、真实 >30 天文章过滤与 favorite 例外、真实挂载/聚焦后台刷新耗时与失败展示、真实改名后 header/书架即时刷新、随机展开分布与手动折叠持久性。既有 4 个未跟踪 `runtime/` 构建符号链接保留，未暂存、未修改。
 
@@ -2230,6 +2230,6 @@ M desktop/src-tauri/src/model_settings.rs（阶段 A 并行改动，非本次）
 
 **文件事实：** 新增 `engine/omnidesk_engine/gateway_writing.py`，对既有写作文件做薄适配：任务列表、快速起稿、详情（任务/大纲/草稿）、草稿乐观锁保存、标题修改；只读写 `写作/<id>.md`、`outline.md`、`draft.json` 与只读 manifest，不复制 Rust 的版本、审校与导出引擎，不删除任何文件。`web_gateway.py` 新增 5 条 `/api/writing/*` 路由，写路径复用红线/阻断词闸门与原子替换。移动 Web 新增「写作」视图：书房大输入框、最近作品书架、单栏编辑、自动保存与冲突提示、标题编辑、轻写作/严肃材料切换、去对话预填上下文，以及已导出文件下载入口。
 
-**验证（exec fact）：** `PYTHONPATH=engine python3 -m pytest tests/gateway -q` → 206 passed；`node --check desktop/web/app.js` 通过；`verify_writing_mobile_900.py` 22/22；`verify_hardening_2043` 77/77、`verify_security_phase4` 43/43。另用临时 Playwright + mock Gateway 在 390×844 与 1280×820 实跑：进入写作、输入想法回车起稿、正文自动保存、模式切换、返回书架、重新打开稿件正文仍在，控制台 0 error；脚本与截图在 `/tmp`，未入库。
+**验证（exec fact）：** `PYTHONPATH=engine python3 -m pytest tests/gateway -q` → 206 passed；`node --check desktop/web/app.js` 通过；`verify_writing_mobile_900.py` 23/23；`verify_hardening_2043` 77/77、`verify_security_phase4` 43/43。另用临时 Playwright + mock Gateway 在 390×844 与 1280×820 实跑：进入写作、输入想法回车起稿、正文自动保存、模式切换、返回书架、重新打开稿件正文仍在，控制台 0 error；脚本与截图在 `/tmp`，未入库。
 
 **边界与未验证：** 移动端只编辑草稿，不生成版本快照，不执行事实核验/十维审校，也不生成 Word/PDF；定稿与四格式导出仍在桌面端完成，手机可下载已导出文件。真实手机/平板（含软键盘与 safe-area）与真实 Gateway + 真实写作数据的实机验收尚未完成。
