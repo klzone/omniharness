@@ -12,6 +12,7 @@
 from __future__ import annotations
 
 import json
+import hashlib
 import os
 import re
 import time
@@ -328,11 +329,37 @@ def parse_outline(markdown: str) -> dict[str, Any]:
     return {"title": title, "writing_purpose": purpose, "sections": sections}
 
 
+def render_document(
+    kind: str,
+    writing_id: str,
+    version: int,
+    at: str,
+    content: str,
+    content_sha256: str,
+) -> str:
+    front = (
+        "---\n"
+        + "schema: " + _yaml("omnidesk.document.v1") + "\n"
+        + "writing_id: " + _yaml(writing_id) + "\n"
+        + "kind: " + _yaml(kind) + "\n"
+        + "version: " + str(version) + "\n"
+        + "updated_at: " + _yaml(at) + "\n"
+        + "content_sha256: " + _yaml(content_sha256) + "\n"
+        + "---\n"
+    )
+    if not content:
+        return front
+    return front + "\n" + content + "\n"
+
+
 def read_outline(root: Path, writing_id: str) -> dict[str, Any]:
     path = _document_dir(root, writing_id) / OUTLINE_FILE
     if not path.exists():
         raise FileNotFoundError("这份稿件还没有大纲：" + writing_id)
-    outline = parse_outline(_read_text(path, "大纲"))
+    raw = _read_text(path, "大纲")
+    if raw.lstrip("\ufeff").startswith("---\n"):
+        _, raw = _split_frontmatter(raw)
+    outline = parse_outline(raw)
     if not outline["sections"]:
         raise WritingStoreError("大纲没有章节，无法在移动端编辑")
     return outline
@@ -503,7 +530,8 @@ def _seed_excerpt(seed: str) -> str:
     flat = re.sub(r"\s+", " ", seed.strip())
     if not flat:
         return ""
-    return flat[:200]
+    match = re.match(r"^.*?[。！？!?]", flat)
+    return (match.group(0) if match else flat)[:200]
 
 
 def quick_start(root: Path, body: dict[str, Any], now: Optional[float] = None) -> dict[str, Any]:
@@ -561,14 +589,35 @@ def quick_start(root: Path, body: dict[str, Any], now: Optional[float] = None) -
             }
         ],
     }
-    write_replace_atomically(directory / OUTLINE_FILE, render_outline(outline).encode("utf-8"))
+    outline_markdown = render_outline(outline)
+    canonical = outline_markdown.rstrip("\n\r")
+    outline_sha = hashlib.sha256(canonical.encode("utf-8")).hexdigest()
+    versions_dir = directory / "versions"
+    versions_dir.mkdir(parents=True, exist_ok=True)
+    write_replace_atomically(
+        versions_dir / "v1_outline-confirmed.md",
+        canonical.encode("utf-8"),
+    )
+    write_replace_atomically(
+        directory / OUTLINE_FILE,
+        render_document("outline", writing_id, 1, stamp, canonical, outline_sha).encode("utf-8"),
+    )
     manifest = {
         "schema": "omnidesk.document_manifest.v1",
         "writing_id": writing_id,
-        "current_version": 0,
-        "versions": [],
+        "current_version": 1,
+        "versions": [
+            {
+                "version": 1,
+                "at": stamp,
+                "source": "user",
+                "scope": "outline",
+                "note": QUICK_START_REASON,
+                "content_sha256": outline_sha,
+            }
+        ],
         "export_receipts": [],
-        "updated_at": "",
+        "updated_at": stamp,
     }
     write_replace_atomically(
         directory / MANIFEST_FILE,

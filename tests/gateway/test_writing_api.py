@@ -21,12 +21,16 @@ def test_quick_start_creates_compatible_files(tmp_path: Path) -> None:
     assert detail["task"]["quick_start"] is True
     assert detail["outline"]["sections"][0]["heading"] == "正文"
     assert detail["sections"] == [{"section_no": 1, "content": ""}]
+    assert detail["base_version"] == 1
     task_raw = (tmp_path / "写作" / (writing_id + ".md")).read_text(encoding="utf-8")
     assert 'schema: "omnidesk.writing.v1"' in task_raw
     assert "quick_start: true" in task_raw
-    assert (tmp_path / "写作" / writing_id / "outline.md").is_file()
+    outline_raw = (tmp_path / "写作" / writing_id / "outline.md").read_text(encoding="utf-8")
+    assert outline_raw.startswith("---\n")
+    assert 'kind: "outline"' in outline_raw and "version: 1" in outline_raw
+    assert (tmp_path / "写作" / writing_id / "versions" / "v1_outline-confirmed.md").is_file()
     manifest = (tmp_path / "写作" / writing_id / "manifest.json").read_text(encoding="utf-8")
-    assert '"current_version": 0' in manifest
+    assert '"current_version": 1' in manifest
 
 
 def test_draft_save_and_optimistic_conflict(tmp_path: Path) -> None:
@@ -35,12 +39,12 @@ def test_draft_save_and_optimistic_conflict(tmp_path: Path) -> None:
     receipt = gateway_writing.save_draft(
         tmp_path / "写作",
         writing_id,
-        {"base_version": 0, "sections": [{"section_no": 1, "content": "第一段正文。"}]},
+        {"base_version": 1, "sections": [{"section_no": 1, "content": "第一段正文。"}]},
     )
     assert receipt["has_conflict"] is False
     loaded = gateway_writing.task_detail(tmp_path / "写作", writing_id)
     assert loaded["sections"][0]["content"] == "第一段正文。"
-    assert loaded["base_version"] == 0
+    assert loaded["base_version"] == 1
     with pytest.raises(gateway_writing.WritingConflictError):
         gateway_writing.save_draft(
             tmp_path / "写作",
@@ -56,7 +60,7 @@ def test_draft_rejects_unknown_section(tmp_path: Path) -> None:
         gateway_writing.save_draft(
             tmp_path / "写作",
             writing_id,
-            {"base_version": 0, "sections": [{"section_no": 9, "content": "越界"}]},
+            {"base_version": 1, "sections": [{"section_no": 9, "content": "越界"}]},
         )
 
 
@@ -80,7 +84,7 @@ def test_list_tasks_has_preview_and_words(tmp_path: Path) -> None:
     gateway_writing.save_draft(
         tmp_path / "写作",
         writing_id,
-        {"base_version": 0, "sections": [{"section_no": 1, "content": "第一句。\n第二句。"}]},
+        {"base_version": 1, "sections": [{"section_no": 1, "content": "第一句。\n第二句。"}]},
     )
     listing = gateway_writing.list_tasks(tmp_path / "写作")
     assert listing["broken"] == 0
@@ -118,11 +122,11 @@ def test_writing_http_flow(tmp_path, fake) -> None:
         status, detail, _ = client.request(
             "GET", "/api/writing/tasks/" + writing_id
         )
-        assert status == 200 and detail["base_version"] == 0
+        assert status == 200 and detail["base_version"] == 1
         status, receipt, _ = client.request(
             "POST",
             "/api/writing/tasks/" + writing_id + "/draft",
-            {"base_version": 0, "sections": [{"section_no": 1, "content": "手机草稿"}]},
+            {"base_version": 1, "sections": [{"section_no": 1, "content": "手机草稿"}]},
         )
         assert status == 200 and receipt["has_conflict"] is False
         status, detail, _ = client.request(
@@ -135,7 +139,7 @@ def test_writing_http_flow(tmp_path, fake) -> None:
             {"base_version": 9, "sections": [{"section_no": 1, "content": "覆盖"}]},
         )
         assert status == 409 and payload["error"]["code"] == "CONFLICT"
-        assert payload["error"]["detail"]["current_version"] == 0
+        assert payload["error"]["detail"]["current_version"] == 1
         status, updated, _ = client.request(
             "POST",
             "/api/writing/tasks/" + writing_id + "/title",
