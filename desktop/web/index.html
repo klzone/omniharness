@@ -276,11 +276,38 @@
               <button id="writing-mode-chip" class="chip" type="button">轻写作</button>
               <select id="writing-chapters" class="session-category-select" aria-label="章节" hidden></select>
               <span id="writing-words" class="view-meta">0 字</span>
-              <button id="writing-ai-button" class="ghost sm" type="button">去对话</button>
+              <button id="writing-ai-button" class="ghost sm" type="button">AI 搭档</button>
               <button id="writing-export-button" class="ghost sm" type="button">导出</button>
             </div>
             <textarea id="writing-body" class="writing-body" placeholder="从这里开始写。空行分段。"></textarea>
             <div id="writing-save-note" class="hint" role="status"></div>
+
+            <div id="writing-assistant" class="wa-layer" hidden>
+              <button id="writing-assistant-mask" class="wa-mask" type="button" aria-label="收起 AI 搭档"></button>
+              <section class="wa-sheet" role="dialog" aria-modal="true" aria-label="AI 搭档">
+                <header class="wa-head">
+                  <span class="wa-title">AI 搭档</span>
+                  <button id="writing-assistant-chat" class="quiet" type="button">完整对话</button>
+                  <button id="writing-assistant-close" class="quiet" type="button">收起</button>
+                </header>
+                <div id="writing-assistant-context" class="wa-context"></div>
+                <div id="writing-assistant-messages" class="wa-messages"></div>
+                <div id="writing-assistant-quick" class="wa-quick">
+                  <button type="button" data-wa-quick="续写这一段，保持原有语气。">续写</button>
+                  <button type="button" data-wa-quick="润色当前段落，让它更清楚、更自然，不要改变原意。">润色</button>
+                  <button type="button" data-wa-quick="给这段写三个不同的开头，让我挑一个。">三个开头</button>
+                  <button type="button" data-wa-quick="指出这段里逻辑不清或空泛的地方，并给出具体修改建议。">找问题</button>
+                </div>
+                <form id="writing-assistant-form" class="wa-compose">
+                  <textarea id="writing-assistant-input" rows="2" placeholder="问搭档，或让它续写、润色、改写…"></textarea>
+                  <div class="wa-compose-foot">
+                    <span id="writing-assistant-status" class="hint"></span>
+                    <button id="writing-assistant-stop" class="ghost sm" type="button" hidden>停止</button>
+                    <button id="writing-assistant-send" class="btn-accent wa-send" type="submit">发送</button>
+                  </div>
+                </form>
+              </section>
+            </div>
           </div>
         </section>
 

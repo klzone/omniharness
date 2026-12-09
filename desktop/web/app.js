@@ -42,6 +42,18 @@
     writingSaveTimer: null,
     writingTitleTimer: null,
     writingConflict: false,
+    writingAssistant: {
+      open: false,
+      busy: false,
+      taskId: null,
+      sessionId: null,
+      messages: [],
+      error: null,
+      selection: null,
+      stopping: false,
+      raf: null,
+      writingId: null
+    },
     models: [],
     profiles: null,
     profileCurrent: "",
@@ -1611,6 +1623,9 @@
         "GET",
         "/api/writing/tasks/" + encodeURIComponent(writingId)
       );
+      if (state.writingAssistant.writingId && state.writingAssistant.writingId !== writingId) {
+        resetWritingAssistant();
+      }
       state.writingDetail = detail;
       state.writingSectionNo = detail.sections && detail.sections[0] ? detail.sections[0].section_no : 1;
       state.writingMode = detail.task.quick_start ? "light" : "formal";
@@ -1624,6 +1639,7 @@
 
   async function showWritingEntry() {
     await flushWritingSave();
+    resetWritingAssistant();
     state.writingDetail = null;
     state.writingSectionNo = null;
     state.writingDirty = false;
@@ -1647,6 +1663,7 @@
       var detail = await request("POST", "/api/writing/quick-start", {
         seed_text: seedInput ? seedInput.value.trim() : ""
       });
+      resetWritingAssistant();
       if (seedInput) seedInput.value = "";
       state.writingDetail = detail;
       state.writingTasks.unshift(detail.task);
@@ -1761,6 +1778,305 @@
       });
       modal.appendChild(list);
     });
+  }
+
+  function writingAssistantCaptureSelection() {
+    var body = $("writing-body");
+    if (!body) return null;
+    var start = body.selectionStart;
+    var end = body.selectionEnd;
+    if (typeof start !== "number" || typeof end !== "number" || end <= start) return null;
+    var text = body.value.slice(start, end);
+    if (!text.trim()) return null;
+    return { start: start, end: end, text: text };
+  }
+
+  function resetWritingAssistant() {
+    var assistant = state.writingAssistant;
+    if (assistant.taskId) {
+      request("POST", "/api/tasks/" + encodeURIComponent(assistant.taskId) + "/cancel", { timeout_seconds: 5 }).catch(function () {});
+      delete state.cursors[assistant.taskId];
+      saveCursors();
+    }
+    assistant.open = false;
+    assistant.busy = false;
+    assistant.taskId = null;
+    assistant.sessionId = null;
+    assistant.messages = [];
+    assistant.error = null;
+    assistant.selection = null;
+    assistant.stopping = false;
+    assistant.writingId = null;
+    var layer = $("writing-assistant");
+    if (layer) layer.hidden = true;
+  }
+
+  function openWritingAssistant(prefill) {
+    if (!state.writingDetail) return;
+    var assistant = state.writingAssistant;
+    assistant.selection = writingAssistantCaptureSelection();
+    if (assistant.selection) {
+      assistant.selection = { start: assistant.selection.start, end: assistant.selection.end, text: assistant.selection.text };
+    }
+    assistant.open = true;
+    if (typeof prefill === "string" && prefill.trim()) {
+      assistant.input = prefill;
+    }
+    renderWritingAssistant();
+    var input = $("writing-assistant-input");
+    if (input) setTimeout(function () { input.focus(); }, 40);
+  }
+
+  function closeWritingAssistant() {
+    state.writingAssistant.open = false;
+    renderWritingAssistant();
+  }
+
+  function scheduleRenderWritingAssistant() {
+    var assistant = state.writingAssistant;
+    if (assistant.raf) return;
+    assistant.raf = (window.requestAnimationFrame || function (fn) { return setTimeout(fn, 40); })(function () {
+      assistant.raf = null;
+      if (assistant.open) renderWritingAssistant();
+    });
+  }
+
+  function renderWritingAssistant() {
+    var assistant = state.writingAssistant;
+    var layer = $("writing-assistant");
+    if (!layer) return;
+    layer.hidden = !assistant.open;
+    if (!assistant.open) return;
+    var context = $("writing-assistant-context");
+    var detail = state.writingDetail;
+    if (context) {
+      var section = writingActiveSection();
+      var bits = [];
+      if (detail && detail.task) bits.push(detail.task.title || "未命名文稿");
+      if (section) bits.push("第 " + state.writingSectionNo + " 章");
+      bits.push(assistant.selection ? "选中 " + assistant.selection.text.replace(/\s/g, "").length + " 字，可替换" : "整章上下文");
+      context.textContent = bits.join(" · ");
+    }
+    var root = $("writing-assistant-messages");
+    if (root) {
+      root.textContent = "";
+      if (!assistant.messages.length) {
+        root.appendChild(el("p", "wa-empty", "说说你想写什么，或者让我续写、润色、改写。我会读当前这一章，不会直接改文件。"));
+      }
+      assistant.messages.forEach(function (message, index) {
+        var article = el("article", "wa-msg is-" + (message.role === "user" ? "user" : "assistant"));
+        article.appendChild(el("span", "wa-msg-role", message.role === "user" ? "你" : "搭档"));
+        article.appendChild(el("p", "wa-msg-text", message.text || (assistant.busy && index === assistant.messages.length - 1 ? "正在写…" : "")));
+        if (message.role === "assistant" && message.text && !assistant.busy) {
+          var actions = el("div", "wa-actions");
+          var insert = el("button", "quiet", "插入正文");
+          insert.type = "button";
+          insert.addEventListener("click", function () { writingAssistantInsert(index, false); });
+          actions.appendChild(insert);
+          if (assistant.selection) {
+            var replace = el("button", "quiet", "替换选中");
+            replace.type = "button";
+            replace.addEventListener("click", function () { writingAssistantInsert(index, true); });
+            actions.appendChild(replace);
+          }
+          var copy = el("button", "quiet", "复制");
+          copy.type = "button";
+          copy.addEventListener("click", function () { writingAssistantCopy(message.text); });
+          actions.appendChild(copy);
+          article.appendChild(actions);
+        }
+        root.appendChild(article);
+      });
+      root.scrollTop = root.scrollHeight;
+    }
+    var quick = $("writing-assistant-quick");
+    if (quick) quick.hidden = Boolean(assistant.messages.length) || assistant.busy;
+    var status = $("writing-assistant-status");
+    if (status) {
+      status.textContent = assistant.busy
+        ? (assistant.stopping ? "正在停止…" : "正在写…")
+        : (assistant.error || "");
+      status.className = "hint" + (assistant.error ? " error" : "");
+    }
+    var send = $("writing-assistant-send");
+    var input = $("writing-assistant-input");
+    if (send) send.disabled = assistant.busy || !(input && input.value.trim());
+    var stop = $("writing-assistant-stop");
+    if (stop) stop.hidden = !assistant.busy;
+  }
+
+  function writingAssistantCopy(text) {
+    if (!text) return;
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(text).then(function () {
+        showToast("已复制");
+      }).catch(function () {
+        showToast("复制失败，请长按选择文本", "error");
+      });
+    } else {
+      showToast("当前浏览器不支持一键复制，请长按选择文本", "error");
+    }
+  }
+
+  function writingAssistantPrompt(userText) {
+    var detail = state.writingDetail;
+    var section = writingActiveSection();
+    var selection = state.writingAssistant.selection;
+    var body = section ? String(section.content || "").trim() : "";
+    var chunks = [
+      "你是中文写作搭档，正在和作者一起写一篇稿子。",
+      "标题：" + ((detail && detail.task && detail.task.title) || "未命名文稿"),
+      "体裁：" + ((detail && detail.task && detail.task.document_type) || "随笔"),
+      "当前章节：" + (section ? "第 " + state.writingSectionNo + " 章 · " + section.heading : "未选章节")
+    ];
+    if (detail && detail.task && detail.task.requirements) {
+      chunks.push("作者最初的想法：" + String(detail.task.requirements).slice(0, 600));
+    }
+    chunks.push("当前正文：\n" + (body ? body.slice(0, 4000) : "（还没有正文）"));
+    if (selection) {
+      chunks.push("作者选中的片段（只改这一段，保持其余不动）：\n" + selection.text.slice(0, 2000));
+    }
+    chunks.push("作者的请求：" + userText);
+    chunks.push(
+      "输出要求：直接给出可用的中文正文或具体改法，不要解释你的思考过程；保持作者原有语气；不确定的事实要标明，不要编造。"
+    );
+    return chunks.join("\n\n");
+  }
+
+  async function sendWritingAssistant(textOverride) {
+    var assistant = state.writingAssistant;
+    if (!state.writingDetail || assistant.busy) return;
+    var input = $("writing-assistant-input");
+    var text = String(textOverride !== undefined ? textOverride : (input ? input.value : "")).trim();
+    if (!text) return;
+    var workspace = getSelectedWorkspace();
+    if (!workspace) {
+      showToast("还没有可用工作区，先在顶部选择工作区", "error");
+      return;
+    }
+    if (input) input.value = "";
+    assistant.messages.push({ role: "user", text: text });
+    assistant.messages.push({ role: "assistant", text: "" });
+    assistant.busy = true;
+    assistant.stopping = false;
+    assistant.error = null;
+    assistant.taskId = null;
+    assistant.writingId = state.writingDetail.task.writing_id;
+    renderWritingAssistant();
+    var prompt = writingAssistantPrompt(text);
+    var body = {
+      workspace_dir: workspace,
+      prompt_text: prompt,
+      intent: "material_writing",
+      category: "plain"
+    };
+    if (assistant.sessionId) body.engine_session_id = assistant.sessionId;
+    try {
+      var receipt = await request("POST", "/api/tasks", body);
+      var taskId = receipt && receipt.omni_task_id;
+      if (!taskId) throw new Error("宿主没有返回任务编号");
+      assistant.taskId = taskId;
+      if (receipt.engine_session_id) assistant.sessionId = receipt.engine_session_id;
+      // 事件可能比 POST 回执更早到达；把已缓存的同任务增量补进当前回复。
+      var early = "";
+      (state.events || []).forEach(function (event) {
+        if (event && event.omni_task_id === taskId && event.type === "text_delta" && event.payload && typeof event.payload.text === "string") {
+          early += event.payload.text;
+        }
+      });
+      if (early) {
+        var pending = assistant.messages[assistant.messages.length - 1];
+        if (pending && pending.role === "assistant") pending.text = early;
+        renderWritingAssistant();
+      }
+      state.cursors[taskId] = 0;
+      saveCursors();
+      var deadline = Date.now() + 10 * 60 * 1000;
+      while (true) {
+        await sleepMs(800);
+        if (assistant.taskId !== taskId) return;
+        var status;
+        try {
+          status = await request("GET", "/api/tasks/" + encodeURIComponent(taskId) + "/status");
+        } catch (error) {
+          if (error.status === 401) throw error;
+          continue;
+        }
+        if (status && status.status === "succeeded") {
+          var result = await request("GET", "/api/tasks/" + encodeURIComponent(taskId) + "/result-text");
+          var last = assistant.messages[assistant.messages.length - 1];
+          if (last && last.role === "assistant" && result && String(result.content || "").trim()) {
+            last.text = String(result.content).trim();
+          }
+          break;
+        }
+        if (status && TERMINAL.has(status.status)) {
+          if (status.status === "cancelled" || status.status === "interrupted") {
+            assistant.error = "已中止，保留已输出的内容。";
+          } else {
+            assistant.error = "生成失败：" + (status.note || status.status);
+          }
+          break;
+        }
+        if (Date.now() > deadline) {
+          assistant.error = "等待超时，可以停止后重试。";
+          break;
+        }
+      }
+    } catch (error) {
+      if (error.status !== 401) assistant.error = "生成失败：" + error.message;
+    } finally {
+      if (assistant.taskId) {
+        delete state.cursors[assistant.taskId];
+        saveCursors();
+      }
+      assistant.busy = false;
+      assistant.stopping = false;
+      assistant.taskId = null;
+      renderWritingAssistant();
+    }
+  }
+
+  async function stopWritingAssistant() {
+    var assistant = state.writingAssistant;
+    if (!assistant.busy || !assistant.taskId || assistant.stopping) return;
+    assistant.stopping = true;
+    renderWritingAssistant();
+    try {
+      await request("POST", "/api/tasks/" + encodeURIComponent(assistant.taskId) + "/cancel", { timeout_seconds: 15 });
+    } catch (error) {
+      if (error.status !== 401) showToast("停止请求失败：" + error.message, "error");
+    }
+  }
+
+  function writingAssistantInsert(index, replace) {
+    var assistant = state.writingAssistant;
+    var message = assistant.messages[index];
+    var detail = state.writingDetail;
+    var section = writingActiveSection();
+    if (!message || !message.text || !detail || !section) return;
+    var current = String(section.content || "");
+    var text = String(message.text).trim();
+    if (!text) return;
+    var next;
+    if (replace) {
+      var selection = assistant.selection;
+      if (!selection || current.slice(selection.start, selection.end) !== selection.text) {
+        showToast("选区已经变化，请重新选中再试", "error");
+        return;
+      }
+      next = current.slice(0, selection.start) + text + current.slice(selection.end);
+      assistant.selection = null;
+    } else {
+      var head = current.replace(/\s+$/, "");
+      next = head ? head + "\n\n" + text : text;
+    }
+    section.content = next;
+    $("writing-body").value = next;
+    $("writing-words").textContent = writingWordCount(detail.sections) + " 字";
+    scheduleWritingSave();
+    showToast(replace ? "已替换选中段" : "已插入正文");
+    renderWritingAssistant();
   }
 
   function updateHeader() {
@@ -2620,6 +2936,17 @@
     var taskId = event.omni_task_id;
     var type = event.type || "";
     var payload = event.payload || {};
+    if (state.writingAssistant.taskId && taskId === state.writingAssistant.taskId) {
+      if (type === "text_delta" && typeof payload.text === "string") {
+        var assistant = state.writingAssistant;
+        var last = assistant.messages[assistant.messages.length - 1];
+        if (last && last.role === "assistant") {
+          last.text += payload.text;
+          scheduleRenderWritingAssistant();
+        }
+      }
+      return;
+    }
     if (type === "text_delta" && typeof payload.text === "string") {
       appendMessage(taskId, "assistant", payload.text);
     }
@@ -2881,7 +3208,40 @@
     on("writing-new-button", "click", showWritingEntry);
     on("writing-back", "click", showWritingEntry);
     on("writing-mode-chip", "click", toggleWritingMode);
-    on("writing-ai-button", "click", gotoWritingChat);
+    on("writing-ai-button", "click", function () { openWritingAssistant(); });
+    on("writing-assistant-close", "click", closeWritingAssistant);
+    on("writing-assistant-mask", "click", closeWritingAssistant);
+    on("writing-assistant-chat", "click", function () {
+      closeWritingAssistant();
+      gotoWritingChat();
+    });
+    var writingAssistantForm = $("writing-assistant-form");
+    if (writingAssistantForm) {
+      writingAssistantForm.addEventListener("submit", function (event) {
+        event.preventDefault();
+        sendWritingAssistant();
+      });
+    }
+    var writingAssistantInput = $("writing-assistant-input");
+    if (writingAssistantInput) {
+      writingAssistantInput.addEventListener("input", renderWritingAssistant);
+      writingAssistantInput.addEventListener("keydown", function (event) {
+        if (event.key === "Enter" && !event.shiftKey && !event.isComposing) {
+          event.preventDefault();
+          sendWritingAssistant();
+        }
+      });
+    }
+    on("writing-assistant-stop", "click", stopWritingAssistant);
+    document.querySelectorAll("[data-wa-quick]").forEach(function (button) {
+      button.addEventListener("click", function () {
+        openWritingAssistant(button.dataset.waQuick || "");
+        sendWritingAssistant(button.dataset.waQuick || "");
+      });
+    });
+    document.addEventListener("keydown", function (event) {
+      if (event.key === "Escape" && state.writingAssistant.open) closeWritingAssistant();
+    });
     on("writing-exports-link", "click", showWritingExports);
     on("writing-export-button", "click", function () {
       showWritingExports();

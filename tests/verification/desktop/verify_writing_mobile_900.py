@@ -62,6 +62,18 @@ def main() -> int:
     check("web_mode_toggle", "toggleWritingMode" in app and "严肃材料" in app)
     check("web_chat_handoff", "gotoWritingChat" in app and "prompt-input" in app)
     check("web_worklog_handoff", "pickWorkRecordForWriting" in app and "/api/work-records/" in app)
+    check(
+        "web_ai_assistant",
+        all(token in html for token in ('id="writing-assistant"', 'id="writing-assistant-messages"', 'id="writing-assistant-form"'))
+        and all(token in app for token in (
+            "openWritingAssistant", "sendWritingAssistant", "writingAssistantPrompt",
+            "writingAssistantInsert", "stopWritingAssistant", "scheduleRenderWritingAssistant",
+        ))
+        and "state.writingAssistant.taskId" in app
+        and "text_delta" in app
+        and "插入正文" in app and "替换选中" in app,
+    )
+    check("web_ai_assistant_css", ".wa-sheet" in css and ".wa-messages" in css and ".wa-compose" in css)
     check("web_exports_download", "showWritingExports" in app and "已导出" in html)
     check("web_css", all(cls in css for cls in (".writing-paper", ".writing-shelf", ".writing-body")))
     check("gateway_tests", "test_writing_http_flow" in tests and "test_draft_save_and_optimistic_conflict" in tests)
