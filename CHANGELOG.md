@@ -4,6 +4,14 @@ All notable changes to this project will be documented in this file.
 
 ---
 
+## [0.2.78] - 2026-12-09
+
+### 变更
+- 0.2.77 审计收口：移除未接线且无生产入口的 `knowledge_watcher` 模块与单测，删除 Syncthing 四目录遗留脚本与模板。
+- Rust 桌面二进制编译告警清零：测试专用 helper 与 Windows-only 打开器参数构造改用条件编译，`cargo check --bins --offline` 输出 0 warnings。
+- Gateway 写路径接入 Profile 红线词库闸门；路径与个人目录脱敏处理；`ConsolidationRunner` 改为全局挂载。
+- 设置页与写作台懒加载，前端主包体积减少 37.3%。
+
 ## [0.2.77] - 2026-12-06
 
 ### 变更

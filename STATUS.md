@@ -2145,3 +2145,16 @@ M desktop/src-tauri/src/model_settings.rs（阶段 A 并行改动，非本次）
 **文件事实：** writing_section_confirm_impl 与 writing_review_apply_finding_impl 仅测试使用，加 #[allow(dead_code)]（lib.rs 源码扫描测试把首个 #[cfg(test)] 当作生产源前缀边界，不能用 cfg）；node_major 仅测试使用，加 #[cfg(test)]；windows_opener_argv 在 macOS 生产路径不调用，加 #[cfg(any(target_os = "windows", test))]。Tauri 命令签名与生产行为未变。
 
 **验证（exec fact）：** cd desktop/src-tauri 后 cargo check --bins --offline → EXIT=0，输出 0 warnings（Finished dev profile，45.47s）。
+
+## OD-AUDIT-0278 阶段一 T3：0.2.78 发版收口与全量验收（2026-12-09）
+
+**文件事实：** VERSION、desktop/package.json、desktop/package-lock.json、desktop/src-tauri/tauri.conf.json 全部同步 0.2.78；README 当前版本与 CHANGELOG 新增 0.2.78 条目；资产台账基线改为 0.2.78。
+
+**验证（exec fact）：**
+- desktop/src-tauri：cargo check --bins --offline → EXIT=0，0 warnings（36.61s）。
+- cargo test --lib --offline -- --test-threads=1 → 1559 passed / 0 failed / 2 ignored（92.90s）。
+- desktop：npx tsc --noEmit EXIT=0；npm run test 208 passed / 0 failed；npm run build EXIT=0（仅 Vite 大 chunk 提示，非错误）。
+- PYTHONPATH=engine python3 -m pytest tests/gateway -q → 198 passed。
+- verify_hardening_2043.py → cases=77 failures=0；verify_security_phase4.py → 43/43。
+- git status --porcelain runtime/ → 空；git diff --check → EXIT=0。
+- 变更文件敏感词/个人路径扫描 0 命中。全仓历史文档 REVIEW.md/PLANS.md 仍含既有本机路径与测试脚本私有网段样例，非本次新增，未改写历史记录。

@@ -900,3 +900,9 @@
 
 - 4 条 dead_code 告警均通过条件编译收口，未改变任何生产函数行为或命令签名。
 - cargo check --bins --offline 实测 0 warnings、EXIT=0。
+
+## OD-AUDIT-0278 T3 验收（2026-12-09）
+
+- 版本文件与 README/CHANGELOG/资产台账同步 0.2.78。
+- Rust 0 告警、1559 库测试通过；TS 208 测试与构建通过；Gateway 198 测试通过；两组安全/硬化脚本 77/77 与 43/43。
+- runtime/ 零改动，变更文件扫描无个人路径或凭证。
