@@ -1,0 +1,77 @@
+#!/usr/bin/env python3
+"""OD-WT-900 移动端写作静态验收。
+
+证据等级：静态源码断言；交互流程另由 /tmp Playwright 冒烟脚本实跑，不入库。
+"""
+
+from __future__ import annotations
+
+from pathlib import Path
+
+REPO = Path(__file__).resolve().parents[3]
+ENGINE = REPO / "engine" / "omnidesk_engine"
+WEB = REPO / "desktop" / "web"
+
+CASES: list[tuple[str, bool, str]] = []
+
+
+def check(name: str, ok: bool, detail: str = "") -> None:
+    CASES.append((name, bool(ok), detail))
+
+
+def main() -> int:
+    module = (ENGINE / "gateway_writing.py").read_text(encoding="utf-8")
+    gateway = (ENGINE / "web_gateway.py").read_text(encoding="utf-8")
+    html = (WEB / "index.html").read_text(encoding="utf-8")
+    app = (WEB / "app.js").read_text(encoding="utf-8")
+    css = (WEB / "style.css").read_text(encoding="utf-8")
+    tests = (REPO / "tests" / "gateway" / "test_writing_api.py").read_text(encoding="utf-8")
+
+    check("writing_module_exists", (ENGINE / "gateway_writing.py").is_file())
+    check(
+        "writing_module_contract",
+        all(
+            token in module
+            for token in (
+                "def list_tasks",
+                "def task_detail",
+                "def quick_start",
+                "def save_draft",
+                "def update_title",
+                "DRAFT_SCHEMA",
+            )
+        ),
+    )
+    check("writing_routes", all(route in gateway for route in (
+        '"writing-tasks"', '"writing-quick-start"', '"writing-task"', '"writing-draft"', '"writing-title"',
+    )))
+    check("writing_dispatch", "_dispatch_writing" in gateway and 'kind.startswith("writing-")' in gateway)
+    check("writing_redline_gate", "gate_gateway_write_fields" in gateway and "writing-draft" in gateway)
+    check("writing_no_delete", "unlink(" not in module and "rmtree(" not in module and "soft_delete" not in module)
+    check("writing_atomic_write", "write_replace_atomically" in module)
+    check("writing_id_guard", "_ID_RE" in module and "../" not in module)
+
+    check("web_view_present", 'id="view-writing"' in html)
+    check("web_nav_writing", html.count('data-view="writing"') >= 3)
+    check("web_entry_paper", 'id="writing-seed"' in html and 'id="writing-start"' in html)
+    check("web_shelf", 'id="writing-shelf"' in html and 'id="writing-empty"' in html)
+    check("web_editor", all(token in html for token in ('id="writing-title"', 'id="writing-body"', 'id="writing-mode-chip"')))
+    check("web_autosave", "scheduleWritingSave" in app and "saveWritingDraft" in app and "1200" in app)
+    check("web_optimistic_conflict", "base_version" in app and "版本冲突" in app)
+    check("web_title_save", "saveWritingTitle" in app and "/title" in app)
+    check("web_mode_toggle", "toggleWritingMode" in app and "严肃材料" in app)
+    check("web_chat_handoff", "gotoWritingChat" in app and "prompt-input" in app)
+    check("web_exports_download", "showWritingExports" in app and "已导出" in html)
+    check("web_css", all(cls in css for cls in (".writing-paper", ".writing-shelf", ".writing-body")))
+    check("gateway_tests", "test_writing_http_flow" in tests and "test_draft_save_and_optimistic_conflict" in tests)
+    check("asset_cache_bump", "app.js?v=20261210a" in html)
+
+    failed = [item for item in CASES if not item[1]]
+    for name, ok, detail in CASES:
+        print(("PASS " if ok else "FAIL ") + name + ((" :: " + detail) if not ok and detail else ""))
+    print("cases=%d failures=%d" % (len(CASES), len(failed)))
+    return 0 if not failed else 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

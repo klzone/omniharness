@@ -32,6 +32,16 @@
     kbLoaded: false,
     taskItemsLoaded: false,
     worklogLoaded: false,
+    writingLoaded: false,
+    writingTasks: [],
+    writingDetail: null,
+    writingSectionNo: null,
+    writingMode: "light",
+    writingDirty: false,
+    writingSaving: false,
+    writingSaveTimer: null,
+    writingTitleTimer: null,
+    writingConflict: false,
     models: [],
     profiles: null,
     profileCurrent: "",
@@ -1402,6 +1412,319 @@
     root.appendChild(card);
   }
 
+  // ================= 写作（OD-WT-900 移动端） =================
+
+  function relativeIsoTime(iso) {
+    var at = Date.parse(String(iso || ""));
+    if (!isFinite(at)) return "";
+    var seconds = Math.max(0, (Date.now() - at) / 1000);
+    if (seconds < 60) return "刚刚";
+    if (seconds < 3600) return Math.floor(seconds / 60) + " 分钟前";
+    if (seconds < 86400) return Math.floor(seconds / 3600) + " 小时前";
+    if (seconds < 86400 * 7) return Math.floor(seconds / 86400) + " 天前";
+    var date = new Date(at);
+    return (date.getMonth() + 1) + "月" + date.getDate() + "日";
+  }
+
+  function writingWordCount(sections) {
+    return (sections || []).reduce(function (sum, item) {
+      return sum + String(item.content || "").replace(/\s/g, "").length;
+    }, 0);
+  }
+
+  function writingPreview(sections) {
+    var list = sections || [];
+    for (var i = 0; i < list.length; i += 1) {
+      var flat = String(list[i].content || "").replace(/\s+/g, " ").trim();
+      if (flat) return flat.slice(0, 72) + (flat.length > 72 ? "…" : "");
+    }
+    return "";
+  }
+
+  function renderWritingShelf() {
+    var root = $("writing-shelf");
+    if (!root) return;
+    root.textContent = "";
+    var items = Array.isArray(state.writingTasks) ? state.writingTasks : [];
+    var count = $("writing-count");
+    if (count) count.textContent = String(items.length);
+    var empty = $("writing-empty");
+    if (empty) empty.hidden = items.length > 0 || !state.writingLoaded;
+    items.slice(0, 6).forEach(function (task) {
+      var card = el("button", "writing-card");
+      card.type = "button";
+      card.setAttribute("data-writing-id", task.writing_id);
+      card.appendChild(el("span", "writing-card-title", task.title || "未命名文稿"));
+      card.appendChild(
+        el("span", "writing-card-preview", task.preview || "还没有开头，打开写第一句。")
+      );
+      var meta = [];
+      if (task.words) meta.push(task.words + " 字");
+      if (task.updated_at) meta.push(relativeIsoTime(task.updated_at));
+      if (!task.quick_start) meta.push(task.status || "");
+      card.appendChild(el("span", "writing-card-meta", meta.filter(Boolean).join(" · ")));
+      card.addEventListener("click", function () { openWriting(task.writing_id); });
+      root.appendChild(card);
+    });
+  }
+
+  async function loadWriting(force) {
+    if (state.writingLoaded && !force) return;
+    try {
+      var data = await request("GET", "/api/writing/tasks");
+      state.writingTasks = Array.isArray(data.items) ? data.items : [];
+      state.writingLoaded = true;
+      renderWritingShelf();
+    } catch (error) {
+      if (error.status !== 401) showToast("读取写作列表失败：" + error.message, "error");
+    }
+  }
+
+  function writingActiveSection() {
+    var detail = state.writingDetail;
+    if (!detail) return null;
+    var list = detail.sections || [];
+    for (var i = 0; i < list.length; i += 1) {
+      if (Number(list[i].section_no) === Number(state.writingSectionNo)) return list[i];
+    }
+    return list[0] || null;
+  }
+
+  function writingSetNote(text, kind) {
+    var note = $("writing-save-note");
+    var stateEl = $("writing-save-state");
+    if (note) note.textContent = /未保存|保存中|保存失败|版本冲突/.test(text || "") ? text : "";
+    if (stateEl) stateEl.textContent = text || "";
+    if (note) note.className = "hint" + (kind ? " " + kind : "");
+  }
+
+  function renderWritingEditor() {
+    var detail = state.writingDetail;
+    if (!detail) return;
+    var task = detail.task;
+    $("writing-entry").hidden = true;
+    $("writing-editor").hidden = false;
+    $("writing-back").hidden = false;
+    $("writing-view-title").textContent = "写作";
+    var titleInput = $("writing-title");
+    titleInput.value = task.title || "";
+    var archived = task.status === "已归档" || task.status === "已取消";
+    titleInput.readOnly = archived;
+    var idea = $("writing-idea");
+    var requirement = String(task.requirements || "").trim();
+    idea.hidden = !requirement;
+    idea.textContent = requirement ? "灵感：" + requirement : "";
+    var chip = $("writing-mode-chip");
+    chip.textContent = state.writingMode === "light" ? "轻写作" : "严肃材料";
+    var sections = detail.outline && detail.outline.sections ? detail.outline.sections : [];
+    var select = $("writing-chapters");
+    select.textContent = "";
+    sections.forEach(function (section) {
+      var option = el("option", null, "第 " + section.no + " 章 · " + section.heading);
+      option.value = String(section.no);
+      select.appendChild(option);
+    });
+    select.hidden = state.writingMode === "light" || sections.length <= 1;
+    select.value = String(state.writingSectionNo || (sections[0] ? sections[0].no : ""));
+    var active = writingActiveSection();
+    var body = $("writing-body");
+    body.value = active ? String(active.content || "") : "";
+    body.readOnly = archived;
+    $("writing-words").textContent = writingWordCount(detail.sections) + " 字";
+    writingSetNote(
+      state.writingConflict
+        ? "版本冲突，点此重新载入"
+        : state.writingDirty
+          ? "未保存"
+          : "已保存",
+      state.writingConflict ? "error" : ""
+    );
+  }
+
+  function scheduleWritingSave() {
+    state.writingDirty = true;
+    if (state.writingSaveTimer) clearTimeout(state.writingSaveTimer);
+    writingSetNote("未保存");
+    state.writingSaveTimer = setTimeout(function () {
+      state.writingSaveTimer = null;
+      saveWritingDraft();
+    }, 1200);
+  }
+
+  async function saveWritingDraft() {
+    var detail = state.writingDetail;
+    if (!detail || !state.writingDirty || state.writingSaving) return true;
+    state.writingSaving = true;
+    state.writingDirty = false;
+    writingSetNote("保存中…");
+    try {
+      var receipt = await request(
+        "POST",
+        "/api/writing/tasks/" + encodeURIComponent(detail.task.writing_id) + "/draft",
+        { base_version: detail.base_version, sections: detail.sections }
+      );
+      detail.base_version = receipt.base_version;
+      detail.current_version = receipt.current_version;
+      detail.has_conflict = false;
+      state.writingConflict = false;
+      detail.task.words = writingWordCount(detail.sections);
+      detail.task.preview = writingPreview(detail.sections);
+      detail.task.updated_at = receipt.updated_at;
+      state.writingTasks.forEach(function (item) {
+        if (item.writing_id === detail.task.writing_id) {
+          item.words = detail.task.words;
+          item.preview = detail.task.preview;
+          item.updated_at = detail.task.updated_at;
+        }
+      });
+      $("writing-words").textContent = detail.task.words + " 字";
+      var at = new Date();
+      var pad = function (v) { return String(v).padStart(2, "0"); };
+      writingSetNote("已保存 " + pad(at.getHours()) + ":" + pad(at.getMinutes()));
+      return true;
+    } catch (error) {
+      state.writingDirty = true;
+      if (error.status === 409) {
+        state.writingConflict = true;
+        writingSetNote("版本冲突，点此重新载入", "error");
+      } else {
+        writingSetNote("保存失败：" + error.message, "error");
+      }
+      return false;
+    } finally {
+      state.writingSaving = false;
+    }
+  }
+
+  function flushWritingSave() {
+    if (state.writingSaveTimer) {
+      clearTimeout(state.writingSaveTimer);
+      state.writingSaveTimer = null;
+    }
+    return saveWritingDraft();
+  }
+
+  async function openWriting(writingId) {
+    await flushWritingSave();
+    try {
+      var detail = await request(
+        "GET",
+        "/api/writing/tasks/" + encodeURIComponent(writingId)
+      );
+      state.writingDetail = detail;
+      state.writingSectionNo = detail.sections && detail.sections[0] ? detail.sections[0].section_no : 1;
+      state.writingMode = detail.task.quick_start ? "light" : "formal";
+      state.writingDirty = false;
+      state.writingConflict = Boolean(detail.has_conflict);
+      renderWritingEditor();
+    } catch (error) {
+      if (error.status !== 401) showToast("打开稿件失败：" + error.message, "error");
+    }
+  }
+
+  async function showWritingEntry() {
+    await flushWritingSave();
+    state.writingDetail = null;
+    state.writingSectionNo = null;
+    state.writingDirty = false;
+    state.writingConflict = false;
+    $("writing-editor").hidden = true;
+    $("writing-entry").hidden = false;
+    $("writing-back").hidden = true;
+    $("writing-view-title").textContent = "写作";
+    writingSetNote("");
+    await loadWriting(true);
+    var seed = $("writing-seed");
+    if (seed) seed.focus();
+  }
+
+  async function startWriting() {
+    var button = $("writing-start");
+    var seedInput = $("writing-seed");
+    if (!button || button.disabled) return;
+    button.disabled = true;
+    try {
+      var detail = await request("POST", "/api/writing/quick-start", {
+        seed_text: seedInput ? seedInput.value.trim() : ""
+      });
+      if (seedInput) seedInput.value = "";
+      state.writingDetail = detail;
+      state.writingTasks.unshift(detail.task);
+      state.writingSectionNo = detail.sections && detail.sections[0] ? detail.sections[0].section_no : 1;
+      state.writingMode = "light";
+      state.writingDirty = false;
+      state.writingConflict = false;
+      renderWritingEditor();
+      renderWritingShelf();
+      var body = $("writing-body");
+      if (body) body.focus();
+    } catch (error) {
+      if (error.status !== 401) showToast("开始写作失败：" + error.message, "error");
+    } finally {
+      button.disabled = false;
+    }
+  }
+
+  async function saveWritingTitle() {
+    var detail = state.writingDetail;
+    var input = $("writing-title");
+    if (!detail || !input) return;
+    var next = input.value.trim();
+    if (!next) {
+      input.value = detail.task.title || "";
+      showToast("标题不能为空", "error");
+      return;
+    }
+    if (next === detail.task.title) return;
+    try {
+      var updated = await request(
+        "POST",
+        "/api/writing/tasks/" + encodeURIComponent(detail.task.writing_id) + "/title",
+        { title: next }
+      );
+      state.writingDetail.task = updated.task;
+      state.writingTasks.forEach(function (item) {
+        if (item.writing_id === updated.task.writing_id) item.title = updated.task.title;
+      });
+      renderWritingEditor();
+    } catch (error) {
+      input.value = detail.task.title || "";
+      if (error.status !== 401) showToast("标题保存失败：" + error.message, "error");
+    }
+  }
+
+  function toggleWritingMode() {
+    state.writingMode = state.writingMode === "light" ? "formal" : "light";
+    renderWritingEditor();
+  }
+
+  function gotoWritingChat() {
+    var detail = state.writingDetail;
+    if (!detail) return;
+    var text = (detail.sections || []).map(function (item) { return item.content || ""; }).join("\n\n").trim();
+    var prompt = "我在写《" + (detail.task.title || "未命名文稿") + "》。\n\n" +
+      (text ? "当前正文：\n" + text.slice(0, 1200) + "\n\n" : "") +
+      "请帮我继续写一段，保持简洁、第一人称；先给建议，不要直接改我的文件。";
+    switchView("chat");
+    var input = $("prompt-input");
+    if (input) {
+      input.value = prompt;
+      input.focus();
+    }
+  }
+
+  function showWritingExports() {
+    switchView("files");
+    state.fileFilter.scope = "exports";
+    state.fileFilter.query = "";
+    document.querySelectorAll("#files-scope-filter .chip").forEach(function (chip) {
+      chip.classList.toggle("active", chip.dataset.scope === "exports");
+    });
+    var search = $("files-search-input");
+    if (search) search.value = "";
+    applyFileFilter();
+  }
+
   function updateHeader() {
     var title = $("conversation-title");
     var subtitle = $("conversation-subtitle");
@@ -2108,10 +2431,11 @@
 
   // ================= OD-UI-900 交互（视图切换/抽屉/面板/详情） =================
 
-  var VIEWS = ["chat", "tasks", "kb", "notes", "files"];
+  var VIEWS = ["chat", "tasks", "kb", "notes", "writing", "files"];
 
   function switchView(view) {
     if (VIEWS.indexOf(view) < 0) return;
+    if (state.currentView === "writing" && view !== "writing") flushWritingSave();
     state.currentView = view;
     VIEWS.forEach(function (v) {
       var section = $("view-" + v);
@@ -2131,10 +2455,12 @@
     if (view === "tasks" && !state.taskItemsLoaded) { loadTaskItems(); state.taskItemsLoaded = true; }
     if (view === "notes" && !state.worklogLoaded) { loadWorkRecords(); state.worklogLoaded = true; }
     if (view === "files" && !state.filesLoaded) { loadFilesOverview(); }
+    if (view === "writing" && !state.writingLoaded) { loadWriting(); }
     // 按需重渲染当前视图列表。
     if (view === "tasks") renderTaskItems();
     if (view === "kb") renderKnowledge(state.kbNotes);
     if (view === "notes") renderWorkRecords();
+    if (view === "writing") renderWritingShelf();
     applyModelCapsuleVisibility();
   }
 
@@ -2513,6 +2839,69 @@
     on("drawer-mask", "click", closeDrawer);
     on("detail-toggle", "click", toggleDetail);
     on("files-tab-button", "click", function () { switchView("files"); });
+    on("writing-start", "click", startWriting);
+    on("writing-new-button", "click", showWritingEntry);
+    on("writing-back", "click", showWritingEntry);
+    on("writing-mode-chip", "click", toggleWritingMode);
+    on("writing-ai-button", "click", gotoWritingChat);
+    on("writing-exports-link", "click", showWritingExports);
+    on("writing-export-button", "click", function () {
+      showWritingExports();
+      showToast("手机可下载已导出的文件；Word/PDF 生成请在桌面端完成。");
+    });
+    on("writing-notes-link", "click", function () {
+      switchView("notes");
+      showToast("挑一条随记，复制正文后回到写作。", "info");
+    });
+    var writingSeed = $("writing-seed");
+    if (writingSeed) {
+      writingSeed.addEventListener("keydown", function (event) {
+        if (event.key === "Enter" && !event.shiftKey && !event.isComposing) {
+          event.preventDefault();
+          startWriting();
+        }
+      });
+    }
+    var writingBody = $("writing-body");
+    if (writingBody) {
+      writingBody.addEventListener("input", function () {
+        var detail = state.writingDetail;
+        var section = writingActiveSection();
+        if (!detail || !section) return;
+        section.content = writingBody.value;
+        $("writing-words").textContent = writingWordCount(detail.sections) + " 字";
+        scheduleWritingSave();
+      });
+    }
+    var writingTitle = $("writing-title");
+    if (writingTitle) {
+      writingTitle.addEventListener("input", function () {
+        if (state.writingTitleTimer) clearTimeout(state.writingTitleTimer);
+        state.writingTitleTimer = setTimeout(function () {
+          state.writingTitleTimer = null;
+          saveWritingTitle();
+        }, 900);
+      });
+      writingTitle.addEventListener("blur", saveWritingTitle);
+      writingTitle.addEventListener("keydown", function (event) {
+        if (event.key === "Enter") writingTitle.blur();
+      });
+    }
+    var writingChapters = $("writing-chapters");
+    if (writingChapters) {
+      writingChapters.addEventListener("change", function () {
+        state.writingSectionNo = Number(writingChapters.value);
+        renderWritingEditor();
+      });
+    }
+    var writingNote = $("writing-save-note");
+    if (writingNote) {
+      writingNote.addEventListener("click", function () {
+        if (state.writingConflict && state.writingDetail) {
+          openWriting(state.writingDetail.task.writing_id);
+        }
+      });
+    }
     // 文件搜索（输入即筛，防抖 200ms）
     var filesSearch = $("files-search-input");
     if (filesSearch) {

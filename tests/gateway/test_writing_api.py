@@ -1,0 +1,146 @@
+"""移动端写作适配层测试：快速起稿、详情、草稿乐观锁与标题。"""
+
+from pathlib import Path
+
+import pytest
+
+from omnidesk_engine import gateway_writing
+from omnidesk_engine.web_gateway import resolve_route
+from .conftest import launch, make_config
+
+
+def test_quick_start_creates_compatible_files(tmp_path: Path) -> None:
+    detail = gateway_writing.quick_start(
+        tmp_path / "写作",
+        {"seed_text": "今天想复盘一次真实的项目交付。", "title": ""},
+        now=1_780_600_000.0,
+    )
+    writing_id = detail["task"]["writing_id"]
+    assert writing_id.startswith("w-")
+    assert detail["task"]["status"] == "写作中"
+    assert detail["task"]["quick_start"] is True
+    assert detail["outline"]["sections"][0]["heading"] == "正文"
+    assert detail["sections"] == [{"section_no": 1, "content": ""}]
+    task_raw = (tmp_path / "写作" / (writing_id + ".md")).read_text(encoding="utf-8")
+    assert 'schema: "omnidesk.writing.v1"' in task_raw
+    assert "quick_start: true" in task_raw
+    assert (tmp_path / "写作" / writing_id / "outline.md").is_file()
+    manifest = (tmp_path / "写作" / writing_id / "manifest.json").read_text(encoding="utf-8")
+    assert '"current_version": 0' in manifest
+
+
+def test_draft_save_and_optimistic_conflict(tmp_path: Path) -> None:
+    detail = gateway_writing.quick_start(tmp_path / "写作", {"seed_text": "想法"}, now=1_780_600_000.0)
+    writing_id = detail["task"]["writing_id"]
+    receipt = gateway_writing.save_draft(
+        tmp_path / "写作",
+        writing_id,
+        {"base_version": 0, "sections": [{"section_no": 1, "content": "第一段正文。"}]},
+    )
+    assert receipt["has_conflict"] is False
+    loaded = gateway_writing.task_detail(tmp_path / "写作", writing_id)
+    assert loaded["sections"][0]["content"] == "第一段正文。"
+    assert loaded["base_version"] == 0
+    with pytest.raises(gateway_writing.WritingConflictError):
+        gateway_writing.save_draft(
+            tmp_path / "写作",
+            writing_id,
+            {"base_version": 7, "sections": [{"section_no": 1, "content": "覆盖"}]},
+        )
+
+
+def test_draft_rejects_unknown_section(tmp_path: Path) -> None:
+    detail = gateway_writing.quick_start(tmp_path / "写作", {}, now=1_780_600_000.0)
+    writing_id = detail["task"]["writing_id"]
+    with pytest.raises(gateway_writing.WritingStoreError):
+        gateway_writing.save_draft(
+            tmp_path / "写作",
+            writing_id,
+            {"base_version": 0, "sections": [{"section_no": 9, "content": "越界"}]},
+        )
+
+
+def test_title_update_preserves_extension_fields(tmp_path: Path) -> None:
+    detail = gateway_writing.quick_start(tmp_path / "写作", {}, now=1_780_600_000.0)
+    writing_id = detail["task"]["writing_id"]
+    path = tmp_path / "写作" / (writing_id + ".md")
+    raw = path.read_text(encoding="utf-8")
+    raw = raw.replace("quick_start: true", "quick_start: true\nmodel_preference_provider: \"custom\"")
+    path.write_text(raw, encoding="utf-8")
+    updated = gateway_writing.update_title(tmp_path / "写作", writing_id, {"title": "新的标题"})
+    assert updated["task"]["title"] == "新的标题"
+    new_raw = path.read_text(encoding="utf-8")
+    assert 'model_preference_provider: "custom"' in new_raw
+    assert "| 编辑 | 标题" in new_raw
+
+
+def test_list_tasks_has_preview_and_words(tmp_path: Path) -> None:
+    detail = gateway_writing.quick_start(tmp_path / "写作", {}, now=1_780_600_000.0)
+    writing_id = detail["task"]["writing_id"]
+    gateway_writing.save_draft(
+        tmp_path / "写作",
+        writing_id,
+        {"base_version": 0, "sections": [{"section_no": 1, "content": "第一句。\n第二句。"}]},
+    )
+    listing = gateway_writing.list_tasks(tmp_path / "写作")
+    assert listing["broken"] == 0
+    assert listing["items"][0]["preview"].startswith("第一句。")
+    assert listing["items"][0]["words"] > 0
+
+
+def test_path_traversal_is_rejected(tmp_path: Path) -> None:
+    with pytest.raises(gateway_writing.WritingStoreError):
+        gateway_writing.task_detail(tmp_path / "写作", "../escape")
+
+
+def test_writing_routes_resolve() -> None:
+    assert resolve_route(["api", "writing", "tasks"]).kind == "writing-tasks"
+    assert resolve_route(["api", "writing", "quick-start"]).kind == "writing-quick-start"
+    route = resolve_route(["api", "writing", "tasks", "w-1-2-3"])
+    assert route is not None and route.kind == "writing-task"
+    route = resolve_route(["api", "writing", "tasks", "w-1-2-3", "draft"])
+    assert route is not None and route.kind == "writing-draft"
+    assert resolve_route(["api", "writing", "tasks", "../escape"]) is None
+
+
+def test_writing_http_flow(tmp_path, fake) -> None:
+    harness = launch(make_config(tmp_path), fake)
+    client = harness.client()
+    try:
+        assert client.login()[0] == 200
+        status, created, _ = client.request(
+            "POST", "/api/writing/quick-start", {"seed_text": "移动端想法"}
+        )
+        assert status == 200
+        writing_id = created["task"]["writing_id"]
+        status, listing, _ = client.request("GET", "/api/writing/tasks")
+        assert status == 200 and listing["items"][0]["writing_id"] == writing_id
+        status, detail, _ = client.request(
+            "GET", "/api/writing/tasks/" + writing_id
+        )
+        assert status == 200 and detail["base_version"] == 0
+        status, receipt, _ = client.request(
+            "POST",
+            "/api/writing/tasks/" + writing_id + "/draft",
+            {"base_version": 0, "sections": [{"section_no": 1, "content": "手机草稿"}]},
+        )
+        assert status == 200 and receipt["has_conflict"] is False
+        status, detail, _ = client.request(
+            "GET", "/api/writing/tasks/" + writing_id
+        )
+        assert detail["sections"][0]["content"] == "手机草稿"
+        status, payload, _ = client.request(
+            "POST",
+            "/api/writing/tasks/" + writing_id + "/draft",
+            {"base_version": 9, "sections": [{"section_no": 1, "content": "覆盖"}]},
+        )
+        assert status == 409 and payload["error"]["code"] == "CONFLICT"
+        assert payload["error"]["detail"]["current_version"] == 0
+        status, updated, _ = client.request(
+            "POST",
+            "/api/writing/tasks/" + writing_id + "/title",
+            {"title": "手机改题"},
+        )
+        assert status == 200 and updated["task"]["title"] == "手机改题"
+    finally:
+        harness.close()

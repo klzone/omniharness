@@ -4,8 +4,8 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>OmniDesk 远程工作台</title>
-  <link rel="stylesheet" href="/style.css?v=20261208a">
-  <script src="/app.js?v=20261208a" defer></script>
+  <link rel="stylesheet" href="/style.css?v=20261210a">
+  <script src="/app.js?v=20261210a" defer></script>
 </head>
 <body>
   <!-- 启动过渡视图：等待 /api/auth/csrf 确认身份，避免公网通道闪现或误停在 Token 表单 -->
@@ -57,6 +57,7 @@
         <button class="segment" data-view="tasks" type="button">任务</button>
         <button class="segment" data-view="kb" type="button">知识库</button>
         <button class="segment" data-view="notes" type="button">随记</button>
+        <button class="segment" data-view="writing" type="button">写作</button>
         <button class="segment" data-view="files" type="button">文件</button>
       </nav>
 
@@ -86,6 +87,7 @@
       <button class="segment" data-view="tasks" type="button">任务</button>
       <button class="segment" data-view="kb" type="button">知识库</button>
       <button class="segment" data-view="notes" type="button">随记</button>
+      <button class="segment" data-view="writing" type="button">写作</button>
       <button class="segment" data-view="files" type="button">文件</button>
     </nav>
 
@@ -231,6 +233,57 @@
           </div>
         </section>
 
+        <!-- ======== 写作视图（书房入口 + 单栏编辑） ======== -->
+        <section id="view-writing" class="view writing-view">
+          <header class="view-head writing-head">
+            <button id="writing-back" class="ghost sm" type="button" hidden>← 作品</button>
+            <h1 id="writing-view-title">写作</h1>
+            <span id="writing-save-state" class="view-meta" role="status"></span>
+            <button id="writing-new-button" class="round-btn accent" type="button" aria-label="新稿">+</button>
+          </header>
+
+          <div id="writing-entry" class="writing-entry">
+            <div class="writing-hero">
+              <h2>今天想写点什么？</h2>
+              <div class="writing-paper">
+                <textarea id="writing-seed" rows="4" placeholder="随便说说脑子里的念头、几个数字或感触，我们边聊边写…"></textarea>
+                <div class="writing-paper-foot">
+                  <span class="hint">Enter 开始 · Shift+Enter 换行</span>
+                  <button id="writing-start" class="btn-accent" type="button">开始</button>
+                </div>
+              </div>
+              <div class="writing-secondary">
+                <button id="writing-notes-link" class="quiet" type="button">从随记带入</button>
+                <span>·</span>
+                <button id="writing-exports-link" class="quiet" type="button">已导出文件</button>
+              </div>
+              <p class="writing-mode-line">轻写作模式 · 随笔 / 心得 / 复盘</p>
+            </div>
+            <div class="writing-shelf-wrap">
+              <div class="writing-shelf-head">
+                <span>最近作品</span>
+                <span id="writing-count" class="count">0</span>
+              </div>
+              <div id="writing-shelf" class="writing-shelf"></div>
+              <div id="writing-empty" class="side-empty" hidden>还没有稿件，写下第一句开始。</div>
+            </div>
+          </div>
+
+          <div id="writing-editor" class="writing-editor" hidden>
+            <input id="writing-title" class="writing-title-input" aria-label="稿件标题" autocomplete="off">
+            <div id="writing-idea" class="writing-idea" hidden></div>
+            <div class="writing-toolbar">
+              <button id="writing-mode-chip" class="chip" type="button">轻写作</button>
+              <select id="writing-chapters" class="session-category-select" aria-label="章节" hidden></select>
+              <span id="writing-words" class="view-meta">0 字</span>
+              <button id="writing-ai-button" class="ghost sm" type="button">去对话</button>
+              <button id="writing-export-button" class="ghost sm" type="button">导出</button>
+            </div>
+            <textarea id="writing-body" class="writing-body" placeholder="从这里开始写。空行分段。"></textarea>
+            <div id="writing-save-note" class="hint" role="status"></div>
+          </div>
+        </section>
+
         <!-- ======== 文件视图（搜索 + 筛选 + 分组网格） ======== -->
         <section id="view-files" class="view files-view">
           <header class="view-head files-head">
@@ -289,6 +342,7 @@
       <button class="tab" data-view="tasks" type="button"><span class="tab-icon">✓</span><span class="tab-label">任务</span></button>
       <button class="tab" data-view="kb" type="button"><span class="tab-icon">📚</span><span class="tab-label">知识库</span></button>
       <button class="tab" data-view="notes" type="button"><span class="tab-icon">✎</span><span class="tab-label">随记</span></button>
+      <button class="tab" data-view="writing" type="button"><span class="tab-icon">✍️</span><span class="tab-label">写作</span></button>
       <button class="tab" data-view="files" type="button"><span class="tab-icon">📁</span><span class="tab-label">文件</span></button>
     </nav>
   </div>

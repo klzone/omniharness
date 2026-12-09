@@ -66,6 +66,7 @@ from .gateway_kb import (
     vault_read,
     vault_search,
 )
+from . import gateway_writing
 from .gateway_tasks import (
     TaskStoreError,
     append_task_progress,
@@ -1085,6 +1086,10 @@ def resolve_route(segments: list[str]) -> Optional[_Route]:
         return _Route("files-upload", frozenset({"POST"}))
     if segments == ["api", "files", "download"]:
         return _Route("files-download", frozenset({"GET"}))
+    if segments == ["api", "writing", "tasks"]:
+        return _Route("writing-tasks", frozenset({"GET"}))
+    if segments == ["api", "writing", "quick-start"]:
+        return _Route("writing-quick-start", frozenset({"POST"}))
     if segments == ["api", "auth", "login"]:
         return _Route("login", frozenset({"POST"}))
     if segments == ["api", "auth", "csrf"]:
@@ -1142,6 +1147,20 @@ def resolve_route(segments: list[str]) -> Optional[_Route]:
             return _Route("task-cancel", frozenset({"POST"}), {"task_id": task_id})
         if action == "recover":
             return _Route("task-recover", frozenset({"POST"}), {"task_id": task_id})
+        return None
+    if len(segments) == 4 and segments[0] == "api" and segments[1] == "writing" and segments[2] == "tasks":
+        writing_id = segments[3]
+        if not gateway_writing._ID_RE.match(writing_id):
+            return None
+        return _Route("writing-task", frozenset({"GET"}), {"writing_id": writing_id})
+    if len(segments) == 5 and segments[0] == "api" and segments[1] == "writing" and segments[2] == "tasks":
+        writing_id = segments[3]
+        if not gateway_writing._ID_RE.match(writing_id):
+            return None
+        if segments[4] == "draft":
+            return _Route("writing-draft", frozenset({"POST"}), {"writing_id": writing_id})
+        if segments[4] == "title":
+            return _Route("writing-title", frozenset({"POST"}), {"writing_id": writing_id})
         return None
     if (
         len(segments) == 3
@@ -1675,6 +1694,52 @@ class GatewayRequestHandler(BaseHTTPRequestHandler):
         except TargetExistsError as exc:
             raise GatewayError(409, "CONFLICT", str(exc))
 
+    def _dispatch_writing(self, kind: str, body: Mapping[str, Any], route: Any) -> None:
+        root = resolve_scope_root(self.app.config.paths, "writing")
+        if root is None:
+            raise GatewayError(400, "invalid_argument", "写作域未配置")
+        try:
+            if kind == "writing-tasks":
+                self._send_json(200, gateway_writing.list_tasks(root))
+                return
+            if kind == "writing-quick-start":
+                gate_gateway_write_fields(
+                    self.app.config,
+                    (body.get("title"), body.get("document_type"), body.get("seed_text")),
+                )
+                self._send_json(200, gateway_writing.quick_start(root, body))
+                return
+            writing_id = str(route.args.get("writing_id") or "")
+            if kind == "writing-task":
+                self._send_json(200, gateway_writing.task_detail(root, writing_id))
+                return
+            if kind == "writing-draft":
+                sections = body.get("sections")
+                if not isinstance(sections, list):
+                    raise GatewayError(400, "invalid_argument", "sections 必须是数组")
+                gate_gateway_write_fields(
+                    self.app.config,
+                    [item.get("content") for item in sections if isinstance(item, dict)],
+                )
+                self._send_json(200, gateway_writing.save_draft(root, writing_id, body))
+                return
+            if kind == "writing-title":
+                gate_gateway_write_fields(self.app.config, (body.get("title"),))
+                self._send_json(200, gateway_writing.update_title(root, writing_id, body))
+                return
+        except gateway_writing.WritingConflictError as exc:
+            raise GatewayError(
+                409,
+                "CONFLICT",
+                str(exc),
+                detail={"current_version": exc.current_version},
+            )
+        except (gateway_writing.WritingStoreError, ValueError) as exc:
+            raise GatewayError(400, "invalid_argument", str(exc))
+        except FileNotFoundError as exc:
+            raise GatewayError(404, "NOT_FOUND", str(exc))
+        raise GatewayError(404, "NOT_FOUND", "写作路由不存在")
+
     def _dispatch_sync(self, kind: str, body: Mapping[str, Any], query: str) -> None:
         try:
             if kind == "sync-manifest":
@@ -1713,6 +1778,9 @@ class GatewayRequestHandler(BaseHTTPRequestHandler):
         session: Optional[Mapping[str, Any]],
     ) -> None:
         kind = route.kind
+        if kind.startswith("writing-"):
+            self._dispatch_writing(kind, body, route)
+            return
         if kind.startswith("sync-"):
             self._dispatch_sync(kind, body, query)
             return

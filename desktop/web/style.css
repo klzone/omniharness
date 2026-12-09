@@ -821,3 +821,103 @@ mark.file-hit {
   .files-sections { padding: 0 12px 12px; gap: 10px; }
   .files-section { max-height: 260px; }
 }
+
+/* ---------- 写作视图（OD-WT-900 移动端） ---------- */
+.writing-view { min-height: 0; }
+.writing-head { align-items: center; }
+.writing-head h1 { margin-right: auto; }
+.writing-entry {
+  flex: 1; min-height: 0; overflow-y: auto;
+  display: flex; flex-direction: column; gap: 24px;
+  padding: 16px 18px 24px;
+}
+.writing-hero {
+  width: min(680px, 100%); margin: 8px auto 0;
+  display: flex; flex-direction: column; align-items: center; gap: 14px;
+}
+.writing-hero h2 { font-size: 24px; font-weight: 700; color: var(--od-neu-ink); text-align: center; }
+.writing-paper {
+  width: 100%; padding: 16px 18px 12px;
+  border-radius: var(--od-radius-card); background: var(--od-neu-surface-high);
+  box-shadow: var(--od-shadow-raised);
+}
+.writing-paper textarea {
+  display: block; width: 100%; min-height: 118px; resize: vertical;
+  border: none; outline: none; background: transparent;
+  color: var(--od-neu-ink); font: inherit; font-size: 16px; line-height: 1.85;
+}
+.writing-paper textarea::placeholder { color: var(--od-neu-ink-3); }
+.writing-paper-foot {
+  display: flex; align-items: center; gap: 12px;
+  padding-top: 10px; border-top: 1px solid var(--od-neu-sunken-deep);
+}
+.writing-paper-foot .hint { flex: 1; min-width: 0; }
+.writing-paper-foot .btn-accent { width: auto; padding: 8px 22px; font-size: 14px; }
+.writing-secondary { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 5px; }
+.writing-secondary span { color: var(--od-neu-ink-3); font-size: 12px; }
+.writing-mode-line { color: var(--od-neu-ink-3); font-size: 12px; text-align: center; }
+.writing-shelf-wrap { width: min(900px, 100%); margin: 0 auto; display: flex; flex-direction: column; gap: 10px; }
+.writing-shelf-head {
+  display: flex; align-items: baseline; gap: 8px;
+  color: var(--od-neu-ink-2); font-size: 12.5px; letter-spacing: .06em;
+}
+.writing-shelf-head .count { margin-left: auto; }
+.writing-shelf { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 10px; }
+.writing-card {
+  display: flex; min-height: 120px; min-width: 0; flex-direction: column; gap: 7px;
+  padding: 14px; text-align: left; border-radius: var(--od-radius-card);
+  background: var(--od-neu-surface); box-shadow: var(--od-shadow-raised-sm);
+  transition: transform .12s, box-shadow .12s;
+}
+.writing-card:hover { transform: translateY(-1px); box-shadow: var(--od-shadow-raised); }
+.writing-card-title {
+  color: var(--od-neu-ink); font-size: 15px; font-weight: 650;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.writing-card-preview {
+  display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical;
+  overflow: hidden; flex: 1; color: var(--od-neu-ink-2); font-size: 12.5px; line-height: 1.65;
+}
+.writing-card-meta { color: var(--od-neu-ink-3); font-size: 11px; }
+
+.writing-editor {
+  flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 10px;
+  padding: 8px 18px 16px;
+}
+.writing-title-input {
+  flex: none; width: 100%; padding: 6px 2px; border: none; outline: none;
+  background: transparent; color: var(--od-neu-ink);
+  font: inherit; font-size: 22px; font-weight: 700; line-height: 1.35;
+}
+.writing-idea {
+  flex: none; max-height: 92px; overflow-y: auto;
+  padding: 8px 11px; border-radius: var(--od-radius-well);
+  background: var(--od-neu-sunken); box-shadow: var(--od-shadow-sunken);
+  color: var(--od-neu-ink-2); font-size: 12px; line-height: 1.7;
+}
+.writing-toolbar { flex: none; display: flex; align-items: center; gap: 9px; flex-wrap: wrap; }
+.writing-toolbar #writing-words { margin-left: auto; }
+.writing-toolbar .session-category-select { max-width: 190px; }
+.writing-body {
+  flex: 1; min-height: 220px; width: 100%; resize: none;
+  border: none; outline: none; border-radius: var(--od-radius-well);
+  background: var(--od-neu-surface-high); box-shadow: var(--od-shadow-raised-sm);
+  padding: 16px 18px; color: var(--od-neu-ink);
+  font: inherit; font-size: 16px; line-height: 1.9;
+}
+.writing-body:focus { box-shadow: var(--od-shadow-raised-sm), 0 0 0 2px rgba(162,78,44,.22); }
+.writing-save-note { flex: none; min-height: 16px; }
+.writing-save-note.error { color: #93000A; cursor: pointer; }
+
+@media (max-width: 767.98px) {
+  .writing-entry { padding: 10px 12px 18px; gap: 18px; }
+  .writing-hero h2 { font-size: 22px; }
+  .writing-paper { padding: 13px 14px 10px; }
+  .writing-shelf { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .writing-card { min-height: 108px; padding: 12px; }
+  .writing-card-preview { -webkit-line-clamp: 2; font-size: 12px; }
+  .writing-editor { padding: 6px 10px 12px; gap: 8px; }
+  .writing-title-input { font-size: 20px; }
+  .writing-body { padding: 13px 14px; font-size: 15.5px; }
+  .writing-toolbar .session-category-select { max-width: 140px; }
+}
