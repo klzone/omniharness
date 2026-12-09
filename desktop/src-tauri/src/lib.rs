@@ -4384,6 +4384,7 @@ fn writing_section_generate_impl(
     Ok(prompt)
 }
 
+#[allow(dead_code)]
 fn writing_section_confirm_impl(
     root: &std::path::Path,
     policy: &profile_rules::RulePolicy,
@@ -4850,6 +4851,7 @@ fn writing_review_impl(
     Ok(prompt)
 }
 
+#[allow(dead_code)]
 fn writing_review_apply_finding_impl(
     root: &std::path::Path,
     policy: &profile_rules::RulePolicy,

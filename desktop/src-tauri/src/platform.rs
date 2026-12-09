@@ -427,6 +427,7 @@ fn run_version(program: &str, args: &[&str]) -> Option<String> {
 }
 
 /// `v22.19.0` → 22。
+#[cfg(test)]
 fn node_major(version: &str) -> Option<u32> {
     version
         .trim()
@@ -628,6 +629,7 @@ fn spawn_opener(target: &str) -> Result<Child, String> {
 ///
 /// 独立成纯函数，macOS / Linux 上也能单测：目标必须原样作为一个参数传入，
 /// 不经过 `cmd /C start`（cmd 会展开 `%NAME%`，把进程环境变量拼进外发链接）。
+#[cfg(any(target_os = "windows", test))]
 fn windows_opener_argv(target: &str) -> (String, Vec<String>) {
     (
         "rundll32.exe".to_string(),

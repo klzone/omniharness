@@ -2139,3 +2139,9 @@ M desktop/src-tauri/src/model_settings.rs（阶段 A 并行改动，非本次）
 **文件事实：** 删除 engine/omnidesk_engine/knowledge_watcher.py（263 行）、engine/omnidesk_engine/tests/test_knowledge_watcher.py 与空 tests/__init__.py；全仓引用扫描确认除自身测试与文档外 0 生产调用。docs/PROJECT_ASSET_LEDGER.md 已移除模块行、功能行、依赖与数据表引用及 L-05 遗留项。
 
 **验证（exec fact）：** git status 仅含本次删除与文档修改；后续阶段一全量命令见 T3 记录。
+
+## OD-AUDIT-0278 阶段一 T2：清零 Rust 二进制 dead_code 告警（2026-12-09）
+
+**文件事实：** writing_section_confirm_impl 与 writing_review_apply_finding_impl 仅测试使用，加 #[allow(dead_code)]（lib.rs 源码扫描测试把首个 #[cfg(test)] 当作生产源前缀边界，不能用 cfg）；node_major 仅测试使用，加 #[cfg(test)]；windows_opener_argv 在 macOS 生产路径不调用，加 #[cfg(any(target_os = "windows", test))]。Tauri 命令签名与生产行为未变。
+
+**验证（exec fact）：** cd desktop/src-tauri 后 cargo check --bins --offline → EXIT=0，输出 0 warnings（Finished dev profile，45.47s）。

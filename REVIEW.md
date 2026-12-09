@@ -895,3 +895,8 @@
 - knowledge_watcher 删除前全仓引用仅自身单测与文档，无生产入口。
 - 模块、单测、空 tests 目录已删除；资产台账同步移除模块表、功能表、依赖表、数据表与 L-05。
 - 未触碰 runtime/ 与用户数据。
+
+## OD-AUDIT-0278 T2 验收（2026-12-09）
+
+- 4 条 dead_code 告警均通过条件编译收口，未改变任何生产函数行为或命令签名。
+- cargo check --bins --offline 实测 0 warnings、EXIT=0。
