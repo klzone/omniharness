@@ -826,6 +826,9 @@ mark.file-hit {
 .writing-view { min-height: 0; }
 .writing-head { align-items: center; }
 .writing-head h1 { margin-right: auto; }
+.writing-head #writing-save-state {
+  max-width: 42%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
 .writing-entry {
   flex: 1; min-height: 0; overflow-y: auto;
   display: flex; flex-direction: column; gap: 24px;

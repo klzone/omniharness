@@ -546,7 +546,6 @@ def quick_start(root: Path, body: dict[str, Any], now: Optional[float] = None) -
         "- %s | 迁移 | %s" % (stamp, QUICK_START_REASON),
         "- %s | 迁移 | %s" % (stamp, QUICK_START_REASON),
     ]
-    write_replace_atomically(_task_path(root, writing_id), render_task(fields, records).encode("utf-8"))
     directory = _document_dir(root, writing_id)
     directory.mkdir(parents=True, exist_ok=True)
     outline = {
@@ -575,6 +574,8 @@ def quick_start(root: Path, body: dict[str, Any], now: Optional[float] = None) -
         directory / MANIFEST_FILE,
         (json.dumps(manifest, ensure_ascii=False, indent=2) + "\n").encode("utf-8"),
     )
+    # 任务文件最后写入，作为「这份稿件已创建」的提交标记；中途失败只留下无主目录。
+    write_replace_atomically(_task_path(root, writing_id), render_task(fields, records).encode("utf-8"))
     return task_detail(root, writing_id)
 
 
