@@ -2225,3 +2225,11 @@ M desktop/src-tauri/src/model_settings.rs（阶段 A 并行改动，非本次）
 **文件事实：** 按 Eco 只读复核修复边界：切稿后旧草稿读取/保存结果丢弃；助手旧请求在每个 await 后校验稿件 ID，不再把旧稿回复、正文或检索结果写进新稿；生成章节覆盖已有正文时记录撤销快照；「问搭档」把引用上下文与实时选区分离，输入框聚焦不再清空引用；发送用同步 `busyRef` 防双击并发，入口想法确认发送后才消费；「替换选中段」使用选区精确区间；`defaultWritingMode` 修正多章分支并等待大纲归属匹配；书房入口改为默认稳定可见，「← 作品」回到书架，书架摘要读取全部章节并按稿件更新时间缓存；专注模式段落编辑器在外部正文更新时同步。
 
 **验证（exec fact）：** `npx tsc --noEmit` EXIT=0；`npm run test` 204 passed / 0 failed；`npm run build` EXIT=0（`WritingDesk` 315.53 kB，主包 846.96 kB 不变）；全部 `verify_writing_*` 通过（ui 50/50、094 153/153、editor 28/28、review 41/41、store 25/25、archive 23/23、export 29/29）；`verify_hardening_2043` 77/77、`verify_security_phase4` 43/43；cargo 未再改动。
+
+## OD-WT-900 移动端：Web 写作书房（2026-12-10）
+
+**文件事实：** 新增 `engine/omnidesk_engine/gateway_writing.py`，对既有写作文件做薄适配：任务列表、快速起稿、详情（任务/大纲/草稿）、草稿乐观锁保存、标题修改；只读写 `写作/<id>.md`、`outline.md`、`draft.json` 与只读 manifest，不复制 Rust 的版本、审校与导出引擎，不删除任何文件。`web_gateway.py` 新增 5 条 `/api/writing/*` 路由，写路径复用红线/阻断词闸门与原子替换。移动 Web 新增「写作」视图：书房大输入框、最近作品书架、单栏编辑、自动保存与冲突提示、标题编辑、轻写作/严肃材料切换、去对话预填上下文，以及已导出文件下载入口。
+
+**验证（exec fact）：** `PYTHONPATH=engine python3 -m pytest tests/gateway -q` → 206 passed；`node --check desktop/web/app.js` 通过；`verify_writing_mobile_900.py` 22/22；`verify_hardening_2043` 77/77、`verify_security_phase4` 43/43。另用临时 Playwright + mock Gateway 在 390×844 与 1280×820 实跑：进入写作、输入想法回车起稿、正文自动保存、模式切换、返回书架、重新打开稿件正文仍在，控制台 0 error；脚本与截图在 `/tmp`，未入库。
+
+**边界与未验证：** 移动端只编辑草稿，不生成版本快照，不执行事实核验/十维审校，也不生成 Word/PDF；定稿与四格式导出仍在桌面端完成，手机可下载已导出文件。真实手机/平板（含软键盘与 safe-area）与真实 Gateway + 真实写作数据的实机验收尚未完成。
