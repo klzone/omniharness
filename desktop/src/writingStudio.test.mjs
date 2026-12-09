@@ -21,6 +21,17 @@ test("流式 reply 支持未闭合 JSON、转义与代码围栏", () => {
   assert.equal(extractStreamingReply("纯文本回复"), "纯文本回复");
 });
 
+test("逐帧增量累积后与终态解析一致", () => {
+  const frames = ['{"reply":"先', "写一句", "，再写一句", '","action":null}'];
+  let raw = "";
+  const seen = [];
+  for (const frame of frames) {
+    raw += frame;
+    seen.push(extractStreamingReply(raw));
+  }
+  assert.deepEqual(seen, ["先", "先写一句", "先写一句，再写一句", "先写一句，再写一句"]);
+});
+
 test("seq 校验拒绝旧任务与乱序帧", () => {
   assert.equal(shouldAcceptTaskEvent("t1", "t1", 3, 2), true);
   assert.equal(shouldAcceptTaskEvent("t1", "t2", 3, 2), false);

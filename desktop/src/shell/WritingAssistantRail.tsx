@@ -6,8 +6,15 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 
-import { host, shell } from "../api";
-import { appendParagraphs, dropActionFor, type WritingMode } from "../writingStudioModel";
+import { host, onTaskEvent, shell } from "../api";
+import {
+  appendParagraphs,
+  dropActionFor,
+  extractStreamingReply,
+  shouldAcceptTaskEvent,
+  streamingFailure,
+  type WritingMode,
+} from "../writingStudioModel";
 import { WritingResearchPanel } from "./WritingResearchPanel";
 import {
   useWritingSubmitSettings,
@@ -416,6 +423,9 @@ export function WritingAssistantRail({
   const timerRef = useRef<number | null>(null);
   const mountedRef = useRef(true);
   const seedNonceRef = useRef(0);
+  const streamRawRef = useRef("");
+  const lastSeqRef = useRef(0);
+  const chatStreamRef = useRef(false);
 
   useEffect(() => {
     mountedRef.current = true;
@@ -425,6 +435,44 @@ export function WritingAssistantRail({
       onBusyChange?.(false);
     };
   }, [onBusyChange]);
+
+  // 逐字输出：只消费当前任务的 text_delta，seq 严格递增，旧任务帧直接丢弃。
+  useEffect(() => {
+    let unlisten: (() => void) | null = null;
+    let closed = false;
+    onTaskEvent((event) => {
+      if (
+        !shouldAcceptTaskEvent(
+          taskIdRef.current,
+          event.omni_task_id,
+          event.seq,
+          lastSeqRef.current,
+        )
+      ) {
+        return;
+      }
+      lastSeqRef.current = event.seq;
+      if (!chatStreamRef.current) return;
+      if (event.type !== "text_delta") return;
+      const delta = String((event.payload as { text?: unknown }).text ?? "");
+      if (!delta) return;
+      streamRawRef.current += delta;
+      const partial = extractStreamingReply(streamRawRef.current);
+      if (!partial) return;
+      setTurn((previous) =>
+        previous && previous.reply !== partial ? { ...previous, reply: partial } : previous,
+      );
+    }).then((fn) => {
+      if (closed) fn();
+      else unlisten = fn;
+    }).catch(() => {
+      // 浏览器预览没有 Tauri 事件桥；终态轮询仍能返回完整内容。
+    });
+    return () => {
+      closed = true;
+      unlisten?.();
+    };
+  }, []);
 
   useEffect(() => {
     if (focusSignal <= 0) return;
@@ -541,11 +589,17 @@ export function WritingAssistantRail({
     }
   }
 
-  async function modelCall(prompt: string, label: string): Promise<string> {
+  async function modelCall(prompt: string, label: string, streamToChat = false): Promise<string> {
+    chatStreamRef.current = streamToChat;
+    if (streamToChat) {
+      streamRawRef.current = "";
+      lastSeqRef.current = 0;
+    }
     beginRun(label);
     try {
       const raw = await runWritingPrompt(prompt, {
         settings: submitSettings,
+        shouldStop: () => stopRef.current,
         onTask: (taskId) => {
           taskIdRef.current = taskId;
         },
@@ -555,6 +609,7 @@ export function WritingAssistantRail({
       if (stopRef.current) throw new Error("已停止生成。");
       throw error;
     } finally {
+      chatStreamRef.current = false;
       endRun();
     }
   }
@@ -587,7 +642,7 @@ export function WritingAssistantRail({
         user_text: text,
       });
       await appendMessage({ role: "user", text });
-      const raw = await modelCall(prepared.prompt, "回复中");
+      const raw = await modelCall(prepared.prompt, "回复中", true);
       const parsed = await parseModelOutput(raw);
       setTurn({ user: text, reply: parsed.reply, actionName: parsed.action?.name ?? null, error: null });
       await appendMessage({
@@ -603,7 +658,13 @@ export function WritingAssistantRail({
     } catch (error) {
       const message = errText(error);
       if (isMissingCommand(message)) setDegraded(true);
-      setTurn({ user: text, reply: "", actionName: null, error: message });
+      const failure = streamingFailure(extractStreamingReply(streamRawRef.current), message);
+      setTurn({
+        user: text,
+        reply: failure.reply,
+        actionName: null,
+        error: failure.error,
+      });
     }
   }
 
@@ -1264,7 +1325,11 @@ export function WritingAssistantRail({
                       <p>{visibleTurn.user}</p>
                     </article>
                     {visibleTurn.reply ? (
-                      <article className="wd-assist-msg is-assistant" data-writing-assistant-message="assistant">
+                      <article
+                        className="wd-assist-msg is-assistant"
+                        data-writing-assistant-message="assistant"
+                        data-writing-assistant-streaming={run ? "" : undefined}
+                      >
                         <span className="wd-assist-msg-role">助手</span>
                         <p>{visibleTurn.reply}</p>
                         {visibleTurn.actionName ? (

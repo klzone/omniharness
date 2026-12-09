@@ -2194,3 +2194,9 @@ M desktop/src-tauri/src/model_settings.rs（阶段 A 并行改动，非本次）
 **文件事实：** 新增前端 `writingMode: "light" | "formal"`，`quick_start` 稿件默认轻写作，含素材包或多章大纲的稿件默认严肃材料；同一稿件内保留用户手动选择。轻写作顶栏收敛为「← 作品 / 可编辑标题 / 保存状态 / 专注 / 导出 / ⋯」，底栏为「字数 / 约 N 分钟 / 模式芯片 / 模型芯片」，隐藏流程条、章节版本标签、左栏目录与审校页签；严肃材料保留大纲、素材、核验、十维审校、风格与归档全部入口。底栏模式芯片与「⋯」菜单均可无损切换。
 
 **验证（exec fact）：** `npx tsc --noEmit` EXIT=0；`npm run test` 203 passed / 0 failed；`npm run build` EXIT=0；`verify_writing_ui_610.py` 48/48（新增双模式断言）；`verify_writing_094` 153/153、`verify_writing_editor_611` 28/28、`verify_writing_review_612` 41/41、`verify_writing_store_601` 25/25、`verify_writing_archive_614` 23/23、`verify_writing_export_613` 29/29。
+
+## OD-WT-900 阶段二 W4：写作助手流式输出（2026-12-09）
+
+**文件事实：** `WritingAssistantRail` 订阅 `onTaskEvent` 的 `text_delta`，按 `omni_task_id` 与严格递增 `seq` 过滤旧任务/乱序帧；`extractStreamingReply` 从未闭合 JSON 中逐字提取 `reply` 渲染，终态仍以宿主校验结果为准。仅聊天回复进入流式通道，生成大纲/章节/简报等内部动作不会污染对话。取消与失败保留已输出片段并标注「已中止 / 生成失败」，历史 jsonl 只在成功后追加。`writingStudio.test.mjs` 新增逐帧累积用例，取消/失败与 seq 校验均有单测。
+
+**验证（exec fact）：** `npx tsc --noEmit` EXIT=0；`npm run test` 204 passed / 0 failed；`npm run build` EXIT=0；`verify_writing_ui_610.py` 49/49（新增流式断言）；`verify_writing_094` 153/153、`verify_writing_editor_611` 28/28、`verify_writing_review_612` 41/41、`verify_writing_store_601` 25/25、`verify_writing_archive_614` 23/23、`verify_writing_export_613` 29/29。

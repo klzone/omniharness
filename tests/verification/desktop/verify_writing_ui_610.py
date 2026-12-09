@@ -411,6 +411,16 @@ def main() -> int:
         "轻写作/严肃材料双模式：轻写作收敛顶栏底栏，严肃材料保留全部流程与侧栏",
     )
     check(
+        "canvas_assistant_streaming",
+        "onTaskEvent" in assistant_rail
+        and "shouldAcceptTaskEvent" in assistant_rail
+        and "extractStreamingReply" in assistant_rail
+        and "streamingFailure" in assistant_rail
+        and 'data-writing-assistant-streaming={run ? "" : undefined}' in assistant_rail
+        and "host.cancelTask" in assistant_rail,
+        "助手对话逐字流式渲染，seq 防串台，取消/失败保留片段",
+    )
+    check(
         "canvas_selection_verify_card",
         'data-writing-selection-verify=""' in desk
         and "data-writing-selection-verdict=" in desk
