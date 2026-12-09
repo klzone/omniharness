@@ -88,6 +88,13 @@ export function ProjectMaintenance({
   const [projectStart, setProjectStart] = useState("");
   const [projectEnd, setProjectEnd] = useState("");
   const [projectError, setProjectError] = useState<string | null>(null);
+  const [editProjectOpen, setEditProjectOpen] = useState(false);
+  const [editName, setEditName] = useState("");
+  const [editGoal, setEditGoal] = useState("");
+  const [editStatus, setEditStatus] = useState<ProjectStatus>("进行中");
+  const [editStart, setEditStart] = useState("");
+  const [editEnd, setEditEnd] = useState("");
+  const [editError, setEditError] = useState<string | null>(null);
 
   const [addTaskOpen, setAddTaskOpen] = useState(false);
   const [addMode, setAddMode] = useState<"existing" | "new">("existing");
@@ -103,16 +110,17 @@ export function ProjectMaintenance({
 
   /** OD-UI-900：两个弹层都支持 Escape 关闭。 */
   useEffect(() => {
-    if (!newProjectOpen && !addTaskOpen) return;
+    if (!newProjectOpen && !addTaskOpen && !editProjectOpen) return;
     const onKey = (event: KeyboardEvent) => {
       if (event.key === "Escape") {
         setNewProjectOpen(false);
         setAddTaskOpen(false);
+        setEditProjectOpen(false);
       }
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [newProjectOpen, addTaskOpen]);
+  }, [newProjectOpen, addTaskOpen, editProjectOpen]);
 
   useEffect(() => {
     let alive = true;
@@ -271,6 +279,43 @@ export function ProjectMaintenance({
       announce({ kind: "ok", text: "已新建项目「" + created.name + "」。" });
     } catch (e) {
       setProjectError(errText(e));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  function openEditProject(project: ProjectInfo) {
+    setEditName(project.name);
+    setEditGoal(project.goal || "");
+    setEditStatus(project.status);
+    setEditStart(project.start || "");
+    setEditEnd(project.end || "");
+    setEditError(null);
+    setEditProjectOpen(true);
+  }
+
+  async function saveProject() {
+    if (!selectedProject || busy) return;
+    const name = editName.trim();
+    if (!name) {
+      setEditError("项目名称必填。");
+      return;
+    }
+    setBusy(true);
+    setEditError(null);
+    try {
+      await shell.projectUpdate(selectedProject.project_id, {
+        name,
+        goal: editGoal.trim(),
+        status: editStatus,
+        start: editStart,
+        end: editEnd,
+      });
+      setEditProjectOpen(false);
+      refresh();
+      announce({ kind: "ok", text: "项目「" + name + "」已更新。" });
+    } catch (e) {
+      setEditError(errText(e));
     } finally {
       setBusy(false);
     }
@@ -453,6 +498,16 @@ export function ProjectMaintenance({
               >
                 {shortDate(selectedProject.start)} → {shortDate(selectedProject.end)}
               </span>
+              <button
+                type="button"
+                onClick={() => openEditProject(selectedProject)}
+                className={"flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-[color:var(--od-neu-ink-2)] " + NEU_TILE}
+                data-project-edit=""
+                aria-label={"编辑项目 " + selectedProject.name}
+                data-hover-hint="编辑项目"
+              >
+                <Icon name="edit" className="h-3.5 w-3.5" />
+              </button>
               <button
                 type="button"
                 onClick={() => {
@@ -651,6 +706,96 @@ export function ProjectMaintenance({
                 className="rounded-full bg-[color:var(--od-neu-accent)] px-5 py-2 text-[11.5px] font-medium text-white shadow-[var(--od-neu-raise-1)] disabled:opacity-50"
               >
                 {busy ? "创建中…" : "创建项目"}
+              </button>
+            </div>
+          </div>
+        </div>
+      ) : null}
+
+      {editProjectOpen ? (
+        <div className="pj-modal-overlay fixed inset-0 z-50 flex items-center justify-center px-4" role="presentation" onClick={() => setEditProjectOpen(false)}>
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-label="编辑项目"
+            onClick={(event) => event.stopPropagation()}
+            className="wr-dialog w-full max-w-[460px] p-5"
+            data-project-dialog="edit"
+          >
+            <h3 className="text-[14px] font-semibold text-on-surface">编辑项目</h3>
+            <div className="mt-3 flex flex-col gap-3">
+              <label className="block">
+                <span className="block pb-1 text-[10.5px] text-[color:var(--od-neu-ink-3)]">名称</span>
+                <input
+                  value={editName}
+                  onChange={(event) => setEditName(event.target.value)}
+                  className={"h-9 w-full rounded-full px-3 text-[11.5px] text-[color:var(--od-neu-ink)] " + NEU_INSET}
+                  data-project-edit-name=""
+                />
+              </label>
+              <label className="block">
+                <span className="block pb-1 text-[10.5px] text-[color:var(--od-neu-ink-3)]">目标</span>
+                <textarea
+                  value={editGoal}
+                  onChange={(event) => setEditGoal(event.target.value)}
+                  rows={3}
+                  className={"w-full resize-none rounded-xl px-3 py-2 text-[11.5px] text-[color:var(--od-neu-ink)] " + NEU_INSET}
+                />
+              </label>
+              <div className="grid grid-cols-2 gap-3">
+                <label className="block">
+                  <span className="block pb-1 text-[10.5px] text-[color:var(--od-neu-ink-3)]">开始日期</span>
+                  <input
+                    type="date"
+                    value={editStart}
+                    onChange={(event) => setEditStart(event.target.value)}
+                    className={"h-9 w-full rounded-full px-3 text-[11.5px] text-[color:var(--od-neu-ink)] " + NEU_INSET}
+                  />
+                </label>
+                <label className="block">
+                  <span className="block pb-1 text-[10.5px] text-[color:var(--od-neu-ink-3)]">结束日期</span>
+                  <input
+                    type="date"
+                    value={editEnd}
+                    onChange={(event) => setEditEnd(event.target.value)}
+                    className={"h-9 w-full rounded-full px-3 text-[11.5px] text-[color:var(--od-neu-ink)] " + NEU_INSET}
+                  />
+                </label>
+              </div>
+              <label className="block">
+                <span className="block pb-1 text-[10.5px] text-[color:var(--od-neu-ink-3)]">状态</span>
+                <select
+                  value={editStatus}
+                  onChange={(event) => setEditStatus(event.target.value as ProjectStatus)}
+                  className={"h-9 w-full rounded-full px-3 text-[11.5px] text-[color:var(--od-neu-ink)] " + NEU_INSET}
+                >
+                  {STATUSES.map((status) => (
+                    <option key={status} value={status}>
+                      {status}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              {editError ? (
+                <p className="rounded-xl bg-error-container/70 px-3 py-2 text-[11px] text-on-error-container">{editError}</p>
+              ) : null}
+            </div>
+            <div className="mt-4 flex justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setEditProjectOpen(false)}
+                className={"rounded-full px-4 py-2 text-[11.5px] text-[color:var(--od-neu-ink-2)] " + NEU_TILE}
+              >
+                取消
+              </button>
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => void saveProject()}
+                className="rounded-full bg-[color:var(--od-neu-accent)] px-5 py-2 text-[11.5px] font-medium text-white shadow-[var(--od-neu-raise-1)] disabled:opacity-50"
+                data-project-edit-save=""
+              >
+                {busy ? "保存中…" : "保存修改"}
               </button>
             </div>
           </div>

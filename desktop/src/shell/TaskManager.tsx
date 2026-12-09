@@ -2395,6 +2395,23 @@ function localClock(iso: string): string {
   return `${pad(date.getHours())}:${pad(date.getMinutes())}`;
 }
 
+/** ISO 时间 → datetime-local 输入值（本地时区，分钟精度）。 */
+function localInputValue(iso: string): string {
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return "";
+  const pad = (n: number) => String(n).padStart(2, "0");
+  return (
+    date.getFullYear() + "-" + pad(date.getMonth() + 1) + "-" + pad(date.getDate()) +
+    "T" + pad(date.getHours()) + ":" + pad(date.getMinutes())
+  );
+}
+
+/** datetime-local 输入值 → 带本地时区的 ISO。 */
+function localInputIso(value: string): string {
+  const date = new Date(value);
+  return Number.isNaN(date.getTime()) ? "" : date.toISOString();
+}
+
 function todayKey(): string {
   const date = new Date();
   const pad = (n: number) => String(n).padStart(2, "0");
@@ -2429,6 +2446,12 @@ function SchedulePlanner({
   const [error, setError] = useState<string | null>(null);
   const [tick, setTick] = useState(0);
   const [busy, setBusy] = useState(false);
+  const [adjustTarget, setAdjustTarget] = useState<ScheduleEntryView | null>(null);
+  const [adjustStart, setAdjustStart] = useState("");
+  const [adjustEnd, setAdjustEnd] = useState("");
+  const [adjustReason, setAdjustReason] = useState("");
+  const [adjustError, setAdjustError] = useState<string | null>(null);
+  const [cancelTarget, setCancelTarget] = useState<ScheduleEntryView | null>(null);
 
   useEffect(() => {
     let alive = true;
@@ -2480,6 +2503,70 @@ function SchedulePlanner({
       setTick((n) => n + 1);
     } catch (e) {
       onNotice({ kind: "err", text: errText(e) });
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  function openAdjust(entry: ScheduleEntryView) {
+    setAdjustTarget(entry);
+    setAdjustStart(localInputValue(entry.start_at));
+    setAdjustEnd(localInputValue(entry.end_at));
+    setAdjustReason(entry.adjustment_reason || "");
+    setAdjustError(null);
+  }
+
+  async function saveAdjust() {
+    if (!adjustTarget || busy) return;
+    const start = localInputIso(adjustStart);
+    const end = localInputIso(adjustEnd);
+    if (!start || !end) {
+      setAdjustError("开始与结束时间必填。");
+      return;
+    }
+    const reason = adjustReason.trim();
+    if (!reason) {
+      setAdjustError("调整排期必须填写理由。");
+      return;
+    }
+    setBusy(true);
+    setAdjustError(null);
+    try {
+      await shell.scheduleAdjust(adjustTarget.id, start, end, reason);
+      onNotice({ kind: "ok", text: "排期已调整。" });
+      setAdjustTarget(null);
+      setTick((n) => n + 1);
+    } catch (e) {
+      setAdjustError(errText(e));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function lockEntry(id: string) {
+    setBusy(true);
+    try {
+      await shell.scheduleLock(id);
+      onNotice({ kind: "ok", text: "排期已锁定。" });
+      setTick((n) => n + 1);
+    } catch (e) {
+      onNotice({ kind: "err", text: errText(e) });
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function cancelEntry() {
+    if (!cancelTarget || busy) return;
+    setBusy(true);
+    try {
+      await shell.scheduleCancel(cancelTarget.id);
+      onNotice({ kind: "ok", text: "排期已取消。" });
+      setCancelTarget(null);
+      setTick((n) => n + 1);
+    } catch (e) {
+      onNotice({ kind: "err", text: errText(e) });
+      setCancelTarget(null);
     } finally {
       setBusy(false);
     }
@@ -2601,14 +2688,48 @@ function SchedulePlanner({
                               <span className="mono text-[10px] text-outline">{localClock(entry.start_at)}</span>
                               <span className="min-w-0 flex-1 truncate text-on-surface">{task?.title ?? entry.task_id}</span>
                               <span className="mono text-[10px] text-outline">{entry.duration}m</span>
+                              {entry.is_locked ? (
+                                <span className="rounded-full bg-[color:var(--od-neu-sunken)] px-2 py-0.5 text-[9.5px] text-[color:var(--od-neu-ink-3)]" data-schedule-locked="">
+                                  已锁定
+                                </span>
+                              ) : null}
                               {entry.status === "已建议" ? (
                                 <button
                                   className="rounded-full border border-outline-variant/50 px-2 py-0.5 text-[10px] hover:bg-white"
                                   disabled={busy}
                                   onClick={() => void confirmEntry(entry.id)}
+                                  data-schedule-confirm={entry.id}
                                 >
                                   确认
                                 </button>
+                              ) : null}
+                              {!entry.is_locked ? (
+                                <>
+                                  <button
+                                    className="rounded-full border border-outline-variant/50 px-2 py-0.5 text-[10px] hover:bg-white"
+                                    disabled={busy}
+                                    onClick={() => void lockEntry(entry.id)}
+                                    data-schedule-lock={entry.id}
+                                  >
+                                    锁定
+                                  </button>
+                                  <button
+                                    className="rounded-full border border-outline-variant/50 px-2 py-0.5 text-[10px] hover:bg-white"
+                                    disabled={busy}
+                                    onClick={() => openAdjust(entry)}
+                                    data-schedule-adjust={entry.id}
+                                  >
+                                    调整
+                                  </button>
+                                  <button
+                                    className="rounded-full border border-outline-variant/50 px-2 py-0.5 text-[10px] text-error hover:bg-white"
+                                    disabled={busy}
+                                    onClick={() => setCancelTarget(entry)}
+                                    data-schedule-cancel={entry.id}
+                                  >
+                                    取消
+                                  </button>
+                                </>
                               ) : null}
                             </div>
                           );
@@ -2699,6 +2820,87 @@ function SchedulePlanner({
           </div>
         )}
       </div>
+
+      {adjustTarget ? (
+        <div className="pj-modal-overlay fixed inset-0 z-50 flex items-center justify-center px-4" role="presentation" onClick={() => setAdjustTarget(null)}>
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-label="调整排期"
+            onClick={(event) => event.stopPropagation()}
+            className="wr-dialog w-full max-w-[440px] p-5"
+            data-schedule-adjust-dialog=""
+          >
+            <h3 className="text-[14px] font-semibold text-on-surface">调整排期</h3>
+            <p className="mt-1 text-[10.5px] text-outline">
+              {taskMap.get(adjustTarget.task_id)?.title ?? adjustTarget.task_id}
+            </p>
+            <div className="mt-3 flex flex-col gap-3">
+              <label className="block">
+                <span className="block pb-1 text-[10.5px] text-outline">开始时间</span>
+                <input
+                  type="datetime-local"
+                  value={adjustStart}
+                  onChange={(event) => setAdjustStart(event.target.value)}
+                  className="h-9 w-full rounded-full bg-[color:var(--od-neu-sunken)] px-3 text-[11.5px] text-[color:var(--od-neu-ink)] shadow-[var(--od-neu-inset-1)]"
+                  data-schedule-adjust-start=""
+                />
+              </label>
+              <label className="block">
+                <span className="block pb-1 text-[10.5px] text-outline">结束时间</span>
+                <input
+                  type="datetime-local"
+                  value={adjustEnd}
+                  onChange={(event) => setAdjustEnd(event.target.value)}
+                  className="h-9 w-full rounded-full bg-[color:var(--od-neu-sunken)] px-3 text-[11.5px] text-[color:var(--od-neu-ink)] shadow-[var(--od-neu-inset-1)]"
+                  data-schedule-adjust-end=""
+                />
+              </label>
+              <label className="block">
+                <span className="block pb-1 text-[10.5px] text-outline">调整理由（必填）</span>
+                <textarea
+                  value={adjustReason}
+                  onChange={(event) => setAdjustReason(event.target.value)}
+                  rows={2}
+                  className="w-full resize-none rounded-xl bg-[color:var(--od-neu-sunken)] px-3 py-2 text-[11.5px] text-[color:var(--od-neu-ink)] shadow-[var(--od-neu-inset-1)]"
+                  data-schedule-adjust-reason=""
+                />
+              </label>
+              {adjustError ? (
+                <p className="rounded-xl bg-error-container/70 px-3 py-2 text-[11px] text-on-error-container">{adjustError}</p>
+              ) : null}
+            </div>
+            <div className="mt-4 flex justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setAdjustTarget(null)}
+                className="rounded-full bg-[color:var(--od-neu-surface)] px-4 py-2 text-[11.5px] text-[color:var(--od-neu-ink-2)] shadow-[var(--od-neu-raise-1)]"
+              >
+                取消
+              </button>
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => void saveAdjust()}
+                className="rounded-full bg-[color:var(--od-neu-accent)] px-5 py-2 text-[11.5px] font-medium text-white shadow-[var(--od-neu-raise-1)] disabled:opacity-50"
+                data-schedule-adjust-save=""
+              >
+                {busy ? "调整中…" : "保存调整"}
+              </button>
+            </div>
+          </div>
+        </div>
+      ) : null}
+
+      <ConfirmDialog
+        open={Boolean(cancelTarget)}
+        title="取消这条排期？"
+        description={"「" + (cancelTarget ? taskMap.get(cancelTarget.task_id)?.title ?? cancelTarget.task_id : "") + "」取消后不再占用当日容量。"}
+        confirmLabel="取消排期"
+        onConfirm={() => void cancelEntry()}
+        onCancel={() => setCancelTarget(null)}
+        testId="schedule-cancel-confirm"
+      />
     </section>
   );
 }
