@@ -403,6 +403,23 @@ def main() -> int:
         and "assistantResearchTick" in desk,
         "入口页「带入内容」接来源面板，「专题研究」切右栏研究页签",
     )
+    check(
+        "canvas_study_entry",
+        'data-writing-study=""' in desk
+        and 'data-writing-quick-seed=""' in desk
+        and 'data-writing-blank-paper=""' in desk
+        and 'data-writing-formal-entry=""' in desk
+        and 'data-writing-shelf=""' in desk
+        and "data-writing-shelf-card={item.writing_id}" in desk
+        and "今天想写点什么" in desk
+        and "seedPrompt" in desk
+        and "onSeedConsumed" in desk
+        and "firstSentence" in desk
+        and "relativeTime" in desk
+        and ".wd-study-paper" in theme
+        and ".wd-shelf-grid" in theme,
+        "书房入口：灵感大输入框、轻次入口与作品书架",
+    )
     research_panel_path = SRC / "shell" / "WritingResearchPanel.tsx"
     research_panel = (
         research_panel_path.read_text(encoding="utf-8")

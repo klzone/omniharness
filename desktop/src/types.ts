@@ -1794,6 +1794,8 @@ export interface WritingTask {
   updated_at: string;
   /** 状态记录只追加；不落 frontmatter。 */
   status_records: WritingStatusRecord[];
+  /** 空白快速起稿创建；旧文件缺省 false。 */
+  quick_start?: boolean;
   /** 本稿件模型偏好（OD-WT-812）；空表示跟随引擎当前路由。 */
   model_preference?: WritingModelPreference | null;
 }

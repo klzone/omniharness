@@ -74,6 +74,9 @@ export interface WritingAssistantRailProps {
   selectionText: string | null;
   collapsed: boolean;
   focusSignal: number;
+  /** 书房入口把首段想法交给搭档，只消费一次。 */
+  seedPrompt?: { text: string; nonce: number } | null;
+  onSeedConsumed?: () => void;
   /** 入口页「专题研究」把右栏直接切到研究页签。 */
   researchSignal?: number;
   onToggle: () => void;
@@ -362,6 +365,8 @@ export function WritingAssistantRail({
   selectionText,
   collapsed,
   focusSignal,
+  seedPrompt = null,
+  onSeedConsumed,
   onToggle,
   researchSignal = 0,
   onApplySection,
@@ -400,6 +405,7 @@ export function WritingAssistantRail({
   const stopRef = useRef(false);
   const timerRef = useRef<number | null>(null);
   const mountedRef = useRef(true);
+  const seedNonceRef = useRef(0);
 
   useEffect(() => {
     mountedRef.current = true;
@@ -416,6 +422,17 @@ export function WritingAssistantRail({
     const frame = requestAnimationFrame(() => inputRef.current?.focus());
     return () => cancelAnimationFrame(frame);
   }, [focusSignal]);
+
+  // 书房入口的首段想法：打开稿件后自动发出一次，之后仍走同一套对话与历史。
+  useEffect(() => {
+    if (!seedPrompt || seedPrompt.nonce === seedNonceRef.current) return;
+    seedNonceRef.current = seedPrompt.nonce;
+    setTab("chat");
+    void send(seedPrompt.text);
+    onSeedConsumed?.();
+    // 只在入口交接时触发；sectionNo 稍后加载不重复发送。
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [seedPrompt, writingId]);
 
   useEffect(() => {
     if (researchSignal <= 0) return;
@@ -542,10 +559,10 @@ export function WritingAssistantRail({
     return { reply: stripFence(raw), action: null };
   }
 
-  async function send() {
-    const text = input.trim();
+  async function send(textOverride?: string) {
+    const text = (textOverride ?? input).trim();
     if (!text || run || degraded) return;
-    setInput("");
+    if (textOverride === undefined) setInput("");
     setTurn({ user: text, reply: "", actionName: null, error: null });
     try {
       const prepared = await shell.writingAssistantPrompt({

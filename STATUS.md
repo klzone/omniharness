@@ -2174,3 +2174,11 @@ M desktop/src-tauri/src/model_settings.rs（阶段 A 并行改动，非本次）
 ## OD-AUDIT-0278 阶段一发布完成（2026-12-09）
 
 **发布事实：** Release workflow run 48315593646 全部成功（meta/test/macos/windows/publish）；GitHub Release v0.2.78 已生成，资产 3 个：OmniDesk_0.2.78_universal.dmg、OmniDesk_0.2.78_x64-setup.exe、SHA256SUMS.txt。
+
+## OD-WT-900 阶段二 W1：书房入口重构（2026-12-09）
+
+**动工前同类产品检索（screenshots-design-inspiration MCP 可用）：** Craft 用单一稿纸与极简工具栏让内容占据中心；Claude Design 多栏画布把工具收进窄边栏；ChatGPT Web 用一个输入框完成破冰。借鉴：入口只留一个大输入框与一行轻动作，正文区去工具化，搭档常驻右栏但退居侧栏。
+
+**文件事实：** `WritingDesk.tsx` 空态三张流程卡替换为「今天想写点什么？」暖纸输入框；回车/「开始」调用既有 `writingQuickStart`，有想法时经 `seedPrompt` 交给 `WritingAssistantRail` 自动发出首轮对话；`从随记/对话带入` 打开既有 sources 抽屉，`联网查资料` 走既有 `openResearch`，`空白纸直接写` 零延迟建空稿。底部最近稿件改为 6 张作品书架卡，首句摘录来自草稿或首章正文，轻写作卡不显示工程状态词。新增纯逻辑模块 `desktop/src/writingStudioModel.ts` 与 6 项单测；`types.ts` 补 `quick_start` 字段（与 Rust 既有序列化一致，无后端改动）。
+
+**验证（exec fact）：** `npx tsc --noEmit` EXIT=0；`npm run test` 203 passed / 0 failed；`npm run build` EXIT=0，`WritingDesk` 仍为独立 303.42 kB chunk；`verify_writing_ui_610.py` 45/45（新增 `canvas_study_entry` 断言）；`verify_writing_094` 153/153、`verify_writing_editor_611` 28/28、`verify_writing_review_612` 41/41、`verify_writing_store_601` 25/25、`verify_writing_archive_614` 23/23。

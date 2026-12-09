@@ -59,6 +59,7 @@ import {
   writingCanvasWords,
   type WritingSaveState,
 } from "./WritingCanvas";
+import { firstSentence, relativeTime } from "../writingStudioModel";
 
 const ACTIVE_KEY = "omnidesk.writing.active.v1";
 /** 首页写作场景「带入写作」留下的来源文本，写作页挂载时一次消费。 */
@@ -1749,10 +1750,13 @@ export function WritingDesk({
   const [stageMenuOpen, setStageMenuOpen] = useState(false);
   const [moreOpen, setMoreOpen] = useState(false);
   const [titleDraft, setTitleDraft] = useState("");
-  const [quickStartOpen, setQuickStartOpen] = useState(false);
   const [quickSeed, setQuickSeed] = useState("");
   const [quickBusy, setQuickBusy] = useState(false);
   const [quickError, setQuickError] = useState<string | null>(null);
+  const [seedPrompt, setSeedPrompt] = useState<{ text: string; nonce: number } | null>(null);
+  const [shelfPreviews, setShelfPreviews] = useState<
+    Record<string, { excerpt: string; words: number }>
+  >({});
   const [modelScope, setModelScope] = useState<WritingModelScope>("task");
   const [modelRoutes, setModelRoutes] = useState<ModelRouteGroup[]>([]);
   const [modelCatalog, setModelCatalog] = useState<EngineModelCatalog | null>(null);
@@ -1900,6 +1904,58 @@ export function WritingDesk({
   }, [tasks, writingId, listLoading]);
 
   const activeWritingId = task?.writing_id ?? null;
+
+  // 书房入口的作品书架：只读已打开的稿件正文做首句摘录，不在前端伪造摘要。
+  useEffect(() => {
+    if (task || tasks.length === 0) {
+      setShelfPreviews({});
+      return;
+    }
+    let alive = true;
+    const recent = [...tasks]
+      .sort((left, right) => right.updated_at.localeCompare(left.updated_at))
+      .slice(0, 6);
+    void (async () => {
+      const entries = await Promise.all(
+        recent.map(async (item) => {
+          let content = "";
+          try {
+            const result = await shell.writingDraftGet(item.writing_id);
+            content = (result.draft?.sections ?? result.sections ?? [])
+              .map((section) => section.content)
+              .filter(Boolean)
+              .join("\n\n");
+          } catch {
+            // 草稿不存在时继续读已确认正文，书架不显示错误。
+          }
+          if (!content.trim()) {
+            try {
+              const confirmed = await shell.writingOutlineGet(item.writing_id);
+              const first = confirmed.outline.sections[0];
+              if (first) {
+                const state = await shell.writingSectionGet(item.writing_id, first.no);
+                content = state.content ?? "";
+              }
+            } catch {
+              // 还没有大纲的稿件按空态轻提示处理。
+            }
+          }
+          return [
+            item.writing_id,
+            {
+              excerpt: firstSentence(content),
+              words: content.replace(/\s/g, "").length,
+            },
+          ] as const;
+        }),
+      );
+      if (!alive) return;
+      setShelfPreviews(Object.fromEntries(entries));
+    })();
+    return () => {
+      alive = false;
+    };
+  }, [tasks, task]);
 
   useEffect(() => {
     if (!activeWritingId) {
@@ -2237,6 +2293,7 @@ export function WritingDesk({
     setDrawer(null);
     setViewMode("write");
     setLocateTarget(null);
+    setSeedPrompt(null);
     // 「仅本次」不跨稿件：切稿即清空，避免把上一份的选择带进新任务。
     setOnceModel(null);
     // 创建、确认、生成都可能刚改过状态，打开前先刷新一次列表，避免拿到旧状态。
@@ -2863,11 +2920,15 @@ export function WritingDesk({
     });
   }
 
-  async function quickStart() {
+  /**
+   * 书房起稿：seed 为空就是空白纸，有想法则在稿件打开后交给右栏搭档接话。
+   * 传 null 表示「空白纸直接写」，忽略输入框里尚未发送的文字。
+   */
+  async function quickStart(seedOverride?: string | null) {
     setQuickBusy(true);
     setQuickError(null);
     try {
-      const seed = quickSeed.trim();
+      const seed = (seedOverride === undefined ? quickSeed : (seedOverride ?? "")).trim();
       const created = await shell.writingQuickStart({
         title: null,
         document_type: null,
@@ -2880,9 +2941,14 @@ export function WritingDesk({
       setWritingId(created.writing_id);
       setTask(created);
       writeActiveId(created.writing_id);
-      setQuickStartOpen(false);
       setQuickSeed("");
-      setNotice({ kind: "ok", text: "已开始新稿，确认大纲后正文画布就会出现。" });
+      setOutlineCollapsed(true);
+      setAssistantCollapsed(false);
+      setSeedPrompt(seed ? { text: seed, nonce: Date.now() } : null);
+      setNotice({
+        kind: "ok",
+        text: seed ? "已打开新稿，右侧搭档接着你的想法聊。" : "已打开空白稿纸。",
+      });
     } catch (error) {
       setQuickError(errText(error));
     } finally {
@@ -3363,102 +3429,122 @@ export function WritingDesk({
             </div>
           </div>
         ) : null}
-        <div className="flex min-h-0 flex-1 items-center justify-center py-4">
-          <div className="wd-empty wd-canvas-entry-shell">
-            <h2 className="wd-empty-title">可以开始写了</h2>
-            <p className="wd-empty-copy">
-              正文画布以章节为中心，流程留在后台。选一个入口进入写作。
-            </p>
+        <div className="wd-study" data-writing-study="">
+          <div className="wd-study-hero">
+            <h1 className="wd-study-title">今天想写点什么？</h1>
+            <div className="wd-study-paper">
+              <textarea
+                className="wd-study-input"
+                data-writing-quick-seed=""
+                value={quickSeed}
+                rows={4}
+                autoFocus
+                placeholder="随便说说脑子里的念头、几个数字或感触，我们边聊边写…"
+                onChange={(event) => setQuickSeed(event.target.value)}
+                onKeyDown={(event) => {
+                  if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) {
+                    event.preventDefault();
+                    if (!quickBusy) void quickStart();
+                  }
+                }}
+              />
+              <div className="wd-study-paper-foot">
+                <span className="wd-study-hint">Enter 开始 · Shift+Enter 换行</span>
+                <button
+                  type="button"
+                  className="wr-primary-button"
+                  onClick={() => void quickStart()}
+                  disabled={quickBusy}
+                  data-writing-quick-start=""
+                >
+                  {quickBusy ? "正在打开…" : "开始"}
+                </button>
+              </div>
+            </div>
             {quickError ? (
               <p className="wd-empty-error">开始写作失败：{quickError}</p>
             ) : null}
-            <div className="wd-canvas-entries">
-              <article className="wd-canvas-entry" data-writing-entry="quick">
-                <h3>直接开始写</h3>
-                <p>没有简报也可以先写下第一句，之后再补结构。</p>
-                {quickStartOpen ? (
-                  <div className="wd-canvas-quick-form">
-                    <textarea
-                      className="neu-inset-field wd-canvas-quick-input"
-                      data-writing-quick-seed=""
-                      value={quickSeed}
-                      placeholder="可选：写下第一句，例如这份总结的开头。"
-                      onChange={(event) => setQuickSeed(event.target.value)}
-                    />
-                    <div className="flex items-center gap-2">
-                      <button
-                        type="button"
-                        className="wr-primary-button"
-                        onClick={() => void quickStart()}
-                        disabled={quickBusy}
-                        data-writing-quick-start=""
-                      >
-                        {quickBusy ? "正在创建…" : "开始写"}
-                      </button>
-                      <button type="button" className="wr-text-button" onClick={() => setQuickStartOpen(false)}>
-                        取消
-                      </button>
-                    </div>
-                  </div>
-                ) : (
-                  <button
-                    type="button"
-                    className="wr-primary-button"
-                    onClick={() => setQuickStartOpen(true)}
-                    data-writing-quick-open=""
-                  >
-                    直接开始写
-                  </button>
-                )}
-              </article>
-              <article className="wd-canvas-entry" data-writing-entry="library">
-                <h3>带入内容</h3>
-                <p>从对话、工作记录、任务、知识库或素材篮选一条来源。</p>
-                <button
-                  type="button"
-                  className="wr-ghost-button"
-                  onClick={() => setDrawer({ kind: "sources" })}
-                  data-writing-entry-source=""
-                >
-                  选择来源
-                </button>
-              </article>
-              <article className="wd-canvas-entry" data-writing-entry="research">
-                <h3>专题研究</h3>
-                <p>先生成检索计划与来源，再合成研究简报；结果可存素材或带回助手。</p>
-                <button
-                  type="button"
-                  className="wr-ghost-button"
-                  onClick={() => void openResearch()}
-                  disabled={quickBusy}
-                  data-writing-entry-research=""
-                >
-                  {quickBusy ? "正在准备…" : "开始研究"}
-                </button>
-              </article>
+            <div className="wd-study-actions">
+              <button
+                type="button"
+                onClick={() => setDrawer({ kind: "sources" })}
+                data-writing-entry="library"
+                data-writing-entry-source=""
+              >
+                从随记 / 对话带入
+              </button>
+              <span className="wd-study-sep" aria-hidden="true">·</span>
+              <button
+                type="button"
+                onClick={() => void openResearch()}
+                disabled={quickBusy}
+                data-writing-entry="research"
+                data-writing-entry-research=""
+              >
+                联网查资料
+              </button>
+              <span className="wd-study-sep" aria-hidden="true">·</span>
+              <button
+                type="button"
+                onClick={() => void quickStart(null)}
+                disabled={quickBusy}
+                data-writing-blank-paper=""
+              >
+                空白纸直接写
+              </button>
             </div>
-            {listError ? (
-              <p className="wd-empty-error">读取稿件列表失败：{listError}</p>
-            ) : null}
-            {tasks.length > 0 ? (
-              <div className="wd-canvas-recent">
-                <span className="wd-canvas-recent-title">最近稿件</span>
-                {tasks.slice(0, 5).map((item) => (
-                  <button
-                    key={item.writing_id}
-                    type="button"
-                    className="wd-canvas-recent-item"
-                    onClick={() => void selectTask(item.writing_id)}
-                  >
-                    <span className="min-w-0 flex-1 truncate">{item.title}</span>
-                    <span className="wd-canvas-recent-meta">{item.status}</span>
-                  </button>
-                ))}
-              </div>
-            ) : listLoading ? (
-              <p className="wd-canvas-recent-note">正在读取稿件…</p>
-            ) : null}
+            <div className="wd-study-mode">
+              <span>轻写作模式 · 随笔 / 心得 / 复盘</span>
+              <button
+                type="button"
+                onClick={() => openLibrary("tasks")}
+                data-writing-formal-entry=""
+              >
+                切换到严肃材料模式
+              </button>
+            </div>
           </div>
+
+          {listError ? (
+            <p className="wd-empty-error">读取稿件列表失败：{listError}</p>
+          ) : null}
+          {tasks.length > 0 ? (
+            <section className="wd-shelf" data-writing-shelf="" aria-label="最近作品">
+              <div className="wd-shelf-head">
+                <span>最近作品</span>
+                <span className="wd-shelf-count">{tasks.length} 篇</span>
+              </div>
+              <div className="wd-shelf-grid">
+                {[...tasks]
+                  .sort((left, right) => right.updated_at.localeCompare(left.updated_at))
+                  .slice(0, 6)
+                  .map((item) => {
+                    const preview = shelfPreviews[item.writing_id];
+                    return (
+                      <button
+                        key={item.writing_id}
+                        type="button"
+                        className="wd-shelf-card"
+                        onClick={() => void selectTask(item.writing_id)}
+                        data-writing-shelf-card={item.writing_id}
+                      >
+                        <span className="wd-shelf-title">{item.title}</span>
+                        <span className="wd-shelf-excerpt">
+                          {preview?.excerpt || "还没有开头，打开写第一句。"}
+                        </span>
+                        <span className="wd-shelf-meta">
+                          {preview?.words ? preview.words + " 字 · " : ""}
+                          {relativeTime(item.updated_at)}
+                          {item.quick_start ? null : " · " + item.status}
+                        </span>
+                      </button>
+                    );
+                  })}
+              </div>
+            </section>
+          ) : listLoading ? (
+            <p className="wd-canvas-recent-note">正在读取稿件…</p>
+          ) : null}
         </div>
         {renderDrawer()}
       </div>
@@ -3911,6 +3997,8 @@ export function WritingDesk({
               collapsed={assistantCollapsed}
               onToggle={() => setAssistantCollapsed((value) => !value)}
               focusSignal={assistantFocusTick}
+              seedPrompt={seedPrompt}
+              onSeedConsumed={() => setSeedPrompt(null)}
               researchSignal={assistantResearchTick}
               onApplySection={applyAssistantSection}
               onApplySectionText={(sectionNo, original, replacement) =>
