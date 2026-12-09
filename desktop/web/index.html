@@ -231,41 +231,53 @@
           </div>
         </section>
 
-        <!-- ======== 文件视图（交付物/附件/导出/素材/写作） ======== -->
+        <!-- ======== 文件视图（搜索 + 筛选 + 分组网格） ======== -->
         <section id="view-files" class="view files-view">
-          <header class="view-head">
+          <header class="view-head files-head">
             <h1>文件</h1>
+            <div class="files-search sunken-input inline">
+              <input id="files-search-input" type="search" placeholder="搜索所有文件…" autocomplete="off">
+            </div>
+            <div id="files-scope-filter" class="scope-filter">
+              <button class="chip active" data-scope="all" type="button">全部</button>
+              <button class="chip" data-scope="deliverables" type="button">交付物</button>
+              <button class="chip" data-scope="artifacts" type="button">成果</button>
+              <button class="chip" data-scope="exports" type="button">导出</button>
+              <button class="chip" data-scope="materials" type="button">素材</button>
+              <button class="chip" data-scope="writing" type="button">写作</button>
+            </div>
             <div class="files-upload-row">
               <input id="files-input" type="file" multiple>
-              <button id="files-upload-button" type="button">上传到素材</button>
+              <button id="files-upload-button" type="button">上传</button>
             </div>
           </header>
-          <div class="files-sections">
-            <section class="detail-block files-section">
-              <h3>交付物 <span id="files-deliverables-count" class="count">0</span></h3>
+          <div id="files-sections" class="files-sections">
+            <section class="detail-block files-section" data-scope="deliverables">
+              <h3><span class="fs-icon">📦</span>交付物 <span id="files-deliverables-count" class="count">0</span></h3>
               <div id="files-deliverables" class="files-list"></div>
             </section>
-            <section class="detail-block files-section">
-              <h3>成果附件 <span id="files-artifacts-count" class="count">0</span></h3>
+            <section class="detail-block files-section" data-scope="artifacts">
+              <h3><span class="fs-icon">🏆</span>成果附件 <span id="files-artifacts-count" class="count">0</span></h3>
               <div id="files-artifacts" class="files-list"></div>
             </section>
-            <section class="detail-block files-section">
-              <h3>写作导出 <span id="files-exports-count" class="count">0</span></h3>
+            <section class="detail-block files-section" data-scope="exports">
+              <h3><span class="fs-icon">📤</span>写作导出 <span id="files-exports-count" class="count">0</span></h3>
               <div id="files-exports" class="files-list"></div>
             </section>
-            <section class="detail-block files-section">
-              <h3>素材 <span id="files-materials-count" class="count">0</span></h3>
+            <section class="detail-block files-section" data-scope="materials">
+              <h3><span class="fs-icon">🧺</span>素材 <span id="files-materials-count" class="count">0</span></h3>
               <div id="files-materials" class="files-list"></div>
             </section>
-            <section class="detail-block files-section">
-              <h3>写作目录 <span id="files-writing-count" class="count">0</span></h3>
+            <section class="detail-block files-section" data-scope="writing">
+              <h3><span class="fs-icon">✍️</span>写作目录 <span id="files-writing-count" class="count">0</span></h3>
               <div id="files-writing" class="files-list"></div>
             </section>
-            <section class="detail-block files-section">
-              <h3>同步状态</h3>
+            <section class="detail-block files-section" data-scope="sync" data-sync="1">
+              <h3><span class="fs-icon">🔄</span>同步状态</h3>
               <div id="files-sync" class="files-list"></div>
             </section>
           </div>
+          <div id="files-empty" class="side-empty" hidden>没有匹配的文件</div>
         </section>
 
       </main>

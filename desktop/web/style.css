@@ -763,3 +763,61 @@ pre { margin: 0; }
   .files-sections { grid-template-columns: 1fr; padding: 0 12px 12px; }
   .files-upload-row { margin-left: 0; flex-wrap: wrap; }
 }
+
+/* ---------- 文件视图 v2：搜索 + 筛选 + 拟物分组 ---------- */
+.files-head { row-gap: 8px; }
+.files-search.inline {
+  margin-left: 0; width: min(300px, 100%);
+  display: flex; align-items: center;
+}
+.scope-filter { display: flex; gap: 6px; flex-wrap: wrap; margin-left: auto; }
+
+.files-sections {
+  display: grid; grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px; padding: 4px 18px 16px; overflow-y: auto; flex: 1;
+  align-content: start;
+}
+.files-section {
+  display: flex; flex-direction: column; min-height: 0;
+  max-height: 340px;              /* 卡片高度受控：背景框永不撑破 */
+  overflow: hidden;
+}
+.files-section h3 {
+  display: flex; align-items: center; gap: 8px;
+  font-size: 13.5px; color: var(--od-neu-ink-2);
+  padding: 2px 4px 8px; margin: 0;
+  border-bottom: 1px solid var(--od-neu-sunken-deep);
+  flex: none;
+}
+.fs-icon {
+  width: 24px; height: 24px; border-radius: 50%; flex: none;
+  background: var(--od-neu-sunken); box-shadow: var(--od-shadow-sunken);
+  display: inline-flex; align-items: center; justify-content: center;
+  font-size: 12px;
+}
+.files-section .files-list { max-height: none; flex: 1; padding-top: 8px; }
+
+.file-row {
+  transition: transform .12s, box-shadow .12s;
+}
+.file-row:hover {
+  transform: translateY(-1px);
+  box-shadow: -4px -4px 10px rgba(255,252,244,.9), 4px 4px 10px rgba(168,145,112,.35);
+}
+.file-icon { flex: none; font-size: 14px; }
+mark.file-hit {
+  background: rgba(162,78,44,.22); color: var(--od-neu-accent);
+  border-radius: 4px; padding: 0 2px; font-weight: 700;
+}
+.files-view .side-empty { padding: 40px 0; font-size: 14px; }
+
+@media (max-width: 1023.98px) {
+  .files-sections { grid-template-columns: 1fr; }
+  .files-section { max-height: 300px; }
+  .scope-filter { margin-left: 0; width: 100%; }
+  .files-search.inline { width: 100%; }
+}
+@media (max-width: 767.98px) {
+  .files-sections { padding: 0 12px 12px; gap: 10px; }
+  .files-section { max-height: 260px; }
+}

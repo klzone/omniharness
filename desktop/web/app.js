@@ -27,6 +27,7 @@
     pendingIdem: null,
     pendingIdemSig: null,
     workspaces: [],
+    fileFilter: { query: "", scope: "all" },
     filesLoaded: false,
     kbLoaded: false,
     taskItemsLoaded: false,
@@ -885,19 +886,76 @@
     return (date.getMonth() + 1) + "月" + date.getDate() + "日";
   }
 
+  // 重放各 scope 的缓存数据（应用当前筛选）；数据模型存于 state.fileCache。
+  function applyFileFilter() {
+    var cache = state.fileCache || {};
+    renderFiles("files-deliverables", "deliverables", cache.deliverables || []);
+    renderFiles("files-artifacts", "artifacts", cache.artifacts || []);
+    renderFiles("files-exports", "exports", cache.exports || []);
+    renderFiles("files-materials", "materials", cache.materials || []);
+    renderFiles("files-writing", "writing", cache.writing || []);
+    loadSyncOverview();
+    // 全局空态：所有分组都不可见时显示
+    var sections = document.querySelectorAll("#files-sections .files-section");
+    var anyVisible = Array.prototype.some.call(sections, function (s) { return !s.hidden; });
+    var emptyEl = $("files-empty");
+    if (emptyEl) emptyEl.hidden = anyVisible;
+  }
+
+  var FILE_ICONS = {
+    md: "📝", txt: "📄", pdf: "📕", doc: "📘", docx: "📘",
+    xls: "📗", xlsx: "📗", csv: "📗", ppt: "📙", pptx: "📙",
+    png: "🖼", jpg: "🖼", jpeg: "🖼", gif: "🖼", webp: "🖼", svg: "🖼",
+    zip: "🗜", gz: "🗜", tar: "🗜", "7z": "🗜",
+    js: "📜", py: "📜", json: "📜", html: "📜", css: "📜", yml: "📜", yaml: "📜"
+  };
+
+  function fileIcon(name) {
+    var ext = String(name || "").split(".").pop().toLowerCase();
+    return FILE_ICONS[ext] || "📄";
+  }
+
+  function fileMatchesFilter(item, scope) {
+    var f = state.fileFilter;
+    if (f.scope !== "all" && f.scope !== scope) return false;
+    if (!f.query) return true;
+    return String(item.rel_path || "").toLowerCase().indexOf(f.query) >= 0;
+  }
+
   function renderFiles(rootId, scope, items) {
     var root = $(rootId);
     if (!root) return;
     root.textContent = "";
+    var visible = items.filter(function (item) { return fileMatchesFilter(item, scope); });
     var countEl = $(rootId + "-count");
     if (countEl) countEl.textContent = String(items.length);
-    if (!items.length) {
-      root.appendChild(el("div", "side-empty", "暂无文件"));
+    var section = root.closest(".files-section");
+    if (section) section.hidden = visible.length === 0 && items.length > 0;
+    if (!visible.length) {
+      root.appendChild(el("div", "side-empty", items.length ? "本组无匹配文件" : "暂无文件"));
       return;
     }
-    items.forEach(function (item) {
+    var query = state.fileFilter.query;
+    visible.forEach(function (item) {
       var row = el("div", "file-row");
-      var name = el("span", "file-name", item.rel_path);
+      row.appendChild(el("span", "file-icon", fileIcon(item.rel_path)));
+      var name = el("span", "file-name");
+      if (query) {
+        // 命中片段高亮（大小写不敏感）
+        var text = String(item.rel_path);
+        var lower = text.toLowerCase();
+        var q = query.toLowerCase();
+        var at = lower.indexOf(q);
+        if (at >= 0) {
+          if (at > 0) name.appendChild(document.createTextNode(text.slice(0, at)));
+          name.appendChild(el("mark", "file-hit", text.slice(at, at + q.length)));
+          name.appendChild(document.createTextNode(text.slice(at + q.length)));
+        } else {
+          name.textContent = text;
+        }
+      } else {
+        name.textContent = String(item.rel_path);
+      }
       var link = el("a", "file-link", "下载");
       link.href = fileDownloadUrl(scope, item.rel_path);
       link.setAttribute("download", "");
@@ -912,6 +970,9 @@
     var root = $("files-sync");
     if (!root) return;
     root.textContent = "";
+    var section = root.closest(".files-section");
+    if (section) section.hidden = state.fileFilter.scope !== "all" && state.fileFilter.scope !== "sync";
+    if (section && section.hidden) return;
     root.appendChild(el("div", "side-empty", "正在读取同步状态…"));
     var payload = null;
     try {
@@ -995,12 +1056,14 @@
     } else if (results[4].reason && results[4].reason.status !== 401) {
       showToast("写作导出加载失败：" + results[4].reason.message, "error");
     }
-    renderFiles("files-deliverables", "deliverables", deliverableItems);
-    renderFiles("files-artifacts", "artifacts", artifactItems);
-    renderFiles("files-exports", "exports", exportItems);
-    renderFiles("files-materials", "materials", materialItems);
-    renderFiles("files-writing", "writing", writingItems);
-    await loadSyncOverview();
+    state.fileCache = {
+      deliverables: deliverableItems,
+      artifacts: artifactItems,
+      exports: exportItems,
+      materials: materialItems,
+      writing: writingItems
+    };
+    applyFileFilter();
   }
 
   function fileToBase64(file) {
@@ -2450,6 +2513,28 @@
     on("drawer-mask", "click", closeDrawer);
     on("detail-toggle", "click", toggleDetail);
     on("files-tab-button", "click", function () { switchView("files"); });
+    // 文件搜索（输入即筛，防抖 200ms）
+    var filesSearch = $("files-search-input");
+    if (filesSearch) {
+      var deb;
+      filesSearch.addEventListener("input", function () {
+        clearTimeout(deb);
+        deb = setTimeout(function () {
+          state.fileFilter.query = filesSearch.value.trim().toLowerCase();
+          applyFileFilter();
+        }, 200);
+      });
+    }
+    // scope 筛选芯片
+    document.querySelectorAll("#files-scope-filter .chip").forEach(function (chip) {
+      chip.addEventListener("click", function () {
+        state.fileFilter.scope = chip.dataset.scope || "all";
+        document.querySelectorAll("#files-scope-filter .chip").forEach(function (c) {
+          c.classList.toggle("active", c === chip);
+        });
+        applyFileFilter();
+      });
+    });
     on("files-upload-button", "click", uploadSelectedFiles);
     on("goto-tasks-button", "click", function () { switchView("tasks"); });
     document.querySelectorAll("#task-quadrant-filter .chip").forEach(function (chip) {
