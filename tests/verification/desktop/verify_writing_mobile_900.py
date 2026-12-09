@@ -61,6 +61,7 @@ def main() -> int:
     check("web_title_save", "saveWritingTitle" in app and "/title" in app)
     check("web_mode_toggle", "toggleWritingMode" in app and "严肃材料" in app)
     check("web_chat_handoff", "gotoWritingChat" in app and "prompt-input" in app)
+    check("web_worklog_handoff", "pickWorkRecordForWriting" in app and "/api/work-records/" in app)
     check("web_exports_download", "showWritingExports" in app and "已导出" in html)
     check("web_css", all(cls in css for cls in (".writing-paper", ".writing-shelf", ".writing-body")))
     check("gateway_tests", "test_writing_http_flow" in tests and "test_draft_save_and_optimistic_conflict" in tests)

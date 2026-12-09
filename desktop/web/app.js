@@ -1715,6 +1715,7 @@
 
   function showWritingExports() {
     switchView("files");
+    loadFilesOverview(true);
     state.fileFilter.scope = "exports";
     state.fileFilter.query = "";
     document.querySelectorAll("#files-scope-filter .chip").forEach(function (chip) {
@@ -1723,6 +1724,43 @@
     var search = $("files-search-input");
     if (search) search.value = "";
     applyFileFilter();
+  }
+
+  async function pickWorkRecordForWriting() {
+    if (!state.workRecords.length) await loadWorkRecords();
+    var records = (state.workRecords || []).filter(function (item) { return item && item.id; }).slice(0, 12);
+    if (!records.length) {
+      showToast("还没有可带入的随记。", "error");
+      return;
+    }
+    openModal(function (modal) {
+      modal.appendChild(el("h3", null, "从随记带入"));
+      var list = el("div", "writing-pick-list");
+      records.forEach(function (record) {
+        var row = el("button", "writing-pick-item");
+        row.type = "button";
+        row.appendChild(el("span", "writing-pick-title", record.title || record.id));
+        row.appendChild(el("span", "writing-pick-meta", record.record_date || ""));
+        row.addEventListener("click", async function () {
+          try {
+            var data = await request("GET", "/api/work-records/" + encodeURIComponent(record.id));
+            var body = String((data.record && data.record.body) || "").trim();
+            if (!body) throw new Error("这条随记没有正文");
+            var seed = $("writing-seed");
+            if (seed) {
+              seed.value = body.slice(0, 20000);
+              seed.focus();
+            }
+            closeModal();
+            showToast("已带入随记，点「开始」继续。");
+          } catch (error) {
+            showToast("带入随记失败：" + error.message, "error");
+          }
+        });
+        list.appendChild(row);
+      });
+      modal.appendChild(list);
+    });
   }
 
   function updateHeader() {
@@ -2849,10 +2887,7 @@
       showWritingExports();
       showToast("手机可下载已导出的文件；Word/PDF 生成请在桌面端完成。");
     });
-    on("writing-notes-link", "click", function () {
-      switchView("notes");
-      showToast("挑一条随记，复制正文后回到写作。", "info");
-    });
+    on("writing-notes-link", "click", pickWorkRecordForWriting);
     var writingSeed = $("writing-seed");
     if (writingSeed) {
       writingSeed.addEventListener("keydown", function (event) {

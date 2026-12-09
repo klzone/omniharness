@@ -911,6 +911,14 @@ mark.file-hit {
 .writing-body:focus { box-shadow: var(--od-shadow-raised-sm), 0 0 0 2px rgba(162,78,44,.22); }
 .writing-save-note { flex: none; min-height: 16px; }
 .writing-save-note.error { color: #93000A; cursor: pointer; }
+.writing-pick-list { display: flex; flex-direction: column; gap: 6px; max-height: 52vh; overflow-y: auto; margin-top: 10px; }
+.writing-pick-item {
+  display: flex; align-items: baseline; gap: 8px; padding: 10px 12px;
+  border-radius: var(--od-radius-well); background: var(--od-neu-surface-high);
+  box-shadow: var(--od-shadow-raised-sm); text-align: left;
+}
+.writing-pick-title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--od-neu-ink); font-size: 13px; }
+.writing-pick-meta { flex: none; color: var(--od-neu-ink-3); font-size: 11px; }
 
 @media (max-width: 767.98px) {
   .writing-entry { padding: 10px 12px 18px; gap: 18px; }
