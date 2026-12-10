@@ -46,6 +46,13 @@ def main() -> int:
         '"writing-tasks"', '"writing-quick-start"', '"writing-task"', '"writing-draft"', '"writing-title"',
     )))
     check("writing_dispatch", "_dispatch_writing" in gateway and 'kind.startswith("writing-")' in gateway)
+    check(
+        "writing_assistant_api",
+        "list_assistant_messages" in module
+        and "append_assistant_message" in module
+        and 'segments[4] == "assistant"' in gateway
+        and '"writing-assistant"' in gateway,
+    )
     check("writing_redline_gate", "gate_gateway_write_fields" in gateway and "writing-draft" in gateway)
     check("writing_no_delete", "unlink(" not in module and "rmtree(" not in module and "soft_delete" not in module)
     check("writing_atomic_write", "write_replace_atomically" in module)
@@ -68,16 +75,30 @@ def main() -> int:
         and all(token in app for token in (
             "openWritingAssistant", "sendWritingAssistant", "writingAssistantPrompt",
             "writingAssistantInsert", "stopWritingAssistant", "scheduleRenderWritingAssistant",
+            "searchWritingMaterials", "runWritingQuickAction",
         ))
         and "state.writingAssistant.taskId" in app
         and "text_delta" in app
         and "插入正文" in app and "替换选中" in app,
     )
     check("web_ai_assistant_css", ".wa-sheet" in css and ".wa-messages" in css and ".wa-compose" in css)
+    check(
+        "web_ai_assistant_history_and_model",
+        "loadWritingAssistantHistory" in app
+        and "appendWritingAssistantHistory" in app
+        and "/assistant" in app
+        and 'id="writing-model-select"' in html
+        and 'id="writing-effort-select"' in html
+        and "populateWritingEfforts" in app
+        and "writingCategoryKey" in app
+        and "data-wa-quick=\"从我的知识库" in html
+        and "写提纲" in html,
+    )
+    check("web_ai_quick_persist", "quick.hidden = assistant.busy" in app)
     check("web_exports_download", "showWritingExports" in app and "已导出" in html)
     check("web_css", all(cls in css for cls in (".writing-paper", ".writing-shelf", ".writing-body")))
     check("gateway_tests", "test_writing_http_flow" in tests and "test_draft_save_and_optimistic_conflict" in tests)
-    check("asset_cache_bump", "app.js?v=20261210a" in html)
+    check("asset_cache_bump", "app.js?v=20261210b" in html)
 
     failed = [item for item in CASES if not item[1]]
     for name, ok, detail in CASES:

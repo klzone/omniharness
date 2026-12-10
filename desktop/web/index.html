@@ -4,8 +4,8 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>OmniDesk 远程工作台</title>
-  <link rel="stylesheet" href="/style.css?v=20261210a">
-  <script src="/app.js?v=20261210a" defer></script>
+  <link rel="stylesheet" href="/style.css?v=20261210b">
+  <script src="/app.js?v=20261210b" defer></script>
 </head>
 <body>
   <!-- 启动过渡视图：等待 /api/auth/csrf 确认身份，避免公网通道闪现或误停在 Token 表单 -->
@@ -291,12 +291,20 @@
                   <button id="writing-assistant-close" class="quiet" type="button">收起</button>
                 </header>
                 <div id="writing-assistant-context" class="wa-context"></div>
+                <div class="wa-model-row">
+                  <select id="writing-model-select" class="capsule-select bare" aria-label="搭档模型"></select>
+                  <select id="writing-effort-select" class="capsule-select bare" aria-label="思考等级"></select>
+                </div>
                 <div id="writing-assistant-messages" class="wa-messages"></div>
                 <div id="writing-assistant-quick" class="wa-quick">
                   <button type="button" data-wa-quick="续写这一段，保持原有语气。">续写</button>
                   <button type="button" data-wa-quick="润色当前段落，让它更清楚、更自然，不要改变原意。">润色</button>
                   <button type="button" data-wa-quick="给这段写三个不同的开头，让我挑一个。">三个开头</button>
                   <button type="button" data-wa-quick="指出这段里逻辑不清或空泛的地方，并给出具体修改建议。">找问题</button>
+                  <button type="button" data-wa-action="search" data-wa-quick="从我的知识库和工作记录里找与这段最相关的 3 条素材，并说明能怎么用；只能使用检索结果，不要编造。">搜素材</button>
+                  <button type="button" data-wa-quick="为这篇稿子拟一个 4–6 段的提纲，每段一句话，标出每段要回答的问题。">写提纲</button>
+                  <button type="button" data-wa-quick="把当前这段的核心观点提炼成 3 条，每条不超过 20 字。">提炼观点</button>
+                  <button type="button" data-wa-quick="为这篇稿子写一个收束结尾，回到开头的问题，不要口号。">写结尾</button>
                 </div>
                 <form id="writing-assistant-form" class="wa-compose">
                   <textarea id="writing-assistant-input" rows="2" placeholder="问搭档，或让它续写、润色、改写…"></textarea>

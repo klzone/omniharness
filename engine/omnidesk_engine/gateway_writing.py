@@ -29,6 +29,7 @@ OUTLINE_FILE = "outline.md"
 BODY_FILE = "正文.md"
 MANIFEST_FILE = "manifest.json"
 DRAFT_FILE = "draft.json"
+ASSISTANT_FILE = "assistant.jsonl"
 
 QUICK_START_TITLE = "未命名文稿"
 QUICK_START_DOCUMENT_TYPE = "工作简报"
@@ -42,6 +43,7 @@ MAX_TEXT_CHARS = 20_000
 MAX_SECTION_CHARS = 60_000
 MAX_TOTAL_CHARS = 200_000
 MAX_DRAFT_SECTIONS = 40
+MAX_ASSISTANT_MESSAGES = 200
 
 _ID_RE = re.compile(r"^[A-Za-z0-9_-]{1,80}$")
 
@@ -711,3 +713,84 @@ def update_title(root: Path, writing_id: str, body: dict[str, Any]) -> dict[str,
     )
     updated, _, _ = read_task(root, writing_id)
     return {"task": _public_task(updated)}
+
+
+def _assistant_path(root: Path, writing_id: str) -> Path:
+    return _document_dir(root, writing_id) / ASSISTANT_FILE
+
+
+def list_assistant_messages(root: Path, writing_id: str) -> dict[str, Any]:
+    writing_id = _assert_id(writing_id)
+    read_task(root, writing_id)  # 确认任务存在
+    path = _assistant_path(root, writing_id)
+    if not path.exists():
+        return {"messages": [], "truncated": False}
+    if path.is_symlink() or not path.is_file():
+        raise WritingStoreError("助手日志不是普通文件")
+    messages: list[dict[str, Any]] = []
+    for line in _read_text(path, "助手日志").splitlines():
+        if not line.strip():
+            continue
+        try:
+            item = json.loads(line)
+        except ValueError:
+            continue
+        if not isinstance(item, dict):
+            continue
+        role = item.get("role")
+        text = item.get("text")
+        if role not in ("user", "assistant") or not isinstance(text, str) or not text.strip():
+            continue
+        messages.append(
+            {
+                "at": str(item.get("at") or ""),
+                "role": role,
+                "text": text,
+                "action": item.get("action"),
+                "result": item.get("result"),
+                "model": item.get("model"),
+            }
+        )
+    total = len(messages)
+    truncated = total > MAX_ASSISTANT_MESSAGES
+    if truncated:
+        messages = messages[-MAX_ASSISTANT_MESSAGES:]
+    return {"messages": messages, "truncated": truncated, "total": total}
+
+
+def append_assistant_message(root: Path, writing_id: str, body: dict[str, Any]) -> dict[str, Any]:
+    writing_id = _assert_id(writing_id)
+    read_task(root, writing_id)
+    role = str(body.get("role") or "").strip()
+    text = str(body.get("text") or "")
+    if role not in ("user", "assistant"):
+        raise WritingStoreError("消息角色只能是 user 或 assistant")
+    if not text.strip():
+        raise WritingStoreError("消息内容不能为空")
+    if len(text) > MAX_TEXT_CHARS:
+        raise WritingStoreError("单条助手消息过长")
+    message = {
+        "at": utc_iso8601(time.time()),
+        "role": role,
+        "text": text,
+        "action": None,
+        "result": None,
+        "model": body.get("model"),
+    }
+    path = _assistant_path(root, writing_id)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    if path.exists() and (path.is_symlink() or not path.is_file()):
+        raise WritingStoreError("助手日志不是普通文件")
+    with path.open("a", encoding="utf-8") as handle:
+        handle.write(json.dumps(message, ensure_ascii=False) + "\n")
+        handle.flush()
+        os.fsync(handle.fileno())
+    history = list_assistant_messages(root, writing_id)
+    if int(history.get("total") or len(history["messages"])) > MAX_ASSISTANT_MESSAGES:
+        kept = history["messages"][-MAX_ASSISTANT_MESSAGES:]
+        write_replace_atomically(
+            path,
+            ("\n".join(json.dumps(item, ensure_ascii=False) for item in kept) + "\n").encode("utf-8"),
+        )
+        history = {"messages": kept, "truncated": True, "total": len(kept)}
+    return history

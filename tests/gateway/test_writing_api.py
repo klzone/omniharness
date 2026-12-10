@@ -97,6 +97,27 @@ def test_path_traversal_is_rejected(tmp_path: Path) -> None:
         gateway_writing.task_detail(tmp_path / "写作", "../escape")
 
 
+def test_assistant_history_roundtrip(tmp_path: Path) -> None:
+    detail = gateway_writing.quick_start(tmp_path / "写作", {}, now=1_780_600_000.0)
+    writing_id = detail["task"]["writing_id"]
+    gateway_writing.append_assistant_message(
+        tmp_path / "写作", writing_id, {"role": "user", "text": "帮我想个开头"}
+    )
+    gateway_writing.append_assistant_message(
+        tmp_path / "写作", writing_id, {"role": "assistant", "text": "可以先写一个具体场景。", "model": "m1"}
+    )
+    history = gateway_writing.list_assistant_messages(tmp_path / "写作", writing_id)
+    assert [item["role"] for item in history["messages"]] == ["user", "assistant"]
+    assert history["messages"][0]["text"] == "帮我想个开头"
+    assert history["messages"][1]["model"] == "m1"
+    log = (tmp_path / "写作" / writing_id / "assistant.jsonl").read_text(encoding="utf-8")
+    assert '"role": "user"' in log and '"at":' in log
+    with pytest.raises(gateway_writing.WritingStoreError):
+        gateway_writing.append_assistant_message(
+            tmp_path / "写作", writing_id, {"role": "system", "text": "x"}
+        )
+
+
 def test_writing_routes_resolve() -> None:
     assert resolve_route(["api", "writing", "tasks"]).kind == "writing-tasks"
     assert resolve_route(["api", "writing", "quick-start"]).kind == "writing-quick-start"
@@ -104,6 +125,8 @@ def test_writing_routes_resolve() -> None:
     assert route is not None and route.kind == "writing-task"
     route = resolve_route(["api", "writing", "tasks", "w-1-2-3", "draft"])
     assert route is not None and route.kind == "writing-draft"
+    route = resolve_route(["api", "writing", "tasks", "w-1-2-3", "assistant"])
+    assert route is not None and route.kind == "writing-assistant"
     assert resolve_route(["api", "writing", "tasks", "../escape"]) is None
 
 
@@ -146,5 +169,15 @@ def test_writing_http_flow(tmp_path, fake) -> None:
             {"title": "手机改题"},
         )
         assert status == 200 and updated["task"]["title"] == "手机改题"
+        status, _, _ = client.request(
+            "POST",
+            "/api/writing/tasks/" + writing_id + "/assistant",
+            {"role": "user", "text": "帮我续写"},
+        )
+        assert status == 200
+        status, history, _ = client.request(
+            "GET", "/api/writing/tasks/" + writing_id + "/assistant"
+        )
+        assert status == 200 and history["messages"][-1]["text"] == "帮我续写"
     finally:
         harness.close()

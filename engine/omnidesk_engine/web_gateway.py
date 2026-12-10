@@ -1161,6 +1161,8 @@ def resolve_route(segments: list[str]) -> Optional[_Route]:
             return _Route("writing-draft", frozenset({"POST"}), {"writing_id": writing_id})
         if segments[4] == "title":
             return _Route("writing-title", frozenset({"POST"}), {"writing_id": writing_id})
+        if segments[4] == "assistant":
+            return _Route("writing-assistant", frozenset({"GET", "POST"}), {"writing_id": writing_id})
         return None
     if (
         len(segments) == 3
@@ -1726,6 +1728,13 @@ class GatewayRequestHandler(BaseHTTPRequestHandler):
             if kind == "writing-title":
                 gate_gateway_write_fields(self.app.config, (body.get("title"),))
                 self._send_json(200, gateway_writing.update_title(root, writing_id, body))
+                return
+            if kind == "writing-assistant":
+                if self.command == "GET":
+                    self._send_json(200, gateway_writing.list_assistant_messages(root, writing_id))
+                    return
+                gate_gateway_write_fields(self.app.config, (body.get("text"),))
+                self._send_json(200, gateway_writing.append_assistant_message(root, writing_id, body))
                 return
         except gateway_writing.WritingConflictError as exc:
             raise GatewayError(

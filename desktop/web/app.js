@@ -479,7 +479,7 @@
   }
 
   function populateModels() {
-    ["model-select", "model-select-mobile"].forEach(function (id) {
+    ["model-select", "model-select-mobile", "writing-model-select"].forEach(function (id) {
       var select = $(id);
       if (!select) return;
       select.textContent = "";
@@ -495,6 +495,7 @@
       select.disabled = false;
     });
     populateEfforts();
+    populateWritingEfforts();
   }
 
   function populateEfforts() {
@@ -511,6 +512,35 @@
       option.value = effort.id;
       select.appendChild(option);
     });
+  }
+
+  function populateWritingEfforts() {
+    var select = $("writing-effort-select");
+    if (!select) return;
+    var previous = select.value;
+    var modelId = $("writing-model-select") ? $("writing-model-select").value : "";
+    if (!modelId) {
+      var chatMobile = $("model-select-mobile");
+      var chatDesktop = $("model-select");
+      modelId = (chatMobile && chatMobile.value) || (chatDesktop && chatDesktop.value) || "";
+    }
+    select.textContent = "";
+    var follow = el("option", null, "思考等级：跟随");
+    follow.value = "";
+    select.appendChild(follow);
+    var model = state.models.find(function (item) { return item.id === modelId; });
+    if (!model || !Array.isArray(model.efforts)) {
+      select.disabled = true;
+      return;
+    }
+    model.efforts.forEach(function (effort) {
+      if (!effort || !effort.id) return;
+      var option = el("option", null, effort.name || effort.id);
+      option.value = effort.id;
+      select.appendChild(option);
+    });
+    if (previous) select.value = previous;
+    select.disabled = false;
   }
 
   async function loadSessions() {
@@ -1632,6 +1662,7 @@
       state.writingDirty = false;
       state.writingConflict = Boolean(detail.has_conflict);
       renderWritingEditor();
+      if (!state.writingAssistant.busy) void loadWritingAssistantHistory();
     } catch (error) {
       if (error.status !== 401) showToast("打开稿件失败：" + error.message, "error");
     }
@@ -1791,6 +1822,55 @@
     return { start: start, end: end, text: text };
   }
 
+  function writingCategoryKey() {
+    var hit = (state.categories || []).find(function (item) {
+      return item && (item.key === "writing" || item.label === "文案写作");
+    });
+    return hit ? hit.key : "plain";
+  }
+
+  async function loadWritingAssistantHistory() {
+    var detail = state.writingDetail;
+    var assistant = state.writingAssistant;
+    if (!detail || assistant.busy) return;
+    var writingId = detail.task.writing_id;
+    var beforeCount = assistant.messages.length;
+    try {
+      var data = await request(
+        "GET",
+        "/api/writing/tasks/" + encodeURIComponent(writingId) + "/assistant"
+      );
+      if (!state.writingDetail || state.writingDetail.task.writing_id !== writingId) return;
+      if (assistant.busy || assistant.messages.length !== beforeCount) return;
+      assistant.messages = (Array.isArray(data.messages) ? data.messages : []).map(function (item) {
+        return { role: item.role === "user" ? "user" : "assistant", text: String(item.text || "") };
+      });
+      assistant.writingId = writingId;
+      if (assistant.open) renderWritingAssistant();
+    } catch (error) {
+      if (error.status !== 401 && error.status !== 404) {
+        // 历史读取失败不阻塞继续写作。
+        console.warn("读取写作搭档历史失败", error.message);
+      }
+    }
+  }
+
+  async function appendWritingAssistantHistory(role, text, model) {
+    var detail = state.writingDetail;
+    if (!detail || !text.trim()) return false;
+    try {
+      await request(
+        "POST",
+        "/api/writing/tasks/" + encodeURIComponent(detail.task.writing_id) + "/assistant",
+        { role: role, text: text, model: model || null }
+      );
+      return true;
+    } catch (error) {
+      if (error.status !== 401) showToast("搭档历史保存失败：" + error.message, "error");
+      return false;
+    }
+  }
+
   function resetWritingAssistant() {
     var assistant = state.writingAssistant;
     if (assistant.taskId) {
@@ -1819,9 +1899,18 @@
       assistant.selection = { start: assistant.selection.start, end: assistant.selection.end, text: assistant.selection.text };
     }
     assistant.open = true;
+    var modelSelect = $("writing-model-select");
+    if (modelSelect && !modelSelect.value) {
+      var chatMobile = $("model-select-mobile");
+      var chatDesktop = $("model-select");
+      var inherited = (chatMobile && chatMobile.value) || (chatDesktop && chatDesktop.value) || "";
+      if (inherited) modelSelect.value = inherited;
+    }
+    populateWritingEfforts();
     if (typeof prefill === "string" && prefill.trim()) {
       assistant.input = prefill;
     }
+    if (!assistant.busy) void loadWritingAssistantHistory();
     renderWritingAssistant();
     var input = $("writing-assistant-input");
     if (input) setTimeout(function () { input.focus(); }, 40);
@@ -1890,7 +1979,7 @@
       root.scrollTop = root.scrollHeight;
     }
     var quick = $("writing-assistant-quick");
-    if (quick) quick.hidden = Boolean(assistant.messages.length) || assistant.busy;
+    if (quick) quick.hidden = assistant.busy;
     var status = $("writing-assistant-status");
     if (status) {
       status.textContent = assistant.busy
@@ -1943,7 +2032,54 @@
     return chunks.join("\n\n");
   }
 
-  async function sendWritingAssistant(textOverride) {
+  async function searchWritingMaterials() {
+    var detail = state.writingDetail;
+    var section = writingActiveSection();
+    var selection = state.writingAssistant.selection;
+    var query = (selection && selection.text) ||
+      (detail && detail.task && detail.task.title) ||
+      (section && String(section.content || "").slice(0, 80)) || "";
+    query = query.replace(/\s+/g, " ").trim();
+    if (!query) return "【检索结果】没有可用检索词；请直接说明无法检索，不要编造来源。";
+    var lines = [];
+    try {
+      var knowledge = await request("GET", "/api/knowledge?q=" + encodeURIComponent(query.slice(0, 60)));
+      (Array.isArray(knowledge.results) ? knowledge.results : []).slice(0, 5).forEach(function (item) {
+        lines.push("- 知识《" + (item.title || item.rel_path || "未命名") + "》：" + (item.excerpt || "") + (item.rel_path ? "（" + item.rel_path + "）" : ""));
+      });
+    } catch (error) {
+      lines.push("- 知识库检索不可用：" + error.message);
+    }
+    try {
+      if (!state.workRecords.length) await loadWorkRecords();
+      var needle = query.slice(0, 12);
+      var records = (state.workRecords || []).filter(function (record) {
+        var text = String((record.title || "") + " " + (record.body || ""));
+        return record && record.id && text.indexOf(needle) >= 0;
+      }).slice(0, 4);
+      records.forEach(function (record) {
+        lines.push("- 工作记录《" + (record.title || record.id) + "》：" + String(record.body || "").replace(/\s+/g, " ").slice(0, 140));
+      });
+    } catch (error) {
+      lines.push("- 工作记录检索不可用：" + error.message);
+    }
+    if (!lines.length) return "【真实检索结果】没有找到可用素材；请直接说明没有找到，不要编造来源。";
+    return "【真实检索结果，只能引用这些，不要补充不存在的来源】\n" + lines.join("\n");
+  }
+
+  async function runWritingQuickAction(button) {
+    var text = button.dataset.waQuick || "";
+    openWritingAssistant(text);
+    if (button.dataset.waAction === "search") {
+      showToast("正在检索知识库与工作记录…");
+      var extra = await searchWritingMaterials();
+      await sendWritingAssistant(text, extra);
+      return;
+    }
+    await sendWritingAssistant(text);
+  }
+
+  async function sendWritingAssistant(textOverride, extraContext) {
     var assistant = state.writingAssistant;
     if (!state.writingDetail || assistant.busy) return;
     var input = $("writing-assistant-input");
@@ -1963,15 +2099,26 @@
     assistant.taskId = null;
     assistant.writingId = state.writingDetail.task.writing_id;
     renderWritingAssistant();
-    var prompt = writingAssistantPrompt(text);
+    var prompt = writingAssistantPrompt(text) + (extraContext ? "\n\n" + extraContext : "");
+    var writingModelSelect = $("writing-model-select");
+    var writingEffortSelect = $("writing-effort-select");
+    var chatMobile = $("model-select-mobile");
+    var chatDesktop = $("model-select");
+    var modelId = (writingModelSelect && writingModelSelect.value) ||
+      (chatMobile && chatMobile.value) || (chatDesktop && chatDesktop.value) || "";
+    var effortId = (writingEffortSelect && writingEffortSelect.value) ||
+      ($("effort-select") && $("effort-select").value) || "";
     var body = {
       workspace_dir: workspace,
       prompt_text: prompt,
       intent: "material_writing",
-      category: "plain"
+      category: writingCategoryKey()
     };
+    if (modelId) body.model = modelId;
+    if (effortId) body.reasoning_effort = effortId;
     if (assistant.sessionId) body.engine_session_id = assistant.sessionId;
     try {
+      await appendWritingAssistantHistory("user", text, modelId);
       var receipt = await request("POST", "/api/tasks", body);
       var taskId = receipt && receipt.omni_task_id;
       if (!taskId) throw new Error("宿主没有返回任务编号");
@@ -2007,6 +2154,9 @@
           var last = assistant.messages[assistant.messages.length - 1];
           if (last && last.role === "assistant" && result && String(result.content || "").trim()) {
             last.text = String(result.content).trim();
+          }
+          if (last && last.role === "assistant" && last.text.trim()) {
+            await appendWritingAssistantHistory("assistant", last.text.trim(), modelId);
           }
           break;
         }
@@ -2741,6 +2891,9 @@
     source.onopen = function () {
       state.eventErrors = 0;
       setConnection("实时连接", "connected");
+      if (state.writingDetail && state.writingAssistant.open && !state.writingAssistant.busy) {
+        void loadWritingAssistantHistory();
+      }
     };
     source.onmessage = function (message) {
       var event;
@@ -3233,10 +3386,10 @@
       });
     }
     on("writing-assistant-stop", "click", stopWritingAssistant);
+    on("writing-model-select", "change", populateWritingEfforts);
     document.querySelectorAll("[data-wa-quick]").forEach(function (button) {
       button.addEventListener("click", function () {
-        openWritingAssistant(button.dataset.waQuick || "");
-        sendWritingAssistant(button.dataset.waQuick || "");
+        runWritingQuickAction(button);
       });
     });
     document.addEventListener("keydown", function (event) {
