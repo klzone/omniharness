@@ -107,8 +107,11 @@ def main() -> int:
     ap.add_argument("--json", type=Path)
     args = ap.parse_args()
 
-    lib = read(RUST / "lib.rs")
-    lib_prod = production(lib)
+    lib_raw = read(RUST / "lib.rs")
+    cmd_files = sorted((RUST / "commands").glob("*.rs"))
+    cmd_texts = [read(p) for p in cmd_files]
+    lib = "\n".join([lib_raw, *cmd_texts])
+    lib_prod = "\n".join([production(lib_raw), *(production(t) for t in cmd_texts)])
     cleanup = read(RUST / "work_cleanup.rs")
     cleanup_prod = production(cleanup)
     material_store = read(RUST / "material_store.rs")
