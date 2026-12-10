@@ -130,10 +130,10 @@ def main() -> int:
         print(json.dumps({"total": len(CASES), "failed": 1, "result": "fail"}))
         return 1
 
-    home = HOME.read_text(encoding="utf-8")
+    home = HOME.read_text(encoding="utf-8") + "\n" + (DESKTOP / "src/shell/HomeChatTimeline.tsx").read_text(encoding="utf-8")
     links_src = LINKS.read_text(encoding="utf-8")
     api = API.read_text(encoding="utf-8")
-    lib = LIB.read_text(encoding="utf-8")
+    lib = LIB.read_text(encoding="utf-8") + "\n" + (DESKTOP / "src-tauri/src/commands/tasks.rs").read_text(encoding="utf-8")
     opener = OPEN.read_text(encoding="utf-8")
 
     check("home_imports_links", 'from "./artifactLinks"' in home and "artifactLinksInText" in home)

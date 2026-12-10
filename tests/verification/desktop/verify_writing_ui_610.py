@@ -53,12 +53,15 @@ def main() -> int:
     outline_editor = (SRC / "shell" / "WritingOutlineEditor.tsx").read_text(encoding="utf-8")
     section_editor = (SRC / "shell" / "WritingSectionEditor.tsx").read_text(encoding="utf-8")
     studio = (SRC / "shell" / "WritingStudio.tsx").read_text(encoding="utf-8")
-    desk = (SRC / "shell" / "WritingDesk.tsx").read_text(encoding="utf-8")
+    desk = (SRC / "shell" / "WritingDesk.tsx").read_text(encoding="utf-8") + "\n" + (SRC / "shell" / "WritingDeskPanels.tsx").read_text(encoding="utf-8")
     canvas = (SRC / "shell" / "WritingCanvas.tsx").read_text(encoding="utf-8")
     assistant_rail = (SRC / "shell" / "WritingAssistantRail.tsx").read_text(encoding="utf-8")
     theme = (SRC / "theme.css").read_text(encoding="utf-8")
     api = (SRC / "api.ts").read_text(encoding="utf-8")
-    lib = (REPO / "desktop" / "src-tauri" / "src" / "lib.rs").read_text(encoding="utf-8")
+    lib = (REPO / "desktop" / "src-tauri" / "src" / "lib.rs").read_text(encoding="utf-8") + "\n" + "\n".join(
+        p.read_text(encoding="utf-8")
+        for p in sorted((REPO / "desktop" / "src-tauri" / "src" / "commands").glob("*.rs"))
+    )
 
     check(
         "workbench_component_exists",

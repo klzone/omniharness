@@ -217,7 +217,7 @@ def main() -> int:
           "status?: string | null" in types_ts and "artifact_type?: string | null" in types_ts, "")
 
     # ---- OD-WD-001 写作台 ----
-    desk_tsx = (SRC / "shell" / "WritingDesk.tsx").read_text(encoding="utf-8")
+    desk_tsx = (SRC / "shell" / "WritingDesk.tsx").read_text(encoding="utf-8") + "\n" + (SRC / "shell" / "WritingDeskPanels.tsx").read_text(encoding="utf-8")
     canvas_tsx = (SRC / "shell" / "WritingCanvas.tsx").read_text(encoding="utf-8")
     assistant_rail = (SRC / "shell" / "WritingAssistantRail.tsx").read_text(encoding="utf-8")
     theme_css = (SRC / "theme.css").read_text(encoding="utf-8")
@@ -353,7 +353,10 @@ def main() -> int:
         "成果页签复用成果浏览器",
     )
     collect_panel = (SRC / "shell" / "WritingCollectPanel.tsx").read_text(encoding="utf-8")
-    lib_rs = (REPO / "desktop" / "src-tauri" / "src" / "lib.rs").read_text(encoding="utf-8")
+    lib_rs = (REPO / "desktop" / "src-tauri" / "src" / "lib.rs").read_text(encoding="utf-8") + "\n" + "\n".join(
+        p.read_text(encoding="utf-8")
+        for p in sorted((REPO / "desktop" / "src-tauri" / "src" / "commands").glob("*.rs"))
+    )
     think_rs = (REPO / "desktop" / "src-tauri" / "src" / "writing_think.rs").read_text(encoding="utf-8")
     websearch_rs = (REPO / "desktop" / "src-tauri" / "src" / "writing_websearch.rs").read_text(encoding="utf-8")
     check(

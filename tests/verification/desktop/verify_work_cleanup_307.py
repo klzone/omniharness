@@ -36,7 +36,7 @@ def main() -> int:
     args = ap.parse_args()
 
     cleanup = read(RUST / "work_cleanup.rs")
-    lib = read(RUST / "lib.rs")
+    lib = read(RUST / "lib.rs") + "\n" + read(RUST / "commands" / "worklog.rs")
     settings_panel = read(SRC / "SettingsPanel.tsx")
     api = read(SRC / "api.ts")
 
