@@ -34,28 +34,48 @@ export const SOURCE_LABEL: Record<string, string> = {
 /** 设置分页（OD-ARCH-061 S2）。 */
 export type SettingsTab =
   | "model"
-  | "assets"
-  | "categories"
-  | "rules"
-  | "capabilities"
-  | "library"
-  | "permissions"
-  | "diagnostics"
-  | "engine"
-  | "about";
+  | "workspace"
+  | "schedule"
+  | "security"
+  | "profile"
+  | "diagnostics";
 
-export const SETTINGS_TABS: Array<{ key: SettingsTab; label: string }> = [
-  { key: "model", label: "模型与端点" },
-  { key: "assets", label: "Profile 资产" },
-  { key: "categories", label: "对话分类" },
-  { key: "rules", label: "规则资产" },
-  { key: "capabilities", label: "能力管理" },
-  { key: "library", label: "成果与文档库" },
-  { key: "permissions", label: "权限" },
-  { key: "diagnostics", label: "配置解释" },
-  { key: "engine", label: "引擎诊断" },
-  { key: "about", label: "关于" },
+export interface SettingsNavItem {
+  key: SettingsTab;
+  label: string;
+  scope: string;
+}
+
+export interface SettingsNavGroup {
+  title: string;
+  items: SettingsNavItem[];
+}
+
+export const SETTINGS_NAV_GROUPS: SettingsNavGroup[] = [
+  {
+    title: "常用配置",
+    items: [
+      { key: "model", label: "模型与对话", scope: "模型端点 · 对话分类" },
+      { key: "workspace", label: "存储与知识库", scope: "成果 · 库根 · 记录 · 知识库" },
+      { key: "schedule", label: "工作时间与提醒", scope: "排期时段 · 复盘 · 心跳" },
+    ],
+  },
+  {
+    title: "安全与扩展",
+    items: [
+      { key: "security", label: "权限与安全", scope: "外联权限 · 红线 · 脱敏 · 待确认" },
+      { key: "profile", label: "方案与能力", scope: "场景声明 · Skill · 插件 · Profile" },
+    ],
+  },
+  {
+    title: "高级",
+    items: [
+      { key: "diagnostics", label: "诊断与维护", scope: "引擎 · 配置解释 · 日志 · 清理迁移" },
+    ],
+  },
 ];
+
+export const SETTINGS_TABS: SettingsNavItem[] = SETTINGS_NAV_GROUPS.flatMap((g) => g.items);
 
 // 类别只区分“本机回环 / 非回环”，不承诺组织归属。
 export const CATEGORY_LABEL: Record<ModelCategory, string> = {
