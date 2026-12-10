@@ -53,6 +53,13 @@ def main() -> int:
         and 'segments[4] == "assistant"' in gateway
         and '"writing-assistant"' in gateway,
     )
+    check(
+        "writing_websearch_api",
+        (ENGINE / "gateway_websearch.py").is_file()
+        and "search_web" in (ENGINE / "gateway_websearch.py").read_text(encoding="utf-8")
+        and '"writing-search"' in gateway
+        and "/api/writing/search" in app,
+    )
     check("writing_redline_gate", "gate_gateway_write_fields" in gateway and "writing-draft" in gateway)
     check("writing_no_delete", "unlink(" not in module and "rmtree(" not in module and "soft_delete" not in module)
     check("writing_atomic_write", "write_replace_atomically" in module)
@@ -91,14 +98,20 @@ def main() -> int:
         and 'id="writing-effort-select"' in html
         and "populateWritingEfforts" in app
         and "writingCategoryKey" in app
-        and "data-wa-quick=\"从我的知识库" in html
+        and "先查我的知识库" in html
         and "写提纲" in html,
     )
     check("web_ai_quick_persist", "quick.hidden = assistant.busy" in app)
+    check(
+        "web_search_knowledge_then_web",
+        app.index("【知识库检索】") < app.index("【互联网检索】") < app.index("/api/writing/search")
+        and "没有找到相关知识库条目" in app
+        and "联网检索没有返回结果" in app,
+    )
     check("web_exports_download", "showWritingExports" in app and "已导出" in html)
     check("web_css", all(cls in css for cls in (".writing-paper", ".writing-shelf", ".writing-body")))
     check("gateway_tests", "test_writing_http_flow" in tests and "test_draft_save_and_optimistic_conflict" in tests)
-    check("asset_cache_bump", "app.js?v=20261210b" in html)
+    check("asset_cache_bump", "app.js?v=20261210c" in html)
 
     failed = [item for item in CASES if not item[1]]
     for name, ok, detail in CASES:

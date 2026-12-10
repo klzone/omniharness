@@ -4,7 +4,7 @@ from pathlib import Path
 
 import pytest
 
-from omnidesk_engine import gateway_writing
+from omnidesk_engine import gateway_writing, gateway_websearch
 from omnidesk_engine.web_gateway import resolve_route
 from .conftest import launch, make_config
 
@@ -127,7 +127,44 @@ def test_writing_routes_resolve() -> None:
     assert route is not None and route.kind == "writing-draft"
     route = resolve_route(["api", "writing", "tasks", "w-1-2-3", "assistant"])
     assert route is not None and route.kind == "writing-assistant"
+    assert resolve_route(["api", "writing", "search"]).kind == "writing-search"
     assert resolve_route(["api", "writing", "tasks", "../escape"]) is None
+
+
+def test_websearch_parse_output() -> None:
+    items, note = gateway_websearch.parse_search_output(
+        "## Search Results (1 results, 10ms)\n\n### 1. 标题一\n- **URL**: https://example.com/a\n- 摘要文字 date: Oct 17, 2022\n"
+    )
+    assert note is None
+    assert items == [
+        {
+            "title": "标题一",
+            "url": "https://example.com/a",
+            "snippet": "摘要文字",
+            "date": "Oct 17, 2022",
+        }
+    ]
+    empty, note = gateway_websearch.parse_search_output("## Search Results (0 results, 88ms)\n")
+    assert empty == [] and "0 results" in note
+
+
+def test_writing_search_http(monkeypatch, tmp_path, fake) -> None:
+    monkeypatch.setattr(
+        gateway_websearch,
+        "search_web",
+        lambda query, count: {"query": query, "items": [{"title": "网页", "url": "https://example.com", "snippet": "摘要", "date": None}], "note": None},
+    )
+    harness = launch(make_config(tmp_path), fake)
+    client = harness.client()
+    try:
+        assert client.login()[0] == 200
+        status, payload, _ = client.request(
+            "POST", "/api/writing/search", {"query": "测试检索", "max_results": 3}
+        )
+        assert status == 200
+        assert payload["items"][0]["title"] == "网页"
+    finally:
+        harness.close()
 
 
 def test_writing_http_flow(tmp_path, fake) -> None:
@@ -179,5 +216,11 @@ def test_writing_http_flow(tmp_path, fake) -> None:
             "GET", "/api/writing/tasks/" + writing_id + "/assistant"
         )
         assert status == 200 and history["messages"][-1]["text"] == "帮我续写"
+        status, bad_max, _ = client.request(
+            "POST",
+            "/api/writing/search",
+            {"query": "合规检查", "max_results": "not-a-number"},
+        )
+        assert status == 400 and bad_max["error"]["code"] == "invalid_argument"
     finally:
         harness.close()

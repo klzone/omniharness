@@ -18,7 +18,7 @@
 | 项目编辑/排期动作接线 | `verify_project_schedule_wiring_0_2_78.py` | 14/14 |
 | 知识库 S5 | `verify_knowledge_s5.py` | 全绿 |
 | 文案写作（桌面） | `verify_writing_094.py`、`verify_writing_ui_610.py`、`verify_writing_editor_611.py`、`verify_writing_review_612.py`、`verify_writing_store_601.py`、`verify_writing_archive_614.py`、`verify_writing_export_613.py` | 全绿 |
-| 文案写作（移动 Web） | `verify_writing_mobile_900.py` | 28/28 |
+| 文案写作（移动 Web） | `verify_writing_mobile_900.py` | 30/30 |
 
 ## 0.2.78 清理的历史脚本
 

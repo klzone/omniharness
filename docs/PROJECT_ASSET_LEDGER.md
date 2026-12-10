@@ -39,7 +39,7 @@
 | 4. AI 任务提取与任务管理 | 工作记录显式触发任务提取、候选审定、四象限、横向滚动项目甘特、项目维护与 AI 项目复盘 | 已实现并验证 | `TaskManager.tsx`、`TaskReviewPanel.tsx`、`ProjectMaintenance.tsx`、`ProjectReviewCard.tsx`、`task_extract.rs`、`task_store.rs`、`project_store.rs` | Rust + `verify_project_601`/`602` 通过 | 后端 `project_update` / `schedule_lock` / `schedule_adjust` / `schedule_cancel` 有 IPC 但桌面 UI 未暴露完整交互 |
 | 4. AI 任务提取与任务管理 | 智能排期引擎（容量与可用时间） | 已实现（部分接线） | `scheduling.rs`、`schedule_store.rs`、`availability.rs`、`TaskManager.tsx` | Rust 单测通过 | UI 已接 `scheduleList`/`scheduleConfirm`/`scheduleGenerate`，调整/锁定/取消命令暂未挂 UI |
 | 5. 本地 AI 知识库及检索 | Raw/Wiki/Governance/Index 四层库、全景/探索/AI 研究/治理四视图、双链图谱、两档检索、AI 整理导入与暂存审核 | 已实现并验证 | `KnowledgeVaultPage.tsx`、`KnowledgeOverview/Explorer/Research/Governance.tsx`、`knowledge_*.rs`、`vault_*.rs`、`wiki_*.rs` | Rust + TS 208 + QA Eval 277/277 + `verify_consolidation_501` 124/124 | `knowledge_consolidate_prepare/apply` 已注册但未直接从前端调用 |
-| 6. 文案写作 | 书房灵感起手与作品书架、轻写作/严肃材料双模式、三栏共创画布、草稿自动保存与冲突保护、搭档逐字流式对话与一键落纸/撤销、划词问搭档、专题研究、三层风格卡、十维审校、MD/DOCX/PDF/HTML 四格式导出面板与定稿回流；移动 Web 书房入口、书架、单栏编辑、标题与草稿自动保存、模式切换、随记带入、带上下文的 AI 搭档流式回复（模型/思考等级、8 个常用动作、多轮对话、历史落盘、插入/替换）、已导出文件下载 | 已实现并验证 | `WritingDesk.tsx`、`WritingCanvas.tsx`、`WritingAssistantRail.tsx`、`WritingExportPanel.tsx`、`writingStudioModel.ts`、`WritingReviewWorkspace.tsx`、`writing_*.rs`、`style_card.rs`、`export_engine.rs`、`desktop/web/*`、`gateway_writing.py` | Rust + `verify_writing_*`（8 组全过）+ `writingStudio.test.mjs` 7 项 + Gateway 207 | 移动端不生成 Word/PDF，也不执行事实核验/十维审校；AI 搭档不执行桌面端写作动作白名单；PDF 依赖本机 `soffice` |
+| 6. 文案写作 | 书房灵感起手与作品书架、轻写作/严肃材料双模式、三栏共创画布、草稿自动保存与冲突保护、搭档逐字流式对话与一键落纸/撤销、划词问搭档、专题研究、三层风格卡、十维审校、MD/DOCX/PDF/HTML 四格式导出面板与定稿回流；移动 Web 书房入口、书架、单栏编辑、标题与草稿自动保存、模式切换、随记带入、带上下文的 AI 搭档流式回复（模型/思考等级、8 个常用动作、多轮对话、历史落盘、知识库→互联网固定检索、插入/替换）、已导出文件下载 | 已实现并验证 | `WritingDesk.tsx`、`WritingCanvas.tsx`、`WritingAssistantRail.tsx`、`WritingExportPanel.tsx`、`writingStudioModel.ts`、`WritingReviewWorkspace.tsx`、`writing_*.rs`、`style_card.rs`、`export_engine.rs`、`desktop/web/*`、`gateway_writing.py`、`gateway_websearch.py` | Rust + `verify_writing_*`（8 组全过）+ `writingStudio.test.mjs` 7 项 + Gateway 209 | 移动端不生成 Word/PDF，也不执行事实核验/十维审校；AI 搭档不执行桌面端写作动作白名单；PDF 依赖本机 `soffice` |
 | 7. 技能管理 | 9 个内置 Skill 同步、设置页能力/插件/Skill 范围查看与启停 | 已实现并验证 | `capabilities.rs`、`profile_assets.rs`、`SettingsPanel.tsx`、`skills/*/SKILL.md`、`scripts/sync-skills.sh` | Rust 单测通过 | 已安装隔离根的旧 Skill 漂移需手动执行同步 |
 | 8. 用户配置与运行环境 | 模型端点 v2、Profile 生命周期/导入导出、环境体检、配置解释诊断页、单实例与数据根接管 | 已实现并验证 | `SettingsPanel.tsx`、`EnvironmentCheck.tsx`、`settings.rs`、`profile_*.rs`、`diagnostics.rs`、`process_owner.rs/py` | Rust + `process_owner` 18/18 通过 | Windows 实机安装与接管需目标平台验收 |
 | 9. 多终端远程访问 | 本地/公网双通道 Gateway、Cloudflare Access JWT、SSE 事件流、交付物与附件下载/上传、跨端会话同步 | 已实现并验证 | `web_gateway.py`、`gateway_cf_access.py`、`desktop/web/*`、`scripts/gateway.sh` | `tests/gateway` 196/196 + 本轮实启回归通过 | 写作与阅读管理暂未在 Web 端提供编辑（只读下载交付物） |
@@ -72,7 +72,7 @@
 | `schedule_*` / `scheduler_*` | 12 | `lib.rs` | `api.ts` (`shell.schedule*`/`scheduler*`) | 部分活跃（`schedule_adjust`/`cancel`/`lock`、`heartbeat_scan`/`mark_reviewed` 暂未挂 UI） |
 | 其他域（`category`/`model`/`style`/`pending`/`wiki`/`capability`/`thread`/`archive`/`availability`/`host`/`sensitive`/`app`/`desktop`/`diagnostics`/`environment`/`event`/`offline`/`open`/`scene`/`workflow`） | 46 | `lib.rs` | `api.ts` | 活跃（`app_paths_info` 仅后端注册未挂前端；`archive_*_to_vault`、`workflow_samples` 为兼容保留） |
 
-### 3.2 Web Gateway HTTP/SSE 接口（共 49 条路由，`engine/omnidesk_engine/web_gateway.py`）
+### 3.2 Web Gateway HTTP/SSE 接口（共 50 条路由，`engine/omnidesk_engine/web_gateway.py`）
 
 | 路由分组 | 方法与路径 | 调用方 | 认证与保护 | 使用状态 |
 | --- | --- | --- | --- | --- |
@@ -84,7 +84,7 @@
 | 随记（工作记录） | `GET /api/work-records`, `GET /api/work-records/{id}`, `POST /api/work-records-create`, `POST /api/work-records/{id}/{update,delete}` | `desktop/web/app.js` | Session + CSRF + 乐观锁 SHA-256 + 软删 | 活跃 |
 | 任务项 | `GET /api/task-items`, `GET /api/task-items/{id}`, `POST /api/task-items-create`, `POST /api/task-items/{id}/{update,transition,progress,delete}` | `desktop/web/app.js` | Session + CSRF + 乐观锁 SHA-256 + 软删 | 活跃 |
 | 知识库 | `GET /api/knowledge`, `GET /api/knowledge/{path...}`, `POST /api/knowledge-{create,save,delete}` | `desktop/web/app.js` | Session + CSRF + 路径沙箱 + 乐观锁 | 活跃 |
-| 写作（移动端） | `GET /api/writing/tasks`, `GET /api/writing/tasks/{id}`, `POST /api/writing/quick-start`, `POST /api/writing/tasks/{id}/{draft,title}`, `GET/POST /api/writing/tasks/{id}/assistant` | `desktop/web/app.js` | Session + CSRF + 红线闸门 + 草稿乐观锁 + 严格 ID/路径校验 | 活跃；任务/草稿/助手历史读写，不生成版本/导出 |
+| 写作（移动端） | `GET /api/writing/tasks`, `GET /api/writing/tasks/{id}`, `POST /api/writing/quick-start`, `POST /api/writing/tasks/{id}/{draft,title}`, `GET/POST /api/writing/tasks/{id}/assistant`, `POST /api/writing/search` | `desktop/web/app.js` | Session + CSRF + 红线闸门 + 草稿乐观锁 + 严格 ID/路径校验 | 活跃；任务/草稿/助手历史读写，不生成版本/导出 |
 | 文件与交付物 | `GET /api/files/list`, `POST /api/files/upload`, `GET /api/files/download` | `desktop/web/app.js` | Session + CSRF + 扩展名黑/白名单 + 大小上限 | 活跃 |
 | 多端文件同步 | `GET /api/sync/manifest`, `GET/POST /api/sync/file`, `POST /api/sync/delete` | `scripts/omnidesk_sync.py`、`desktop/web/app.js`（只读 manifest） | CF Service Token / Bearer Token / Session + 5 域白名单 | 活跃 |
 

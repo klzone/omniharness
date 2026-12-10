@@ -67,6 +67,7 @@ from .gateway_kb import (
     vault_search,
 )
 from . import gateway_writing
+from . import gateway_websearch
 from .gateway_tasks import (
     TaskStoreError,
     append_task_progress,
@@ -1090,6 +1091,8 @@ def resolve_route(segments: list[str]) -> Optional[_Route]:
         return _Route("writing-tasks", frozenset({"GET"}))
     if segments == ["api", "writing", "quick-start"]:
         return _Route("writing-quick-start", frozenset({"POST"}))
+    if segments == ["api", "writing", "search"]:
+        return _Route("writing-search", frozenset({"POST"}))
     if segments == ["api", "auth", "login"]:
         return _Route("login", frozenset({"POST"}))
     if segments == ["api", "auth", "csrf"]:
@@ -1710,6 +1713,28 @@ class GatewayRequestHandler(BaseHTTPRequestHandler):
                     (body.get("title"), body.get("document_type"), body.get("seed_text")),
                 )
                 self._send_json(200, gateway_writing.quick_start(root, body))
+                return
+            if kind == "writing-search":
+                query = str(body.get("query") or "").strip()
+                gate_gateway_write_fields(self.app.config, (query,))
+                raw_max = body.get("max_results")
+                if raw_max is None or raw_max == "":
+                    max_results = 6
+                elif isinstance(raw_max, bool):
+                    raise GatewayError(400, "invalid_argument", "max_results 必须是整数")
+                else:
+                    try:
+                        max_results = int(raw_max)
+                    except (TypeError, ValueError):
+                        raise GatewayError(400, "invalid_argument", "max_results 必须是整数")
+                try:
+                    result = gateway_websearch.search_web(
+                        query,
+                        max_results,
+                    )
+                except gateway_websearch.WebSearchError as exc:
+                    result = {"query": query, "items": [], "note": str(exc)}
+                self._send_json(200, result)
                 return
             writing_id = str(route.args.get("writing_id") or "")
             if kind == "writing-task":

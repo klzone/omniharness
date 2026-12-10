@@ -2041,15 +2041,36 @@
       (section && String(section.content || "").slice(0, 80)) || "";
     query = query.replace(/\s+/g, " ").trim();
     if (!query) return "【检索结果】没有可用检索词；请直接说明无法检索，不要编造来源。";
-    var lines = [];
+    var lines = ["【知识库检索】"];
     try {
       var knowledge = await request("GET", "/api/knowledge?q=" + encodeURIComponent(query.slice(0, 60)));
-      (Array.isArray(knowledge.results) ? knowledge.results : []).slice(0, 5).forEach(function (item) {
+      var knowledgeResults = Array.isArray(knowledge.results) ? knowledge.results : [];
+      if (!knowledgeResults.length) lines.push("- 没有找到相关知识库条目。");
+      knowledgeResults.slice(0, 5).forEach(function (item) {
         lines.push("- 知识《" + (item.title || item.rel_path || "未命名") + "》：" + (item.excerpt || "") + (item.rel_path ? "（" + item.rel_path + "）" : ""));
       });
     } catch (error) {
-      lines.push("- 知识库检索不可用：" + error.message);
+      lines.push("- 知识库检索失败：" + error.message);
     }
+    lines.push("", "【互联网检索】");
+    try {
+      var web = await request("POST", "/api/writing/search", {
+        query: query.slice(0, 200),
+        max_results: 6
+      });
+      var webItems = Array.isArray(web.items) ? web.items : [];
+      webItems.forEach(function (item) {
+        lines.push(
+          "- 网页《" + (item.title || "未命名") + "》：" + (item.snippet || "") +
+          (item.url ? "（" + item.url + "）" : "") +
+          (item.date ? " · " + item.date : "")
+        );
+      });
+      if (!webItems.length) lines.push("- 联网检索没有返回结果" + (web.note ? "：" + web.note : "。"));
+    } catch (error) {
+      lines.push("- 互联网检索失败：" + error.message);
+    }
+    lines.push("", "【工作记录】（补充）");
     try {
       if (!state.workRecords.length) await loadWorkRecords();
       var needle = query.slice(0, 12);
@@ -2060,11 +2081,11 @@
       records.forEach(function (record) {
         lines.push("- 工作记录《" + (record.title || record.id) + "》：" + String(record.body || "").replace(/\s+/g, " ").slice(0, 140));
       });
+      if (!records.length) lines.push("- 没有匹配到工作记录。");
     } catch (error) {
       lines.push("- 工作记录检索不可用：" + error.message);
     }
-    if (!lines.length) return "【真实检索结果】没有找到可用素材；请直接说明没有找到，不要编造来源。";
-    return "【真实检索结果，只能引用这些，不要补充不存在的来源】\n" + lines.join("\n");
+    return "【真实检索结果：已按知识库→互联网顺序检索，只能引用这些，不要补充不存在的来源】\n" + lines.join("\n");
   }
 
   async function runWritingQuickAction(button) {
