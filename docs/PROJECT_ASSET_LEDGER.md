@@ -12,7 +12,7 @@
 | --- | --- | --- | --- | --- | --- |
 | 桌面前端外壳 | `desktop/src/` | ~127 文件 / ~75.9k 行 TS/TSX | 窗口外壳、首页对话、工作记录/复盘、任务四象限与甘特、书房式写作工作台（轻写作/严肃材料双模式）、知识库四视图、健脑室、习惯管理、设置中心 | `desktop/src/main.tsx` → `App.tsx` | React 19、Vite 8、Tailwind CSS 4、`@tauri-apps/api`、`react-markdown` |
 | 桌面宿主（Tauri / Rust） | `desktop/src-tauri/src/` | 108 文件 / ~129.9k 行 Rust | 333 个 IPC 命令、权限与红线闸门、路径边界、本地文件/Markdown 存储、写作与导出引擎、知识索引/检索、进程与引擎生命周期管理 | `desktop/src-tauri/src/main.rs` → `lib.rs` | Tauri 2.12、`serde`/`serde_yaml`、`reqwest`、`encoding_rs`、`tauri-plugin-dialog`/`single-instance` |
-| 宿主命令子模块 | `desktop/src-tauri/src/commands/` | 4 文件（28 命令） | 从 `lib.rs` 抽离的领域命令封装（`reading.rs` 11、`habits.rs` 11、`consolidation.rs` 6） | `desktop/src-tauri/src/commands/mod.rs` | `lib.rs` `SharedHost` 与对应 store |
+| 宿主命令子模块 | `desktop/src-tauri/src/commands/` | 6 文件（69 命令） | 从 `lib.rs` 抽离的领域命令封装（`reading.rs` 29、`scheduling.rs` 14、`habits.rs` 11、`projects.rs` 9、`consolidation.rs` 6） | `desktop/src-tauri/src/commands/mod.rs` | `lib.rs` `SharedHost` 与对应 store |
 | Python 引擎适配层 | `engine/omnidesk_engine/` | 34 文件 / ~17.2k 行 Python | DSH 进程管理与双通道适配（`web_api_adapter` / `acp_adapter`）、JSON-RPC/事件归一化、数据脱敏与流式还原、提示词组装器 | `engine/omnidesk_engine/__main__.py` → `serve.py` | 仅 Python 标准库（运行 DSH 子进程依赖 Node 24.9+） |
 | 远程 Web Gateway | `engine/omnidesk_engine/web_gateway.py` + `gateway_*.py` | 10 文件 / ~5.6k 行 Python | 远程 HTTP/SSE 网关、Cloudflare Access JWT/Service Token 与本地 Token/Cookie/CSRF 认证、多端文件同步、会话持久化与桌面线程镜像、工作记录/任务/知识库远程 CRUD | `python3 -m omnidesk_engine.web_gateway --config ...`（`scripts/gateway.sh`） | Python 标准库、`web_api_adapter`、`serve.py` |
 | 移动/平板 Web 前端 | `desktop/web/` | 3 文件 / ~4.6k 行 HTML/CSS/JS | 移动端/平板端自适应工作台（对话、任务、知识库、随记、写作书房与草稿编辑、交付物/写作导出下载、模型与工作区切换） | `desktop/web/index.html` + `app.js` | 原生 ES/DOM（无打包器），调用 Web Gateway `/api/*` |
@@ -62,14 +62,14 @@
 | `profile_*` | 30 | `lib.rs` | `api.ts` (`shell.profile*`) | 活跃 |
 | `worklog_*` | 21 | `lib.rs` | `api.ts` (`shell.worklog*`) | 活跃（`worklog_redate` 暂无 UI 调用） |
 | `engine_*` | 18 | `lib.rs` | `api.ts` (`host.*`) | 活跃（`engine_list_sessions` / `engine_recover_session` / `engine_task_records` 由 Gateway/诊断侧覆盖） |
-| `reading_*` | 18 | `commands/reading.rs`（7）+ `lib.rs`（11） | `api.ts` (`shell.reading*`) | 活跃 |
+| `reading_*` | 18 | `commands/reading.rs` | `api.ts` (`shell.reading*`) | 活跃 |
 | `habit_*` | 11 | `commands/habits.rs` | `api.ts` (`habits.*`) | 活跃 |
-| `rss_*` | 11 | `commands/reading.rs`（4）+ `lib.rs`（7） | `api.ts` (`shell.rss*`) | 活跃 |
-| `project_*` | 9 | `lib.rs` | `api.ts` (`shell.project*`) | 活跃（`project_items_*` 已从前端解绑保留后端数据；`project_update` 未挂 UI） |
+| `rss_*` | 11 | `commands/reading.rs` | `api.ts` (`shell.rss*`) | 活跃 |
+| `project_*` | 9 | `commands/projects.rs` | `api.ts` (`shell.project*`) | 活跃（`project_items_*` 已从前端解绑保留后端数据；`project_update` 已接入项目维护页） |
 | `work_*` | 9 | `lib.rs` | `api.ts` (`shell.work*`) | 活跃 |
 | `material_*` | 8 | `lib.rs` | `api.ts` (`shell.material*`) | 活跃（`material_edit`/`extract_from_record`/`query` 未挂 UI） |
 | `consolidation_*` | 6 | `commands/consolidation.rs` | `api.ts` (`consolidation.*`) | 活跃 |
-| `schedule_*` / `scheduler_*` | 12 | `lib.rs` | `api.ts` (`shell.schedule*`/`scheduler*`) | 部分活跃（`schedule_adjust`/`cancel`/`lock`、`heartbeat_scan`/`mark_reviewed` 暂未挂 UI） |
+| `schedule_*` / `scheduler_*` / `availability_*` | 14 | `commands/scheduling.rs` | `api.ts` (`shell.schedule*`/`scheduler*`/`availability*`) | 活跃（`schedule_adjust`/`cancel`/`lock` 已接入任务管理页） |
 | 其他域（`category`/`model`/`style`/`pending`/`wiki`/`capability`/`thread`/`archive`/`availability`/`host`/`sensitive`/`app`/`desktop`/`diagnostics`/`environment`/`event`/`offline`/`open`/`scene`/`workflow`） | 46 | `lib.rs` | `api.ts` | 活跃（`app_paths_info` 仅后端注册未挂前端；`archive_*_to_vault`、`workflow_samples` 为兼容保留） |
 
 ### 3.2 Web Gateway HTTP/SSE 接口（共 50 条路由，`engine/omnidesk_engine/web_gateway.py`）

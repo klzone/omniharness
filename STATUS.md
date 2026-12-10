@@ -1,5 +1,23 @@
 # 执行状态
 
+## 阶段四 · `lib.rs` 渐进拆分（首批 3 个领域模块迁出，2026-12-10）
+
+- **依据（file fact）：** `docs/OD-AUDIT-0278-FOLLOWUP-PLAN.md` 任务 T6（按领域分批纯机械搬迁 `desktop/src-tauri/src/lib.rs` 内的 Tauri IPC 命令至 `desktop/src-tauri/src/commands/<domain>.rs`，零命令名/签名/前端调用改动）。
+- **改动（file fact，分 3 批独立提交，暂留本地 `main` 未推送）：**
+  1. `3615f2e36f`：将剩余 18 个 `reading_*` / `rss_*` 命令与 `ReadingStatsView` 迁入 `desktop/src-tauri/src/commands/reading.rs`（共 29 命令，463 行）；同步更新 `verify_hardening_2043.py` 的 `command_body()` 搜索 `lib.rs` + `commands/*.rs`。
+  2. `89d47667e9`：新建 `desktop/src-tauri/src/commands/projects.rs`（9 个 `project_*` 命令，355 行），同步更新 `verify_project_601.py`、`verify_project_602.py`。
+  3. `863aa9173d`：新建 `desktop/src-tauri/src/commands/scheduling.rs`（14 个 `availability_*` / `schedule_*` / `scheduler_*` 命令，280 行），同步更新 `verify_security_phase2.py`。
+  - `desktop/src-tauri/src/commands/` 现有 5 个领域模块共承载 **69/333 个 Tauri 命令**（`reading` 29、`scheduling` 14、`habits` 11、`projects` 9、`consolidation` 6）；`desktop/src-tauri/src/lib.rs` 当前 **16,660 行**。
+  - **关键约束验证**：未在 `lib.rs` 生产代码区引入 `#[cfg(test)]`（避免截断 `verify_security_phase4.py` 的 `production(lib)` 检查）；未触碰 `runtime/` 与运行中的本地 Gateway/数据库进程。
+- **验证（script，全部实际执行）：**
+  - `cd desktop/src-tauri && /Users/yvan/.cargo/bin/cargo check --bins --offline` → EXIT=0（**0 warnings**）；
+  - `cd desktop/src-tauri && /Users/yvan/.cargo/bin/cargo test --lib --offline -- --test-threads=1` → **1559 passed / 0 failed / 2 ignored**（57.04s）；
+  - `python3 tests/verification/desktop/verify_hardening_2043.py` → **77/77 通过**（333 命令基线精确匹配）；
+  - `python3 tests/verification/desktop/verify_security_phase4.py` → **43/43 通过**；
+  - `python3 tests/verification/desktop/verify_security_phase2.py` → **14/14 通过**；
+  - `python3 tests/verification/desktop/verify_project_601.py` / `verify_project_602.py` / `verify_project_schedule_wiring_0_2_78.py` → 全部通过。
+- **未验证：** 本轮未重新触发 Tauri GUI 打包与远端推送（待用户实测 `v0.2.79` 反馈后再一并推进剩余领域拆分与发版）。
+
 ## 0.2.77 审计后续收口：Gateway 红线闸门、移除 Syncthing 脚本、前端懒加载与空间释放（2026-12-09）
 
 - **依据（file fact）：** 用户对 0.2.77 审计发现的四项裁决（补齐 Gateway 写路径红线闸门、去除 Syncthing 四目录方案、SettingsPanel/WritingDesk 懒加载、释放 `.audit-repos/` 与 `dist-package/`）。
