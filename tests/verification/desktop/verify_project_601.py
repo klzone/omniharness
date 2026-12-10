@@ -40,6 +40,9 @@ def main() -> int:
     maintenance = PROJECT_MAINTENANCE.read_text(encoding="utf-8")
     store = PROJECT_REVIEW_STORE.read_text(encoding="utf-8")
     lib = LIB_RS.read_text(encoding="utf-8")
+    projects_cmd = DESKTOP / "src-tauri" / "src" / "commands" / "projects.rs"
+    if projects_cmd.is_file():
+        lib = lib + "\n" + projects_cmd.read_text(encoding="utf-8")
 
     # S1：四象限过滤终态任务。
     check(

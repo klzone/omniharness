@@ -54,6 +54,9 @@ def main() -> int:
     theme = read(THEME_CSS)
     groups = read(GROUPS_TS)
     lib = read(LIB_RS)
+    projects_cmd = DESKTOP / "src-tauri" / "src" / "commands" / "projects.rs"
+    if projects_cmd.is_file():
+        lib = lib + "\n" + read(projects_cmd)
 
     # S1 纯函数：分组键是 task.project_id，未挂接用空 id，汇总带浅色无状态。
     check(
