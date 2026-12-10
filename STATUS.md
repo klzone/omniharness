@@ -1,5 +1,20 @@
 # 执行状态
 
+## 0.2.80 阶段四完整收口：Rust 333 命令全领域拆分（T6）+ 前端超大组件拆分（T7）（2026-12-11）
+
+- **依据（file fact）：** `docs/OD-AUDIT-0278-FOLLOWUP-PLAN.md` 阶段四（T6 + T7）与用户指示「继续分批拆分，直到没有需要拆分的，然后提交 0.2.80 版本」。
+- **改动（file fact，分 12 批可回滚提交）：**
+  - **T6（Rust 333/333 命令全迁出）**：`3615f2e36f`（`reading` 29）、`89d47667e9`（`projects` 9）、`863aa9173d`（`scheduling` 14）、`e360f8a410`（`materials` 13）、`0684288a38`（`worklog` 33）、`448b4748f2`（`knowledge` 40）、`6120fc6254`（`tasks` 58）、`f51a6fc3c3`（`writing` 47）、`2657eb8ce0`（`profiles` 35）、`3376dd1e66`（`settings` 20）、`49519326e1`（`engine` 18），加上既有 `habits` 11、`consolidation` 6，共 **13 个领域模块承载全部 333 个 Tauri IPC 命令**；`desktop/src-tauri/src/lib.rs` 从 17,572 行降至 **7,146 行**（生产代码仅 ~600 行，其余为 `#[cfg(test)]` 集成测试）。
+  - **设置页信息架构与界面重构（0.2.80 收口）**：将 `SettingsPanel.tsx` 原 10 个分散平铺分页重构为左侧分组导航 + 右侧卡片区的 3 分组 × 6 页面结构（模型与对话 / 存储与知识库 / 工作时间与提醒 / 权限与安全 / 方案与能力 / 诊断与维护），与现有功能一一对应、零缺失零重复；同步更新 `settings/settingsShared.tsx` 与 `settings-panel.css`（响应式 `< 900px` 折行回退）。注：当前会话未挂载 `screenshots-design-inspiration` MCP，按桌面设置页双栏分组规范实现。
+  - **T7（前端子组件拆分）**：`21cfc83ac3` — `desktop/src/settings/settingsShared.tsx`（489 行）、`desktop/src/shell/WritingDeskPanels.tsx`（1,656 行）、`desktop/src/shell/HomeChatTimeline.tsx`（400 行）；`WritingDesk.tsx` 4,359 → 2,750 行，`SettingsPanel.tsx` 5,995 → 5,614 行，`HomeChat.tsx` 5,323 → 4,938 行。
+  - 同步适配 `engine_lifecycle_wiring_tests` 与 `verify_hardening_2043.py`、`verify_security_phase{2,3,4}.py`、`verify_project_{601,602}.py`、`verify_writing_094.py`、`verify_writing_ui_610.py`、`verify_chat_artifact_links_713.py`、`verify_work_cleanup_307.py`。
+- **验证（script，全部实际执行）：**
+  - `cd desktop/src-tauri && /Users/yvan/.cargo/bin/cargo check --bins --offline` → EXIT=0（**0 warnings**）；
+  - `cd desktop/src-tauri && /Users/yvan/.cargo/bin/cargo test --lib --offline -- --test-threads=1` → **1559 passed / 0 failed / 2 ignored**（62.09s）；
+  - `cd desktop && npx tsc --noEmit && npm run test && npm run build` → tsc 0 / 全量单测通过 / Vite 4.75s 构建通过；
+  - 11 项核心桌面安全/加固/写作/项目/清理验证脚本 **11/11 全通过**；`git status --porcelain runtime/` 为空。
+- **未验证：** 真实 Tauri GUI 窗口点击流与 Windows 实机安装包验收。
+
 ## 阶段四 · `lib.rs` 渐进拆分（首批 3 个领域模块迁出，2026-12-10）
 
 - **依据（file fact）：** `docs/OD-AUDIT-0278-FOLLOWUP-PLAN.md` 任务 T6（按领域分批纯机械搬迁 `desktop/src-tauri/src/lib.rs` 内的 Tauri IPC 命令至 `desktop/src-tauri/src/commands/<domain>.rs`，零命令名/签名/前端调用改动）。

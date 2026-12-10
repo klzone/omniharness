@@ -4,6 +4,14 @@ All notable changes to this project will be documented in this file.
 
 ---
 
+## [0.2.80] - 2026-12-11
+
+### 重构
+- 设置页信息架构与界面重构：将原分散错位的 10 个平铺分页重组为左侧 3 分组 × 6 大清晰页面（「常用配置」：模型与对话、存储与知识库、工作时间与提醒；「安全与扩展」：权限与安全、方案与能力；「高级」：诊断与维护），将原埋在「成果与文档库」的排期工作时间与清理/迁移、埋在「关于」的自动提醒与待确认写入、埋在「对话分类」的场景声明以及分散的 Skill 绑定全部归位，与 OmniDesk 现有功能一一对应、零重复、零缺失。
+- 阶段四 T6 完整收口：将 `desktop/src-tauri/src/lib.rs` 中全部 **333 个 Tauri IPC 命令**按领域分 11 批纯机械迁出至 `desktop/src-tauri/src/commands/` 下 13 个独立模块（`consolidation` 6、`engine` 18、`habits` 11、`knowledge` 40、`materials` 13、`profiles` 35、`projects` 9、`reading` 29、`scheduling` 14、`settings` 20、`tasks` 58、`worklog` 33、`writing` 47）；`lib.rs` 生产代码从 ~10,800 行收敛至 ~600 行（全文件 17,572 → 7,146 行），所有命令名、参数、返回值与前端 `invoke` 零改动。
+- 阶段四 T7 前端大组件拆分：从 `SettingsPanel.tsx` 抽出 `settings/settingsShared.tsx`（489 行），从 `WritingDesk.tsx` 抽出 `shell/WritingDeskPanels.tsx`（1,656 行），从 `HomeChat.tsx` 抽出 `shell/HomeChatTimeline.tsx`（400 行），视觉样式与 `data-*` 测试锚点零改动。
+- 同步更新宿主静态/安全验收脚本与 `engine_lifecycle_wiring_tests` 扫描 `lib.rs` + `commands/*.rs` 与拆分后的前端子组件。
+
 ## [0.2.79] - 2026-12-10
 
 ### 新增
