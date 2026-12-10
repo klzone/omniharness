@@ -7,6 +7,7 @@ pub mod profiles;
 pub mod projects;
 pub mod reading;
 pub mod scheduling;
+pub mod settings;
 pub mod tasks;
 pub mod worklog;
 pub mod writing;
