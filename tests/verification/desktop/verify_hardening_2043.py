@@ -184,7 +184,11 @@ def main() -> int:
             or "authorize_selected_or_known_root(&state, &path)?" in body,
             "命令没有宿主授权门",
         )
-    check("material_and_attachment_gated", "fn task_read_material(" in lib and "authorize_selected_or_known_root(&state, &path)" in lib)
+    check(
+        "material_and_attachment_gated",
+        bool(command_body("task_read_material"))
+        and "authorize_selected_or_known_root(&state, &path)" in command_body("task_read_material"),
+    )
     check("dialog_capability_removed", "dialog:allow-open" not in caps)
     check(
         "no_frontend_plugin_dialog",

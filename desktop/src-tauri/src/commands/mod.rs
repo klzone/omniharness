@@ -6,4 +6,5 @@ pub mod materials;
 pub mod projects;
 pub mod reading;
 pub mod scheduling;
+pub mod tasks;
 pub mod worklog;

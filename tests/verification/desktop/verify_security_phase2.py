@@ -49,9 +49,10 @@ def main() -> int:
     ap.add_argument("--json", type=Path)
     args = ap.parse_args()
 
-    lib = read(RUST / "lib.rs")
-    commands_scheduling = read(RUST / "commands" / "scheduling.rs")
-    ipc_src = lib + "\n" + commands_scheduling
+    lib_raw = read(RUST / "lib.rs")
+    cmd_texts = [read(p) for p in sorted((RUST / "commands").glob("*.rs"))]
+    lib = "\n".join([lib_raw, *cmd_texts])
+    ipc_src = lib
     task_store = read(RUST / "task_store.rs")
     scheduling = read(RUST / "scheduling.rs")
     schedule_store = read(RUST / "schedule_store.rs")
