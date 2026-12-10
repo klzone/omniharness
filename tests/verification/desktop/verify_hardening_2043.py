@@ -153,12 +153,18 @@ def main() -> int:
         "host_pick_commands_registered",
         "host_pick_files," in lib and "host_pick_directory," in lib,
     )
+    cmd_sources = [lib] + [
+        p.read_text(encoding="utf-8")
+        for p in sorted((SRC / "commands").glob("*.rs"))
+    ]
+
     def command_body(fn_name: str) -> str:
-        start = lib.find("fn " + fn_name + "(")
-        if start < 0:
-            return ""
-        end = lib.find("\n}\n", start)
-        return lib[start:end]
+        for text in cmd_sources:
+            start = text.find("fn " + fn_name + "(")
+            if start >= 0:
+                end = text.find("\n}\n", start)
+                return text[start:] if end < 0 else text[start:end]
+        return ""
 
     gated = [
         "task_read_attachment",
