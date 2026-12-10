@@ -1,6 +1,7 @@
 //! 从 lib.rs 迁出的命令模块（OD-HARDEN-2043 任务 D）。
 pub mod consolidation;
 pub mod habits;
+pub mod knowledge;
 pub mod materials;
 pub mod projects;
 pub mod reading;
