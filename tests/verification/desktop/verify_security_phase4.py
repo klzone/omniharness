@@ -61,6 +61,8 @@ def function_block(source: str, name: str) -> str:
     for separator in [
         "\n#[tauri::command",
         "\n#[cfg(test)]",
+        "\npub(crate) fn ",
+        "\npub(crate) struct ",
         "\npub fn ",
         "\nfn ",
         "\nstruct ",
@@ -159,8 +161,10 @@ def main() -> int:
     ap.add_argument("--json", type=Path)
     args = ap.parse_args()
 
-    lib = read(RUST / "lib.rs")
-    lib_prod = production(lib)
+    lib_raw = read(RUST / "lib.rs")
+    cmd_texts = [read(p) for p in sorted((RUST / "commands").glob("*.rs"))]
+    lib = "\n".join([lib_raw, *cmd_texts])
+    lib_prod = "\n".join([production(lib_raw), *(production(t) for t in cmd_texts)])
     writing_store = read(RUST / "writing_store.rs")
     store_prod = production(writing_store)
     document_store = read(RUST / "document_store.rs")
