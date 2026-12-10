@@ -3,6 +3,7 @@ pub mod consolidation;
 pub mod habits;
 pub mod knowledge;
 pub mod materials;
+pub mod profiles;
 pub mod projects;
 pub mod reading;
 pub mod scheduling;
