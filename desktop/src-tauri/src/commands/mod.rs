@@ -3,3 +3,4 @@ pub mod consolidation;
 pub mod habits;
 pub mod projects;
 pub mod reading;
+pub mod scheduling;

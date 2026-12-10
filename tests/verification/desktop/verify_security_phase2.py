@@ -50,6 +50,8 @@ def main() -> int:
     args = ap.parse_args()
 
     lib = read(RUST / "lib.rs")
+    commands_scheduling = read(RUST / "commands" / "scheduling.rs")
+    ipc_src = lib + "\n" + commands_scheduling
     task_store = read(RUST / "task_store.rs")
     scheduling = read(RUST / "scheduling.rs")
     schedule_store = read(RUST / "schedule_store.rs")
@@ -124,8 +126,8 @@ def main() -> int:
     )
     check(
         "schedule_writes_limited_to_generate_and_adjust",
-        lib.count("schedule_store::create_entry(") == 1
-        and lib.count("schedule_store::adjust_entry(") == 1,
+        ipc_src.count("schedule_store::create_entry(") == 1
+        and ipc_src.count("schedule_store::adjust_entry(") == 1,
         "新建排期只经 schedule_generate / adjust 两条路径",
     )
     check(
