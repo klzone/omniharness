@@ -337,6 +337,8 @@ def thread_by_id(app_root: Any, thread_id: str) -> Optional[dict[str, Any]]:
     if not root.is_dir():
         return None
     for path in root.rglob("*.json"):
+        if ".trash" in path.parts:
+            continue
         thread = _read_thread(path)
         if thread is not None and thread.get("id") == thread_id:
             return thread
@@ -352,9 +354,38 @@ def set_thread_tag(app_root: Any, thread_id: str, tag: str) -> bool:
     thread["tag"] = tag
     root = _thread_root(Path(app_root))
     for path in root.rglob("*.json"):
+        if ".trash" in path.parts:
+            continue
         current = _read_thread(path)
         if current is None or current.get("id") != thread_id:
             continue
         _write_atomic(path, _encode_thread(thread))
+        return True
+    return False
+
+
+def soft_delete_thread(app_root: Any, thread_id: str) -> bool:
+    """把桌面线程镜像移入同目录 .trash，绝不 unlink；找不到返回 False。"""
+    if not isinstance(thread_id, str) or not thread_id or SAFE_ID_CHARS.search(thread_id):
+        raise ValueError("线程编号不合法")
+    thread = thread_by_id(app_root, thread_id)
+    if thread is None:
+        return False
+    root = _thread_root(Path(app_root))
+    for path in root.rglob("*.json"):
+        if ".trash" in path.parts:
+            continue
+        current = _read_thread(path)
+        if current is None or current.get("id") != thread_id:
+            continue
+        trash = path.parent / ".trash"
+        stamp = int(time.time())
+        target = trash / (path.stem + "." + str(stamp) + path.suffix)
+        attempt = 1
+        while target.exists():
+            target = trash / (path.stem + "." + str(stamp) + "-" + str(attempt) + path.suffix)
+            attempt += 1
+        trash.mkdir(parents=True, exist_ok=True)
+        os.replace(path, target)
         return True
     return False

@@ -4,8 +4,8 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>OmniDesk 远程工作台</title>
-  <link rel="stylesheet" href="/style.css?v=20261210c">
-  <script src="/app.js?v=20261210c" defer></script>
+  <link rel="stylesheet" href="/style.css?v=20261211a">
+  <script src="/app.js?v=20261211a" defer></script>
 </head>
 <body>
   <!-- 启动过渡视图：等待 /api/auth/csrf 确认身份，避免公网通道闪现或误停在 Token 表单 -->
@@ -278,6 +278,7 @@
               <span id="writing-words" class="view-meta">0 字</span>
               <button id="writing-ai-button" class="ghost sm" type="button">AI 搭档</button>
               <button id="writing-export-button" class="ghost sm" type="button">导出</button>
+              <button id="writing-delete-button" class="danger sm" type="button" hidden>删除</button>
             </div>
             <textarea id="writing-body" class="writing-body" placeholder="从这里开始写。空行分段。"></textarea>
             <div id="writing-save-note" class="hint" role="status"></div>

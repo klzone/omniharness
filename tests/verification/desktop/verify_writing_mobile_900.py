@@ -61,7 +61,13 @@ def main() -> int:
         and "/api/writing/search" in app,
     )
     check("writing_redline_gate", "gate_gateway_write_fields" in gateway and "writing-draft" in gateway)
-    check("writing_no_delete", "unlink(" not in module and "rmtree(" not in module and "soft_delete" not in module)
+    check(
+        "writing_no_hard_delete",
+        "unlink(" not in module
+        and "rmtree(" not in module
+        and "soft_delete_to_trash" in module
+        and "os.replace" in module,
+    )
     check("writing_atomic_write", "write_replace_atomically" in module)
     check("writing_id_guard", "_ID_RE" in module and "../" not in module)
 
@@ -111,7 +117,25 @@ def main() -> int:
     check("web_exports_download", "showWritingExports" in app and "已导出" in html)
     check("web_css", all(cls in css for cls in (".writing-paper", ".writing-shelf", ".writing-body")))
     check("gateway_tests", "test_writing_http_flow" in tests and "test_draft_save_and_optimistic_conflict" in tests)
-    check("asset_cache_bump", "app.js?v=20261210c" in html)
+    check("asset_cache_bump", "app.js?v=20261211a" in html)
+    check(
+        "writing_delete_api",
+        "def delete_task" in module
+        and "soft_delete_to_trash" in module
+        and '"writing-delete"' in gateway
+        and 'writing_id) + "/delete"' in app
+        and "deleteWritingTask" in app,
+    )
+    sessions_module = (ENGINE / "gateway_sessions.py").read_text(encoding="utf-8")
+    threads_module = (ENGINE / "gateway_threads.py").read_text(encoding="utf-8")
+    check(
+        "session_delete_api",
+        "def delete_session" in sessions_module
+        and '"session-delete"' in gateway
+        and "soft_delete_thread" in threads_module
+        and "deleteSession" in app
+        and "/api/sessions/" in app,
+    )
 
     failed = [item for item in CASES if not item[1]]
     for name, ok, detail in CASES:

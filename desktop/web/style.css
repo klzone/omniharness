@@ -882,6 +882,23 @@ mark.file-hit {
   overflow: hidden; flex: 1; color: var(--od-neu-ink-2); font-size: 12.5px; line-height: 1.65;
 }
 .writing-card-meta { color: var(--od-neu-ink-3); font-size: 11px; }
+.writing-card-remove {
+  align-self: flex-end; margin-top: -18px;
+  color: var(--od-neu-danger, #B3261E); font-size: 11px;
+  padding: 2px 6px; border-radius: 8px;
+}
+.writing-card-remove:hover { background: rgba(179,38,30,.1); }
+.side-item { position: relative; }
+.side-item-remove {
+  position: absolute; right: 8px; top: 50%; transform: translateY(-50%);
+  color: var(--od-neu-danger, #B3261E); font-size: 11px;
+  padding: 4px 8px; border-radius: 8px; display: none;
+}
+.side-item:hover .side-item-remove,
+.side-item:focus-within .side-item-remove { display: block; }
+@media (hover: none) {
+  .side-item-remove { display: block; opacity: .8; }
+}
 
 .writing-editor {
   flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 10px;

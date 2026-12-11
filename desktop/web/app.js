@@ -704,7 +704,37 @@
         }
         loadSessionTasks(session);
       });
+      var remove = el("span", "side-item-remove", "删除");
+      remove.setAttribute("role", "button");
+      remove.setAttribute("aria-label", "删除会话 " + sessionDisplayName(session));
+      remove.addEventListener("click", function (event) {
+        event.stopPropagation();
+        deleteSession(session);
+      });
+      item.appendChild(remove);
       return item;
+    }
+
+    function deleteSession(session) {
+      var sessionId = session && session.engine_session_id;
+      if (!sessionId) return;
+      confirmDialog("删除会话「" + sessionDisplayName(session) + "」？", function () {
+        void (async function () {
+          try {
+            await request("POST", "/api/sessions/" + encodeURIComponent(sessionId) + "/delete", {});
+            showToast("会话已删除");
+            if (state.currentSession && state.currentSession.engine_session_id === sessionId) {
+              state.currentSession = null;
+              state.currentTask = null;
+              renderMessages();
+              updateHeader();
+            }
+            await loadSessions();
+          } catch (error) {
+            if (error.status !== 401) showToast("删除会话失败：" + error.message, "error");
+          }
+        })();
+      });
     }
 
     buckets.forEach(function (bucket) {
@@ -1506,8 +1536,40 @@
       if (!task.quick_start) meta.push(task.status || "");
       card.appendChild(el("span", "writing-card-meta", meta.filter(Boolean).join(" · ")));
       card.addEventListener("click", function () { openWriting(task.writing_id); });
+      var remove = el("span", "writing-card-remove", "删除");
+      remove.setAttribute("role", "button");
+      remove.setAttribute("aria-label", "删除 " + (task.title || task.writing_id));
+      remove.addEventListener("click", function (event) {
+        event.stopPropagation();
+        deleteWritingTask(task);
+      });
+      card.appendChild(remove);
       root.appendChild(card);
     });
+  }
+
+  function deleteWritingTask(task) {
+    if (!task || !task.writing_id) return;
+    confirmDialog("删除《" + (task.title || "未命名文稿") + "》？", function () { void deleteWritingTaskRun(task); });
+  }
+
+  async function deleteWritingTaskRun(task) {
+    try {
+      await request("POST", "/api/writing/tasks/" + encodeURIComponent(task.writing_id) + "/delete", {});
+      showToast("已删除，可从写作目录回收站找回");
+      if (state.writingDetail && state.writingDetail.task.writing_id === task.writing_id) {
+        resetWritingAssistant();
+        state.writingDetail = null;
+        $("writing-editor").hidden = true;
+        $("writing-entry").hidden = false;
+        $("writing-back").hidden = true;
+      }
+      state.writingTasks = state.writingTasks.filter(function (item) { return item.writing_id !== task.writing_id; });
+      renderWritingShelf();
+      state.writingLoaded = false;
+    } catch (error) {
+      if (error.status !== 401) showToast("删除失败：" + error.message, "error");
+    }
   }
 
   async function loadWriting(force) {
@@ -1558,6 +1620,8 @@
     idea.textContent = requirement ? "灵感：" + requirement : "";
     var chip = $("writing-mode-chip");
     chip.textContent = state.writingMode === "light" ? "轻写作" : "严肃材料";
+    var removeBtn = $("writing-delete-button");
+    if (removeBtn) removeBtn.hidden = false;
     var sections = detail.outline && detail.outline.sections ? detail.outline.sections : [];
     var select = $("writing-chapters");
     select.textContent = "";
@@ -3420,6 +3484,11 @@
     on("writing-export-button", "click", function () {
       showWritingExports();
       showToast("手机可下载已导出的文件；Word/PDF 生成请在桌面端完成。");
+    });
+    on("writing-delete-button", "click", function () {
+      var detail = state.writingDetail;
+      if (!detail || !detail.task) return;
+      deleteWritingTask(detail.task);
     });
     on("writing-notes-link", "click", pickWorkRecordForWriting);
     var writingSeed = $("writing-seed");

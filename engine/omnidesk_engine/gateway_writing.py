@@ -20,7 +20,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Optional
 
-from .gateway_fs import ConflictError, write_replace_atomically
+from .gateway_fs import ConflictError, soft_delete_to_trash, write_replace_atomically
 
 WRITING_DIR = "写作"
 WRITING_SCHEMA = "omnidesk.writing.v1"
@@ -794,3 +794,26 @@ def append_assistant_message(root: Path, writing_id: str, body: dict[str, Any]) 
         )
         history = {"messages": kept, "truncated": True, "total": len(kept)}
     return history
+
+
+def delete_task(root: Path, writing_id: str) -> dict[str, Any]:
+    """软删写作作品：任务文件与文稿目录整体移入 .trash，绝不 unlink。"""
+    writing_id = _assert_id(writing_id)
+    read_task(root, writing_id)
+    task_path = _task_path(root, writing_id)
+    trash = root / ".trash" / WRITING_DIR
+    archived_task = soft_delete_to_trash(task_path, trash, writing_id)
+    directory = _document_dir(root, writing_id)
+    archived_dir = None
+    if directory.is_dir() and not directory.is_symlink():
+        archived_dir = trash / (writing_id + ".dir")
+        attempt = 1
+        while archived_dir.exists():
+            archived_dir = trash / (writing_id + ".dir-" + str(attempt))
+            attempt += 1
+        os.replace(directory, archived_dir)
+    return {
+        "writing_id": writing_id,
+        "task_trash": str(archived_task),
+        "dir_trash": str(archived_dir) if archived_dir else None,
+    }

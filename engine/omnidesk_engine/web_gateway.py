@@ -94,6 +94,7 @@ from .gateway_threads import (
     list_desktop_threads,
     set_thread_tag,
     sync_session_threads,
+    soft_delete_thread,
     thread_by_id,
     thread_to_session,
     thread_turns,
@@ -1166,6 +1167,8 @@ def resolve_route(segments: list[str]) -> Optional[_Route]:
             return _Route("writing-title", frozenset({"POST"}), {"writing_id": writing_id})
         if segments[4] == "assistant":
             return _Route("writing-assistant", frozenset({"GET", "POST"}), {"writing_id": writing_id})
+        if segments[4] == "delete":
+            return _Route("writing-delete", frozenset({"POST"}), {"writing_id": writing_id})
         return None
     if (
         len(segments) == 3
@@ -1220,6 +1223,8 @@ def resolve_route(segments: list[str]) -> Optional[_Route]:
             return _Route("session-turns", frozenset({"GET", "POST"}), {"session_id": session_id})
         if segments[3] == "category":
             return _Route("session-category", frozenset({"POST"}), {"session_id": session_id})
+        if segments[3] == "delete":
+            return _Route("session-delete", frozenset({"POST"}), {"session_id": session_id})
     return None
 
 
@@ -1754,6 +1759,9 @@ class GatewayRequestHandler(BaseHTTPRequestHandler):
                 gate_gateway_write_fields(self.app.config, (body.get("title"),))
                 self._send_json(200, gateway_writing.update_title(root, writing_id, body))
                 return
+            if kind == "writing-delete":
+                self._send_json(200, gateway_writing.delete_task(root, writing_id))
+                return
             if kind == "writing-assistant":
                 if self.command == "GET":
                     self._send_json(200, gateway_writing.list_assistant_messages(root, writing_id))
@@ -1906,6 +1914,9 @@ class GatewayRequestHandler(BaseHTTPRequestHandler):
             return
         if kind == "session-category":
             self._set_session_category(route.args["session_id"], body)
+            return
+        if kind == "session-delete":
+            self._delete_session(route.args["session_id"])
             return
         if kind == "bootstrap":
             self._bootstrap()
@@ -2371,6 +2382,7 @@ class GatewayRequestHandler(BaseHTTPRequestHandler):
             params["cwd"] = self._require_workspace(cwd)
         payload = self.app.service.request("omni.list_sessions", params)
         if isinstance(payload, Mapping):
+            deleted_ids = set(self.app.session_store.deleted_ids())
             groups = payload.get("groups")
             if isinstance(groups, list):
                 enriched: list[Any] = []
@@ -2384,6 +2396,11 @@ class GatewayRequestHandler(BaseHTTPRequestHandler):
                         copied["sessions"] = [
                             self._session_with_category(item)
                             for item in sessions
+                            if not (
+                                isinstance(item, Mapping)
+                                and isinstance(item.get("engine_session_id"), str)
+                                and item["engine_session_id"] in deleted_ids
+                            )
                         ]
                     enriched.append(copied)
                 payload = dict(payload)
@@ -2560,6 +2577,25 @@ class GatewayRequestHandler(BaseHTTPRequestHandler):
             return
         self.app.session_store.set_category(session_id, category)
         self._send_json(200, {"ok": True})
+
+    def _delete_session(self, session_id: str) -> None:
+        """删除会话：Web 镜像直接删；桌面线程镜像软删入 .trash。"""
+        if session_id.startswith(DESKTOP_PREFIX):
+            app_root = self._app_root()
+            thread_id = session_id[len(DESKTOP_PREFIX):]
+            try:
+                deleted = soft_delete_thread(app_root, thread_id) if app_root else False
+            except ValueError as exc:
+                raise GatewayError(400, "invalid_argument", str(exc))
+            if not deleted:
+                raise GatewayError(404, "NOT_FOUND", "桌面会话不存在")
+            self._send_json(200, {"ok": True, "kind": "desktop_thread"})
+            return
+        try:
+            removed = self.app.session_store.delete_session(session_id)
+        except KeyError:
+            raise GatewayError(404, "NOT_FOUND", "会话不存在或已删除")
+        self._send_json(200, {"ok": True, "kind": "web_session", **removed})
 
     def _bootstrap(self) -> None:
         cfg = self.app.config

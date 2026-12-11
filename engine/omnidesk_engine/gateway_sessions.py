@@ -20,6 +20,7 @@ MAX_TURNS = 200
 MAX_TURN_CHARS = 200000
 MAX_CATEGORY_CHARS = 64
 TURN_ROLES = ("user", "assistant")
+MAX_DELETED_IDS = 500
 
 
 class SessionTranscriptStore:
@@ -37,7 +38,7 @@ class SessionTranscriptStore:
 
     @staticmethod
     def _empty() -> dict[str, Any]:
-        return {"version": 1, "sessions": {}}
+        return {"version": 1, "sessions": {}, "deleted_session_ids": []}
 
     def load(self) -> None:
         with self._lock:
@@ -54,6 +55,9 @@ class SessionTranscriptStore:
             if not self._valid_payload(value):
                 self._backup_corrupt(raw)
                 return
+            # 旧档案没有 deleted_session_ids；补默认值避免列表过滤报错。
+            if not isinstance(value.get("deleted_session_ids"), list):
+                value["deleted_session_ids"] = []
             self._data = value
             try:
                 os.chmod(self._path, 0o600)
@@ -131,6 +135,33 @@ class SessionTranscriptStore:
             self._write_data(data)
             self._data = data
             return len(session["turns"])
+
+    def delete_session(self, session_id: str) -> dict[str, Any]:
+        """删除 Web 会话的本地镜像（分类与轮次）；不触碰引擎侧会话。"""
+        if not isinstance(session_id, str) or not session_id:
+            raise ValueError("session_id 必须是非空字符串")
+        with self._lock:
+            data = copy.deepcopy(self._data)
+            sessions = data.get("sessions")
+            session = sessions.get(session_id) if isinstance(sessions, dict) else None
+            if not isinstance(session, dict):
+                raise KeyError(session_id)
+            turns = session.get("turns")
+            removed = len(turns) if isinstance(turns, list) else 0
+            sessions.pop(session_id, None)
+            deleted = data.get("deleted_session_ids")
+            if isinstance(deleted, list) and session_id not in deleted:
+                deleted.append(session_id)
+                if len(deleted) > MAX_DELETED_IDS:
+                    del deleted[:len(deleted) - MAX_DELETED_IDS]
+            self._write_data(data)
+            self._data = data
+            return {"session_id": session_id, "removed_turns": removed}
+
+    def deleted_ids(self) -> list[str]:
+        with self._lock:
+            ids = self._data.get("deleted_session_ids")
+            return list(ids) if isinstance(ids, list) else []
 
     def _session(self, session_id: str) -> Optional[dict[str, Any]]:
         if not isinstance(session_id, str):

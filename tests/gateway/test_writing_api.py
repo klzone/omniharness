@@ -222,5 +222,13 @@ def test_writing_http_flow(tmp_path, fake) -> None:
             {"query": "合规检查", "max_results": "not-a-number"},
         )
         assert status == 400 and bad_max["error"]["code"] == "invalid_argument"
+        status, deleted, _ = client.request(
+            "POST", "/api/writing/tasks/" + writing_id + "/delete", {}
+        )
+        assert status == 200 and deleted["writing_id"] == writing_id
+        assert ".trash" in deleted["task_trash"]
+        status, listing, _ = client.request("GET", "/api/writing/tasks")
+        assert status == 200
+        assert all(item["writing_id"] != writing_id for item in listing["items"])
     finally:
         harness.close()

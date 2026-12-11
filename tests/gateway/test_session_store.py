@@ -92,4 +92,8 @@ def test_corrupt_file_is_backed_up_and_rebuilt(tmp_path: Path) -> None:
     assert backups[0].read_text(encoding="utf-8") == original
     assert _mode(backups[0]) == 0o600
     assert _mode(path) == 0o600
-    assert json.loads(path.read_text(encoding="utf-8")) == {"version": 1, "sessions": {}}
+    assert json.loads(path.read_text(encoding="utf-8")) == {
+        "version": 1,
+        "sessions": {},
+        "deleted_session_ids": [],
+    }
