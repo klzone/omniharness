@@ -70,7 +70,7 @@
 | `project_*` | 9 | `commands/projects.rs` | `api.ts` (`shell.project*`) | 活跃 |
 | `consolidation_*` | 6 | `commands/consolidation.rs` | `api.ts` (`consolidation.*`) | 活跃 |
 
-### 3.2 Web Gateway HTTP/SSE 接口（共 50 条路由，`engine/omnidesk_engine/web_gateway.py`）
+### 3.2 Web Gateway HTTP/SSE 接口（共 51 条路由，`engine/omnidesk_engine/web_gateway.py`）
 
 | 路由分组 | 方法与路径 | 调用方 | 认证与保护 | 使用状态 |
 | --- | --- | --- | --- | --- |
@@ -82,7 +82,7 @@
 | 随记（工作记录） | `GET /api/work-records`, `GET /api/work-records/{id}`, `POST /api/work-records-create`, `POST /api/work-records/{id}/{update,delete}` | `desktop/web/app.js` | Session + CSRF + 乐观锁 SHA-256 + 软删 | 活跃 |
 | 任务项 | `GET /api/task-items`, `GET /api/task-items/{id}`, `POST /api/task-items-create`, `POST /api/task-items/{id}/{update,transition,progress,delete}` | `desktop/web/app.js` | Session + CSRF + 乐观锁 SHA-256 + 软删 | 活跃 |
 | 知识库 | `GET /api/knowledge`, `GET /api/knowledge/{path...}`, `POST /api/knowledge-{create,save,delete}` | `desktop/web/app.js` | Session + CSRF + 路径沙箱 + 乐观锁 | 活跃 |
-| 写作（移动端） | `GET /api/writing/tasks`, `GET /api/writing/tasks/{id}`, `POST /api/writing/quick-start`, `POST /api/writing/tasks/{id}/{draft,title}`, `GET/POST /api/writing/tasks/{id}/assistant`, `POST /api/writing/search` | `desktop/web/app.js` | Session + CSRF + 红线闸门 + 草稿乐观锁 + 严格 ID/路径校验 | 活跃；任务/草稿/助手历史读写，不生成版本/导出 |
+| 写作（移动端） | `GET /api/writing/tasks`, `GET /api/writing/tasks/{id}`, `POST /api/writing/quick-start`, `POST /api/writing/tasks/{id}/{draft,title,delete}`, `GET/POST /api/writing/tasks/{id}/assistant`, `POST /api/writing/search` | `desktop/web/app.js` | Session + CSRF + 红线闸门 + 草稿乐观锁 + 严格 ID/路径校验 | 活跃；任务/草稿/助手历史读写与软删除，不生成版本/导出 |
 | 文件与交付物 | `GET /api/files/list`, `POST /api/files/upload`, `GET /api/files/download` | `desktop/web/app.js` | Session + CSRF + 扩展名黑/白名单 + 大小上限 | 活跃 |
 | 多端文件同步 | `GET /api/sync/manifest`, `GET/POST /api/sync/file`, `POST /api/sync/delete` | `scripts/omnidesk_sync.py`、`desktop/web/app.js`（只读 manifest） | CF Service Token / Bearer Token / Session + 5 域白名单 | 活跃 |
 
