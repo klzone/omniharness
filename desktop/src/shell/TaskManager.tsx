@@ -1671,6 +1671,8 @@ export function TaskQuadrantBoard({
                           task.state !== "已取消" &&
                           dueDay !== null &&
                           dueDay.getTime() < nowMs;
+                        const barWidth = Math.max(8, width);
+                        const barRight = Math.min(95, left + barWidth);
                         return (
                           <div className="pj-lane" key={task.id}>
                             <button
@@ -1685,7 +1687,7 @@ export function TaskQuadrantBoard({
                                 (clamped && left <= 0 ? " is-clamped-left" : "") +
                                 (clamped && left + width >= 100 ? " is-clamped-right" : "")
                               }
-                              style={{ left: left + "%", width: Math.max(8, width) + "%" }}
+                              style={{ left: left + "%", width: barWidth + "%" }}
                             >
                               <span className="pj-bar-name">{task.title}</span>
                               <span className="pj-bar-meta">
@@ -1701,7 +1703,7 @@ export function TaskQuadrantBoard({
                             </button>
                             <div
                               className="pj-bar-tools"
-                              style={{ left: "calc(" + Math.min(99, left + width) + "% - 14px)" }}
+                              style={{ left: "calc(" + barRight + "% + 8px)" }}
                             >
                               <button
                                 type="button"
