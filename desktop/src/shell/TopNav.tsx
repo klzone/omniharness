@@ -1,12 +1,21 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { onProfilePlugins, onProfileRegistryChanged, shell } from "../api";
+import {
+  onProfilePlugins,
+  onProfileRegistryChanged,
+  onTaskEvent,
+  shell,
+} from "../api";
 import { BrandMark } from "../components/BrandMark";
 import { Icon } from "../components/Icon";
 import type {
   ProfileChoiceOption,
   ProfileChoiceView,
   ProfileMissingPlugin,
+  ScheduleListing,
+  WorkTask,
 } from "../types";
+import type { WorklogWeekView } from "../types";
+import type { DayMarkers } from "./ThreeWeekCalendar";
 import { ThreeWeekCalendar } from "./ThreeWeekCalendar";
 import { WindowControls } from "./WindowChrome";
 import { NotificationCenter } from "./NotificationCenter";
@@ -68,6 +77,128 @@ function isoWeekLabel(now: Date): string {
   return String(d.getUTCFullYear()) + "年第" + String(week) + "周";
 }
 
+/** 本机时区的 YYYY-MM-DD 日期键（与日历格对应）。 */
+function localDateKey(d: Date): string {
+  return (
+    String(d.getFullYear()) +
+    "-" +
+    String(d.getMonth() + 1).padStart(2, "0") +
+    "-" +
+    String(d.getDate()).padStart(2, "0")
+  );
+}
+
+/** 任务"未完成"口径：六状态里排除已完成、已取消与待确认候选。 */
+function taskIsOpen(task: WorkTask): boolean {
+  return (
+    task.state !== "已完成" && task.state !== "已取消" && task.state !== "待确认"
+  );
+}
+
+/** 日历弹层的真实数据：任务、日程、本周工作记录。 */
+interface CalendarData {
+  tasks: WorkTask[];
+  schedules: ScheduleListing["items"];
+  recordDates: Set<string>;
+}
+
+const EMPTY_CALENDAR_DATA: CalendarData = {
+  tasks: [],
+  schedules: [],
+  recordDates: new Set<string>(),
+};
+
+/**
+ * 拉取日历弹层所需的真实数据（宿主读盘：task_list / schedule_list /
+ * worklog_week_view）。弹层首次打开时并行拉取并缓存；任务事件触发刷新。
+ * 读取失败静默降级为无标记（只 warn 一次），不伪造数据。
+ */
+function useCalendarData(open: boolean): CalendarData {
+  const [data, setData] = useState<CalendarData>(EMPTY_CALENDAR_DATA);
+  const warnedRef = useRef(false);
+
+  const fetchAll = useCallback(async () => {
+    try {
+      const [taskListing, scheduleListing, weekView] = await Promise.all([
+        shell.taskList({}),
+        shell.scheduleList(),
+        shell.worklogWeekView(),
+      ]);
+      const recordDates = new Set<string>();
+      for (const entry of (weekView as WorklogWeekView).entries ?? []) {
+        if (entry.date) recordDates.add(entry.date);
+      }
+      setData({
+        tasks: taskListing.items,
+        schedules: scheduleListing.items,
+        recordDates,
+      });
+    } catch (error) {
+      if (!warnedRef.current) {
+        warnedRef.current = true;
+        console.warn("日历数据读取失败，退回纯时间骨架", error);
+      }
+    }
+  }, []);
+
+  useEffect(() => {
+    if (open) void fetchAll();
+  }, [open, fetchAll]);
+
+  useEffect(() => {
+    let alive = true;
+    let unlisten: (() => void) | null = null;
+    onTaskEvent(() => {
+      if (alive) void fetchAll();
+    }).then((off) => {
+      if (!alive) off();
+      else unlisten = off;
+    });
+    return () => {
+      alive = false;
+      unlisten?.();
+    };
+  }, [fetchAll]);
+
+  return data;
+}
+
+/** 日期 → 当天标记（任务截止 / 日程 / 记录条数）。 */
+function buildDayMarkers(data: CalendarData): Map<string, DayMarkers> {
+  const byDay = new Map<string, DayMarkers>();
+  const touch = (key: string): DayMarkers => {
+    let m = byDay.get(key);
+    if (!m) {
+      m = { dueHard: 0, dueTarget: 0, schedules: 0, records: 0 };
+      byDay.set(key, m);
+    }
+    return m;
+  };
+  for (const task of data.tasks) {
+    if (!task.due_date || !taskIsOpen(task)) continue;
+    touch(task.due_date)[task.due_kind === "hard" ? "dueHard" : "dueTarget"] += 1;
+  }
+  for (const schedule of data.schedules) {
+    const parsed = new Date(schedule.start_at);
+    if (Number.isNaN(parsed.getTime())) continue;
+    if (schedule.effective_status === "已取消") continue;
+    touch(localDateKey(parsed)).schedules += 1;
+  }
+  for (const key of data.recordDates) touch(key).records += 1;
+  return byDay;
+}
+
+/** 选中日期的标题文案：今天直接叫今天，其余给「M月D日 · 周X」。 */
+function focusLabel(dateKey: string): string {
+  const parsed = new Date(dateKey + "T00:00:00");
+  if (Number.isNaN(parsed.getTime())) return dateKey;
+  return (
+    parsed.toLocaleDateString("zh-CN", { month: "long", day: "numeric" }) +
+    " · " +
+    parsed.toLocaleDateString("zh-CN", { weekday: "short" })
+  );
+}
+
 /**
  * 日期胶囊 + 三周节律悬浮卡。
  *
@@ -77,8 +208,29 @@ function isoWeekLabel(now: Date): string {
 function DateFlip({ now }: { now: Date }) {
   const [open, setOpen] = useState(false);
   const [visible, setVisible] = useState(false);
+  // 点选的日期（本机 YYYY-MM-DD）；null = 跟随今天。
+  const [selectedDate, setSelectedDate] = useState<string | null>(null);
   const hideTimer = useRef<number | null>(null);
   const rootRef = useRef<HTMLDivElement | null>(null);
+  const calendarData = useCalendarData(open);
+  const dayMarkers = open ? buildDayMarkers(calendarData) : null;
+  const todayKey = localDateKey(now);
+  // 概要区块跟随点选日期；没点过就显示今天。
+  const focusKey = selectedDate ?? todayKey;
+  const todayHardDue = calendarData.tasks.filter(
+    (t) => t.due_date === todayKey && t.due_kind === "hard" && taskIsOpen(t),
+  ).length;
+  const focusSchedules = calendarData.schedules.filter((s) => {
+    const parsed = new Date(s.start_at);
+    return (
+      !Number.isNaN(parsed.getTime()) &&
+      s.effective_status !== "已取消" &&
+      localDateKey(parsed) === focusKey
+    );
+  });
+  const focusDueTasks = calendarData.tasks.filter(
+    (t) => t.due_date === focusKey && taskIsOpen(t),
+  );
 
   const cancelHide = useCallback(() => {
     if (hideTimer.current !== null) {
@@ -107,6 +259,11 @@ function DateFlip({ now }: { now: Date }) {
     const timer = window.setTimeout(() => setOpen(false), 220);
     return () => window.clearTimeout(timer);
   }, [visible]);
+
+  // 弹层关闭后重置点选，下次打开回到今天。
+  useEffect(() => {
+    if (!open) setSelectedDate(null);
+  }, [open]);
 
   useEffect(() => () => cancelHide(), [cancelHide]);
 
@@ -151,6 +308,15 @@ function DateFlip({ now }: { now: Date }) {
         <span className="font-label-caps text-[11px] text-on-surface-variant font-medium tabular-nums">
           {timeLabel(now)}
         </span>
+        {todayHardDue > 0 ? (
+          <span
+            className="neu-inset-pill inline-flex items-center justify-center min-w-[16px] h-4 px-1 rounded-full bg-error text-on-error font-label-caps text-[9px] font-semibold"
+            data-hover-hint={`今天有 ${todayHardDue} 个截止任务`}
+            data-testid="topnav-date-due-badge"
+          >
+            {todayHardDue}
+          </span>
+        ) : null}
       </button>
 
       {open ? (
@@ -170,13 +336,72 @@ function DateFlip({ now }: { now: Date }) {
             </div>
             <span
               className="neu-inset-pill inline-flex items-center px-1.5 py-0.5 rounded-full text-outline font-label-caps text-[9px]"
-              data-hover-hint="日程同步未实现：这里只按本机日期给出时间骨架"
+              data-hover-hint="来自本机任务、日程与工作记录，读取失败时只显示时间骨架"
             >
-              未同步
+              本机数据
             </span>
           </div>
           <div className="pt-2">
-            <ThreeWeekCalendar now={now} />
+            <ThreeWeekCalendar
+              now={now}
+              markers={dayMarkers ?? undefined}
+              selected={selectedDate ?? undefined}
+              onSelect={setSelectedDate}
+            />
+          </div>
+          <div
+            className="pt-2 mt-1.5 border-t border-surface-variant/20"
+            data-testid="topnav-calendar-today"
+          >
+            <p className="font-label-caps text-[10px] text-outline pb-1">
+              {focusKey === todayKey
+                ? "今天"
+                : focusLabel(focusKey)}
+            </p>
+            {focusSchedules.length === 0 && focusDueTasks.length === 0 ? (
+              <p className="font-label-caps text-[10px] text-outline/70">
+                这天没有日程和截止任务
+              </p>
+            ) : (
+              <ul className="flex flex-col gap-1">
+                {focusSchedules.map((s) => {
+                  const parsed = new Date(s.start_at);
+                  return (
+                    <li
+                      key={s.id}
+                      className="flex items-center gap-2 font-label-caps text-[10px] text-on-surface-variant"
+                    >
+                      <span className="w-1 h-1 rounded-full bg-primary shrink-0" />
+                      <span className="tabular-nums">
+                        {parsed.toLocaleTimeString("zh-CN", {
+                          hour: "2-digit",
+                          minute: "2-digit",
+                          hour12: false,
+                        })}
+                      </span>
+                      <span>{s.effective_status}</span>
+                    </li>
+                  );
+                })}
+                {focusDueTasks.map((t) => (
+                  <li
+                    key={t.id}
+                    className="flex items-center gap-2 font-label-caps text-[10px] text-on-surface-variant"
+                  >
+                    <span
+                      className={
+                        "w-1 h-1 rounded-full shrink-0 " +
+                        (t.due_kind === "hard" ? "bg-error" : "bg-tertiary")
+                      }
+                    />
+                    <span className="truncate">{t.title}</span>
+                    <span className="text-outline shrink-0">
+                      {t.due_kind === "hard" ? "截止任务" : "目标时间"}
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            )}
           </div>
         </div>
       ) : null}
