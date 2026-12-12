@@ -27,6 +27,7 @@ export function WorkRecordPage({ onNavigate }: { onNavigate: (scene: Scene) => v
   const [tab, setTab] = useState<WorkTab>("records");
   const [focusRecordId, setFocusRecordId] = useState<string | null>(null);
   const [focusReview, setFocusReview] = useState<ReviewTarget | null>(null);
+  const [pendingGenerate, setPendingGenerate] = useState<ReviewTarget | null>(null);
   const [monthCount, setMonthCount] = useState(0);
   const [auditOpen, setAuditOpen] = useState(false);
   const [refreshToken, setRefreshToken] = useState(0);
@@ -87,6 +88,8 @@ export function WorkRecordPage({ onNavigate }: { onNavigate: (scene: Scene) => v
           <ReviewArchive
             focusReview={focusReview}
             onFocusConsumed={() => setFocusReview(null)}
+            autoGenerate={pendingGenerate}
+            onAutoGenerateConsumed={() => setPendingGenerate(null)}
             onNavigate={onNavigate}
             onOpenRecord={(recordId) => {
               setFocusRecordId(recordId);
@@ -103,6 +106,10 @@ export function WorkRecordPage({ onNavigate }: { onNavigate: (scene: Scene) => v
             onOverview={(overview) => setMonthCount(overview.month)}
             onOpenReview={(target) => {
               setFocusReview(target);
+              selectTab("reviews");
+            }}
+            onGenerateReview={(target) => {
+              setPendingGenerate(target);
               selectTab("reviews");
             }}
             onNavigate={onNavigate}

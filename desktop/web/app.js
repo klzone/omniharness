@@ -613,7 +613,10 @@
 
   function categoryLabelForKey(key) {
     var category = categoryDefinition(key);
-    if (category) return category.label || key;
+    if (category) {
+      if (category.key === "weekly" && category.label === "工作记录") return "工作思考";
+      return category.label || key;
+    }
     return key === "plain" ? "未分类" : "";
   }
 
@@ -939,7 +942,7 @@
   var SYNC_SCOPE_LABELS = [
     ["knowledge", "知识库"],
     ["writing", "写作"],
-    ["worklog", "工作记录"],
+    ["worklog", "工作思考"],
     ["tasks", "任务"],
     ["materials", "素材"]
   ];
@@ -2780,38 +2783,7 @@
     var prompt = $("prompt-input").value.trim();
     if (!workspace) { showToast("请先选择工作区", "error"); return; }
     if (!prompt) { showToast("请输入消息", "error"); return; }
-    if (state.category === "weekly") {
-      if (state.worklogAnalyzing) return;
-      var recordButton = $("send-button");
-      state.worklogAnalyzing = true;
-      recordButton.disabled = true;
-      showToast("正在判断是工作记录还是后续安排…");
-      try {
-        var analysis = null;
-        try {
-          analysis = await analyzeWorklogEntry(prompt);
-        } catch (analysisError) {
-          handleWriteError(analysisError);
-          return;
-        }
-        if (analysis && analysis.kind === "followup") {
-          openFollowupDialog(prompt, workspace, analysis);
-          return;
-        }
-        var title = analysis && analysis.title ? analysis.title : deriveWorkRecordTitle(prompt);
-        var record = await recordWorkEntry(prompt, title);
-        $("prompt-input").value = "";
-        await loadWorkRecords();
-        showToast("已记录工作：" + (record.title || title || "今日记录"));
-        askContinueAfterRecord(prompt, workspace, record);
-      } catch (error) {
-        handleWriteError(error);
-      } finally {
-        state.worklogAnalyzing = false;
-        recordButton.disabled = false;
-      }
-      return;
-    }
+    // 「工作思考」（原 weekly）专用于工作讨论，不再拦截聊天自动转写随记；随记请在「随记」页纯本地录入。
     await submitEngineTask(prompt, workspace);
   }
 
@@ -4033,19 +4005,41 @@ function enterKbEditMode(note) {
 
 /* ---------- 随记 ---------- */
 
+function localDateOffset(daysAgo) {
+  var d = new Date();
+  d.setDate(d.getDate() - (daysAgo || 0));
+  var pad = function (n) { return String(n).padStart(2, "0"); };
+  return d.getFullYear() + "-" + pad(d.getMonth() + 1) + "-" + pad(d.getDate());
+}
+
 function openNoteCreateModal() {
   openModal(function (modal) {
-    modal.appendChild(el("h2", null, "记一条"));
+    modal.appendChild(el("h2", null, "记一条（纯本地，不经大模型）"));
     var form = el("div", "od-form");
     var titleInput = textInput("od-note-title", "标题（留空取正文首行）");
     form.appendChild(fieldRow("标题", titleInput));
     var bodyInput = el("textarea");
     bodyInput.id = "od-note-body";
-    bodyInput.placeholder = "正文";
+    bodyInput.placeholder = "记一句今天做了什么，或点下方昨天/前天补记…";
     form.appendChild(fieldRow("正文", bodyInput));
+    var dateWrap = el("div", "od-date-quick-wrap");
+    dateWrap.style.display = "flex";
+    dateWrap.style.flexWrap = "wrap";
+    dateWrap.style.gap = "6px";
+    dateWrap.style.alignItems = "center";
     var dateInput = textInput("od-note-date", "", "date");
-    dateInput.value = new Date().toISOString().slice(0, 10);
-    form.appendChild(fieldRow("日期", dateInput));
+    dateInput.value = localDateOffset(0);
+    [["今天", 0], ["昨天", 1], ["前天", 2]].forEach(function (pair) {
+      var pill = el("button", null, pair[0]);
+      pill.type = "button";
+      pill.style.padding = "4px 10px";
+      pill.style.borderRadius = "999px";
+      pill.style.fontSize = "12px";
+      pill.addEventListener("click", function () { dateInput.value = localDateOffset(pair[1]); });
+      dateWrap.appendChild(pill);
+    });
+    dateWrap.appendChild(dateInput);
+    form.appendChild(fieldRow("日期", dateWrap));
     var tagsInput = textInput("od-note-tags", "标签，逗号分隔（可选）");
     form.appendChild(fieldRow("标签", tagsInput));
     modal.appendChild(form);

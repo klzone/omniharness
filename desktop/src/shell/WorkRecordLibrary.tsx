@@ -232,6 +232,7 @@ export function WorkRecordLibrary({
   onCandidatesReady,
   onOpenAudit,
   onOpenReview,
+  onGenerateReview,
   onOverview,
   onNavigate,
   refreshToken = 0,
@@ -241,6 +242,7 @@ export function WorkRecordLibrary({
   onCandidatesReady: () => void;
   onOpenAudit: () => void;
   onOpenReview: (target: { period: PeriodReviewPeriod; start: string; end: string }) => void;
+  onGenerateReview?: (target: { period: PeriodReviewPeriod; start: string; end: string }) => void;
   onOverview?: (overview: { total: number; month: number }) => void;
   onNavigate: (scene: Scene) => void;
   /** 审核浮层关闭后由页面递增，让列表与统计重新读盘。 */
@@ -271,11 +273,20 @@ export function WorkRecordLibrary({
   const [backlinks, setBacklinks] = useState<RecordBacklinks | null>(null);
   const [backlinksLoading, setBacklinksLoading] = useState(false);
   const [backlinksError, setBacklinksError] = useState<string | null>(null);
-  const [composerOpen, setComposerOpen] = useState(false);
-  // OD-WR-312：点「记录今天工作」后直接把光标放进正文，减少一次点击。
+  const [composerOpen, setComposerOpen] = useState(true);
+  // 切到该页或从手机端切回桌面窗口时自动静默刷新列表。
   useEffect(() => {
-    if (composerOpen) quickRef.current?.focus();
-  }, [composerOpen]);
+    function onWake() {
+      if (document.visibilityState === "hidden") return;
+      setReloadTick((n) => n + 1);
+    }
+    window.addEventListener("focus", onWake);
+    document.addEventListener("visibilitychange", onWake);
+    return () => {
+      window.removeEventListener("focus", onWake);
+      document.removeEventListener("visibilitychange", onWake);
+    };
+  }, []);
   const [month, setMonth] = useState("");
   const [allRecords, setAllRecords] = useState<WorkRecord[]>([]);
   const [timeRangeOpen, setTimeRangeOpen] = useState(false);
@@ -694,15 +705,57 @@ export function WorkRecordLibrary({
     onNavigate("home");
   }
 
-  /** 周期复盘入口：只把周期说法预填到首页工作记录对话，不自动发送。 */
+  function localDateDaysAgo(daysAgo: number): string {
+    const d = new Date();
+    d.setDate(d.getDate() - daysAgo);
+    const pad = (n: number) => String(n).padStart(2, "0");
+    return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+  }
+
+  function focusComposerForDate(date: string) {
+    setQuickDate(date);
+    setComposerOpen(true);
+    window.setTimeout(() => quickRef.current?.focus(), 20);
+  }
+
+  function currentWeekRange(): { start: string; end: string } {
+    const now = new Date();
+    const day = (now.getDay() + 6) % 7;
+    const mon = new Date(now);
+    mon.setDate(now.getDate() - day);
+    const sun = new Date(mon);
+    sun.setDate(mon.getDate() + 6);
+    const fmt = (d: Date) =>
+      `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+    return { start: fmt(mon), end: fmt(sun) };
+  }
+
+  function currentMonthRange(): { start: string; end: string } {
+    const now = new Date();
+    const first = new Date(now.getFullYear(), now.getMonth(), 1);
+    const last = new Date(now.getFullYear(), now.getMonth() + 1, 0);
+    const fmt = (d: Date) =>
+      `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+    return { start: fmt(first), end: fmt(last) };
+  }
+
+  /** 周期复盘入口：直接切到「周期复盘」页签并在页内生成，不再跳首页对话。 */
   function generateWeeklyReview() {
-    requestNewThread("weekly", "周复盘");
-    onNavigate("home");
+    const range = currentWeekRange();
+    if (onGenerateReview) {
+      onGenerateReview({ period: "weekly", ...range });
+    } else {
+      onOpenReview({ period: "weekly", ...range });
+    }
   }
 
   function generateMonthlyReview() {
-    requestNewThread("weekly", "复盘本月");
-    onNavigate("home");
+    const range = currentMonthRange();
+    if (onGenerateReview) {
+      onGenerateReview({ period: "monthly", ...range });
+    } else {
+      onOpenReview({ period: "monthly", ...range });
+    }
   }
 
   /**
@@ -1028,16 +1081,45 @@ export function WorkRecordLibrary({
 
           {composerOpen ? (
             <section aria-label="快速记录" className={CARD + " wr-composer"}>
-              <p className="wr-composer-title">记录今天工作</p>
+              <div className="mb-1.5 flex flex-wrap items-center justify-between gap-2">
+                <p className="wr-composer-title m-0">快速记录工作</p>
+                <span className="text-[11px] text-outline">纯本地落盘 · 不经大模型 · ⌘/Ctrl+Enter 保存</span>
+              </div>
               <textarea
                 ref={quickRef}
                 value={quickText}
                 onChange={(e) => setQuickText(e.target.value)}
-                placeholder="记点什么…"
-                className="w-full min-h-[88px] resize-y bg-transparent text-[14px] leading-relaxed text-on-surface placeholder:text-outline/70 focus:outline-none"
+                onKeyDown={(e) => {
+                  if ((e.metaKey || e.ctrlKey) && e.key === "Enter" && quickText.trim() && !busy) {
+                    e.preventDefault();
+                    void saveQuick();
+                  }
+                }}
+                placeholder="记一句今天做了什么，或选昨天/前天补记遗漏…"
+                className="w-full min-h-[72px] resize-y bg-transparent text-[14px] leading-relaxed text-on-surface placeholder:text-outline/70 focus:outline-none"
                 data-work-record-quick=""
               />
-              <div className="mt-2 flex flex-wrap items-center gap-3">
+              <div className="mt-2 flex flex-wrap items-center gap-2">
+                {[
+                  { label: "今天", date: localDateDaysAgo(0) },
+                  { label: "昨天", date: localDateDaysAgo(1) },
+                  { label: "前天", date: localDateDaysAgo(2) },
+                ].map((opt) => (
+                  <button
+                    key={opt.label}
+                    type="button"
+                    onClick={() => setQuickDate(opt.date)}
+                    data-quick-date-pill={opt.label}
+                    className={
+                      "rounded-full px-2.5 py-1 text-[11.5px] transition-colors " +
+                      (quickDate === opt.date
+                        ? "bg-primary/15 font-medium text-primary"
+                        : "bg-surface-container text-on-surface-variant hover:text-on-surface")
+                    }
+                  >
+                    {opt.label}
+                  </button>
+                ))}
                 <input
                   type="date"
                   value={quickDate}
@@ -1064,6 +1146,37 @@ export function WorkRecordLibrary({
               </div>
             </section>
           ) : null}
+
+          <div
+            className="mb-2 flex flex-wrap items-center gap-2 px-1 text-[11.5px]"
+            aria-label="近三天记录概览"
+            data-recent-days-bar=""
+          >
+            {[
+              { label: "今天", date: localDateDaysAgo(0) },
+              { label: "昨天", date: localDateDaysAgo(1) },
+              { label: "前天", date: localDateDaysAgo(2) },
+            ].map((day) => {
+              const count = allRecords.filter((r) => r.record_date === day.date).length;
+              return (
+                <button
+                  key={day.date}
+                  type="button"
+                  onClick={() => focusComposerForDate(day.date)}
+                  className={
+                    "inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 transition-colors " +
+                    (count === 0
+                      ? "bg-surface-container/70 text-outline hover:text-primary"
+                      : "bg-surface-container text-on-surface-variant hover:text-primary")
+                  }
+                >
+                  <span>{day.label}</span>
+                  <span className="mono font-medium">{count}</span>
+                  {count === 0 ? <span className="text-[10.5px] text-primary">补记</span> : null}
+                </button>
+              );
+            })}
+          </div>
 
           <section aria-label="记录列表" className="wr-timeline" data-work-record-timeline="" ref={timelineRef}>
             {loadError ? (
@@ -1102,6 +1215,13 @@ export function WorkRecordLibrary({
                               </span>
                               记录
                             </span>
+                            <button
+                              type="button"
+                              onClick={() => focusComposerForDate(group.date)}
+                              className="ml-auto rounded-full px-2 py-0.5 text-[11px] text-outline hover:bg-surface-container hover:text-primary"
+                            >
+                              + 补记
+                            </button>
                           </div>
 
                           <div className="od-record-group-cards">
@@ -1325,7 +1445,7 @@ export function WorkRecordLibrary({
                 type="button"
                 onClick={organizeSelected}
                 disabled={!selected}
-                title={selected ? "交给首页对话整理这条记录" : "先在时间线选择一条记录"}
+                title={selected ? "带入「工作思考」深入讨论这条记录" : "先在时间线选择一条记录"}
                 data-quick-action="organize"
                 className="wr-quick"
               >
@@ -1333,7 +1453,7 @@ export function WorkRecordLibrary({
                   <Icon name="edit" className="h-4 w-4" />
                 </span>
                 <span className="min-w-0">
-                  <span className="wr-quick-label">整理选中记录</span>
+                  <span className="wr-quick-label">工作思考讨论</span>
                 </span>
               </button>
               <button

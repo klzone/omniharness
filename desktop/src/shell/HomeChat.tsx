@@ -47,7 +47,6 @@ import { ContextIndicator } from "./ContextIndicator";
 import { currentEngineSubmitDecision } from "../engineAdmission";
 import {
   describeWorkIntent,
-  detectWorkIntent,
   detectPeriodReviewTarget,
   previousWeekLabel,
   extractEntryDate,
@@ -2751,12 +2750,8 @@ export function HomeChat({
         ]);
         return false;
       }
-      // OD-WR-505：周期复盘已有文件时，草稿先确认再重新生成；已确认直接拒绝，
-      // 不把这一轮送进模型，避免用户以为覆盖成功。
-      const reviewTarget =
-        preset?.key === "weekly" && detectWorkIntent(text) === "period-review"
-          ? detectPeriodReviewTarget(text, new Date(), tzOffsetRef.current)
-          : null;
+      // 工作记录与周期复盘已收口到「工作记录」分页；首页 weekly 分类专用于「工作思考」讨论，不再拦截成复盘或随手记。
+      const reviewTarget = null as PeriodReviewTarget | null;
       if (reviewTarget && !skipRegenerateConfirm) {
         try {
           const existing = await shell.worklogPeriodReviewRead(
@@ -2808,10 +2803,8 @@ export function HomeChat({
     const turnStartedAtMs = startedAtMs;
       const token = { aborted: false, noteId: null as string | null };
       submitTokenRef.current = token;
-      // 工作记录场景（OD-ARCH-089）：意图由本轮输入判定，不再有手动开关。
-      // 声明在 try 之外，失败分支要能把「已落盘」和「模型失败」两件事分开说。
-      const weeklyScene = preset?.key === "weekly";
-      const intent: WorkIntent | null = weeklyScene ? detectWorkIntent(text) : null;
+      // 首页 weekly 分类已转为「工作思考」纯讨论空间，不再自动拦截写入工作记录。
+      const intent = null as WorkIntent | null;
 
       // 刚写完的记录：用户下一句若是补充/修正，交给模型做 merge/move，
       // 不再当成新记录；若是明确要建任务，直接走候选提取。

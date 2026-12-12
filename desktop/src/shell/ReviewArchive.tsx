@@ -78,11 +78,15 @@ function formatStamp(iso: string | null): string {
 export function ReviewArchive({
   focusReview,
   onFocusConsumed,
+  autoGenerate = null,
+  onAutoGenerateConsumed,
   onOpenRecord,
   onNavigate,
 }: {
   focusReview: ReviewTarget | null;
   onFocusConsumed: () => void;
+  autoGenerate?: ReviewTarget | null;
+  onAutoGenerateConsumed?: () => void;
   onOpenRecord: (recordId: string) => void;
   onNavigate: (scene: Scene) => void;
 }) {
@@ -234,19 +238,48 @@ export function ReviewArchive({
   const missingRecords = detail ? new Set(detail.missing_record_ids) : new Set<string>();
   const missingTasks = detail ? new Set(detail.missing_task_ids) : new Set<string>();
 
-  /** 生成入口只预填首页对话，不在档案页直接调用模型或写文件。 */
-  function generate(period: PeriodReviewPeriod) {
-    const prompt =
-      period === "weekly"
-        ? "周复盘"
-        : period === "monthly"
-          ? "复盘本月"
-          : period === "quarterly"
-            ? "复盘本季度"
-            : "复盘今年";
-    requestNewThread("weekly", prompt);
-    onNavigate("home");
+  /** 计算当前或上一个周期的起止日期（YYYY-MM-DD）。 */
+  function computePeriodTarget(period: PeriodReviewPeriod, previous = false): ReviewTarget {
+    const now = new Date();
+    const fmt = (d: Date) =>
+      `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+    if (period === "weekly") {
+      const day = (now.getDay() + 6) % 7;
+      const mon = new Date(now);
+      mon.setDate(now.getDate() - day - (previous ? 7 : 0));
+      const sun = new Date(mon);
+      sun.setDate(mon.getDate() + 6);
+      return { period, start: fmt(mon), end: fmt(sun) };
+    }
+    if (period === "monthly") {
+      const y = now.getFullYear();
+      const m = now.getMonth() - (previous ? 1 : 0);
+      const first = new Date(y, m, 1);
+      const last = new Date(y, m + 1, 0);
+      return { period, start: fmt(first), end: fmt(last) };
+    }
+    if (period === "quarterly") {
+      const q = Math.floor(now.getMonth() / 3) - (previous ? 1 : 0);
+      const first = new Date(now.getFullYear(), q * 3, 1);
+      const last = new Date(now.getFullYear(), q * 3 + 3, 0);
+      return { period, start: fmt(first), end: fmt(last) };
+    }
+    const y = now.getFullYear() - (previous ? 1 : 0);
+    return { period, start: `${y}-01-01`, end: `${y}-12-31` };
   }
+
+  /** 页内直接生成周期复盘草稿，不再跳回首页对话。 */
+  function generate(period: PeriodReviewPeriod, previous = false) {
+    const target = computePeriodTarget(period, previous);
+    void runPeriodReview(target, false);
+  }
+
+  useEffect(() => {
+    if (!autoGenerate) return;
+    onAutoGenerateConsumed?.();
+    void runPeriodReview(autoGenerate, false);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [autoGenerate]);
 
   function exportMarkdown() {
     if (!detail?.exists || !selected) return;
@@ -265,20 +298,21 @@ export function ReviewArchive({
     setNotice({ kind: "ok", text: "已导出 " + anchor.download + "。" });
   }
 
-  async function regenerate() {
-    if (!detail?.exists || !selected || busy) return;
-    if (detail.status !== "草稿") {
-      setNotice({ kind: "err", text: "已确认复盘不可覆盖。" });
-      return;
-    }
+  async function runPeriodReview(target: ReviewTarget, isRegenerate: boolean) {
+    if (busy) return;
+    setSelected(target);
     setBusy(true);
-    setNotice({ kind: "ok", text: "正在汇集复盘材料…" });
+    setNotice({
+      kind: "ok",
+      text: `正在汇集${PERIOD_FULL_LABEL[target.period]}复盘材料（${target.start} 至 ${target.end}）…`,
+    });
     setRegenStatus(null);
+    const verb = isRegenerate ? "重新生成" : "生成";
     try {
       const bundle = await shell.worklogPeriodReviewCollect(
-        selected.period,
-        selected.start,
-        selected.end,
+        target.period,
+        target.start,
+        target.end,
       );
       const rulesView = await shell.profileRules().catch(() => null);
       const bound = rulesView?.rules?.skill_bindings?.["weekly-period-review"];
@@ -289,7 +323,7 @@ export function ReviewArchive({
         .filter((skill) => skill.content.trim().length > 0);
       const preset: ConversationPreset = {
         key: "weekly",
-        label: "工作记录",
+        label: "工作思考",
         rules: null,
         sections: null,
         writingRules: rulesView?.rules?.global?.writing_rules ?? null,
@@ -301,7 +335,7 @@ export function ReviewArchive({
         preset,
         turns: [],
         current:
-          "重新生成" + PERIOD_FULL_LABEL[bundle.period] + "复盘：" +
+          verb + PERIOD_FULL_LABEL[bundle.period] + "复盘：" +
           bundle.start + " 至 " + bundle.end,
         mode: "period-review",
         periodReview: {
@@ -335,7 +369,7 @@ export function ReviewArchive({
             intent: "weekly_report",
             workspaceDir: workspace.workspace_dir,
             userInputText:
-              "重新生成复盘 " + bundle.start + " 至 " + bundle.end,
+              verb + "复盘 " + bundle.start + " 至 " + bundle.end,
           });
           const taskId = receipt.omni_task_id;
           let status = await host.taskStatus(taskId);
@@ -369,6 +403,7 @@ export function ReviewArchive({
             bundle.end,
             result.content,
           );
+          setSelected(target);
           setNotice({
             kind: "ok",
             text:
@@ -394,6 +429,15 @@ export function ReviewArchive({
       setBusy(false);
       setRegenStatus(null);
     }
+  }
+
+  async function regenerate() {
+    if (!detail?.exists || !selected || busy) return;
+    if (detail.status !== "草稿") {
+      setNotice({ kind: "err", text: "已确认复盘不可覆盖。" });
+      return;
+    }
+    await runPeriodReview(selected, true);
   }
 
   async function confirmDraft() {
@@ -507,15 +551,23 @@ export function ReviewArchive({
               <div className="wr-popover wr-popover-right" data-review-generate-menu="">
                 <p className="wr-popover-title">生成什么周期</p>
                 <div className="flex flex-col gap-1">
-                  {PERIOD_FILTERS.filter((item) => item.key !== "all").map((item) => (
+                  {[
+                    { key: "weekly" as PeriodReviewPeriod, prev: false, title: "本周复盘", sub: "本周记录与任务" },
+                    { key: "weekly" as PeriodReviewPeriod, prev: true, title: "上周复盘", sub: "上周记录与任务（周一补复盘）" },
+                    { key: "monthly" as PeriodReviewPeriod, prev: false, title: "本月复盘", sub: "本月记录与任务" },
+                    { key: "monthly" as PeriodReviewPeriod, prev: true, title: "上月复盘", sub: "上月记录与任务" },
+                    { key: "quarterly" as PeriodReviewPeriod, prev: false, title: "本季复盘", sub: "本季度记录与任务" },
+                    { key: "annual" as PeriodReviewPeriod, prev: false, title: "今年复盘", sub: "今年记录与任务" },
+                  ].map((item) => (
                     <button
-                      key={item.key}
+                      key={item.title}
                       type="button"
+                      disabled={busy}
                       onClick={() => {
                         setGenOpen(false);
-                        generate(item.key as PeriodReviewPeriod);
+                        generate(item.key, item.prev);
                       }}
-                      data-review-generate={item.key}
+                      data-review-generate={item.prev ? item.key + "-prev" : item.key}
                       className="wr-generate-option"
                     >
                       <span className="wr-generate-icon" aria-hidden="true">
@@ -523,16 +575,10 @@ export function ReviewArchive({
                       </span>
                       <span className="min-w-0 flex-1 text-left">
                         <span className="block text-[11.5px] font-medium text-on-surface">
-                          {PERIOD_LABEL[item.key as PeriodReviewPeriod]}复盘
+                          {item.title}
                         </span>
                         <span className="block text-[10px] text-outline">
-                          {item.key === "weekly"
-                            ? "本周记录与任务"
-                            : item.key === "monthly"
-                              ? "本月记录与任务"
-                              : item.key === "quarterly"
-                                ? "本季度记录与任务"
-                                : "今年记录与任务"}
+                          {item.sub}
                         </span>
                       </span>
                       <Icon name="arrow-right" className="h-3 w-3 text-outline" />
@@ -540,7 +586,7 @@ export function ReviewArchive({
                   ))}
                 </div>
                 <p className="mt-2 text-[10px] leading-relaxed text-outline">
-                  会打开首页对话并预填周期，正文生成与确认仍在对话里完成。
+                  在当前页汇集本地记录与任务并生成草稿（发往模型前自动过红线与脱敏），确认后归档。
                 </p>
               </div>
             </>
@@ -725,7 +771,7 @@ export function ReviewArchive({
                   className="wr-ghost-button"
                 >
                   <Icon name="spark" className="h-3.5 w-3.5" />
-                  交给 AI 继续分析
+                  去工作思考讨论
                 </button>
                 {busy && regenStatus ? (
                   <span className="text-[10.5px] text-outline" data-review-progress="">

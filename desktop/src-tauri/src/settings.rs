@@ -128,7 +128,7 @@ pub fn default_thread_categories() -> Vec<ThreadCategory> {
         },
         ThreadCategory {
             key: "weekly".into(),
-            label: "工作记录".into(),
+            label: "工作思考".into(),
             folder: Some("weekly-report".into()),
             vault: None,
         },

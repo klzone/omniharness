@@ -21,7 +21,7 @@ export interface ThreadCategory {
 
 const BUILTIN_HINTS: Record<string, string> = {
   plain: "不归档到任何场景，只留在本机对话记录里",
-  weekly: "按工作记录场景的规则整理，成果归到该场景档案",
+  weekly: "日常工作思考与讨论（工作记录与周期复盘请在「工作记录」分页完成）",
   writing: "按文案写作场景的规则起草，成果归到该场景档案",
   project: "按项目跟进场景的规则整理，成果归到该场景档案",
 };
@@ -29,7 +29,7 @@ const BUILTIN_HINTS: Record<string, string> = {
 /** 内置四类（专业 Profile 的出厂清单；宿主配置读回之后以宿主为准）。 */
 export const THREAD_CATEGORIES: ThreadCategory[] = [
   { key: "plain", label: "未分类", hint: BUILTIN_HINTS.plain },
-  { key: "weekly", label: SCENES.weekly.label, hint: BUILTIN_HINTS.weekly },
+  { key: "weekly", label: "工作思考", hint: BUILTIN_HINTS.weekly },
   { key: "writing", label: SCENES.writing.label, hint: BUILTIN_HINTS.writing },
   { key: "project", label: SCENES.project.label, hint: BUILTIN_HINTS.project },
 ];
@@ -55,7 +55,9 @@ function hintOf(view: ThreadCategoryView): string {
 }
 
 function toCategory(view: ThreadCategoryView): ThreadCategory {
-  return { key: view.key as ThreadTag, label: view.label, hint: hintOf(view) };
+  const label =
+    view.key === "weekly" && view.label === "工作记录" ? "工作思考" : view.label;
+  return { key: view.key as ThreadTag, label, hint: hintOf(view) };
 }
 
 // —— 宿主配置的运行时缓存 ——
