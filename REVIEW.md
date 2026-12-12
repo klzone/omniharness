@@ -946,3 +946,9 @@
 - **根因：** 轻写作不渲染目录栏但保留三列网格，正文掉进 244px 首列、助手占中列。与 Phase 4 的 Rust/组件拆分无关（theme.css、WritingCanvas 未被拆分提交修改）。
 - **修正：** 轻写作网格改为「主列 + 360px 助手」两列；助手收起时 52px 把手。用真实 theme.css 在 2560px 视口实测：正文 textarea 由 104px 恢复为 660px；严肃材料三列与折叠布局不变。
 - **回归：** tsc 0；前端 204 测试通过；build 通过（WritingDesk 315.58 kB 独立分包）；全部 verify_writing_*、mobile 32/32、hardening 77/77、security 43/43、cargo lib 1559 passed。
+
+## 工作记录筛选栏精简验收（2026-12-13）
+
+- **变更：** 移除工作记录页的分类筛选「全部 / 工作记录」，两项在该页筛出的集合相同。左侧位置改为「记录今天工作」，展开后显示快速记录表单。
+- **保留：** 时间范围、关键词搜索、解析状态、草稿筛选与审核候选入口。
+- **回归：** tsc 0；前端 207 测试通过；build 通过；security_phase3 25/25、work_cleanup 15/15、hardening 77/77、security_phase4 43/43。

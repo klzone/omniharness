@@ -2293,3 +2293,9 @@ M desktop/src-tauri/src/model_settings.rs（阶段 A 并行改动，非本次）
 **验证（exec fact）：** Playwright 渲染真实 theme.css：轻写作正文 textarea 104px → 660px（画布主列 1170px）；助手收起后主列 1478px；严肃材料三列 908px 与折叠 1100px 不变。`npx tsc --noEmit` EXIT=0；`npm run test` 204 passed；`npm run build` EXIT=0；全部 `verify_writing_*` 通过；`verify_writing_mobile_900` 32/32；`verify_hardening_2043` 77/77、`verify_security_phase4` 43/43；`cargo test --lib` 1559 passed（58.93s）。
 
 **边界与未验证：** 移动端只编辑草稿，不生成版本快照，不执行事实核验/十维审校，也不生成 Word/PDF；AI 搭档是带当前稿件上下文的通用模型对话，不执行桌面端的「生成大纲/分章/审校动作」白名单。定稿与四格式导出仍在桌面端完成，手机可下载已导出文件。真实手机/平板（含软键盘与 safe-area）与真实 Gateway + 真实写作数据的实机验收尚未完成。
+
+## 工作记录筛选栏精简（2026-12-13）
+
+**文件事实：** 工作记录页移除了分类筛选中的「全部」和「工作记录」两个标签。该页只展示工作记录，二者筛出的内容完全一致；分类下拉生成逻辑与未使用的状态一并删除。原位置改为「记录今天工作」按钮，快速记录区默认收起，点击后展开录入。时间范围、关键词搜索、解析状态与草稿筛选保留。
+
+**验证（exec fact）：** `npx tsc --noEmit` EXIT=0；`npm run test` 207 passed / 0 failed；`npm run build` EXIT=0；`verify_security_phase3` 25/25、`verify_work_cleanup_307` 15/15、`verify_hardening_2043` 77/77、`verify_security_phase4` 43/43。

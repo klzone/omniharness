@@ -253,7 +253,6 @@ export function WorkRecordLibrary({
   const [loadError, setLoadError] = useState<string | null>(null);
   const [filter, setFilter] = useState<RecordFilter>({});
   const [keywordDraft, setKeywordDraft] = useState("");
-  const [categoryOptions, setCategoryOptions] = useState<string[]>([]);
   const [reloadTick, setReloadTick] = useState(0);
   const [selected, setSelected] = useState<WorkRecord | null>(null);
   const [notice, setNotice] = useState<Notice | null>(null);
@@ -273,7 +272,7 @@ export function WorkRecordLibrary({
   const [backlinks, setBacklinks] = useState<RecordBacklinks | null>(null);
   const [backlinksLoading, setBacklinksLoading] = useState(false);
   const [backlinksError, setBacklinksError] = useState<string | null>(null);
-  const [composerOpen, setComposerOpen] = useState(true);
+  const [composerOpen, setComposerOpen] = useState(false);
   // 切到该页或从手机端切回桌面窗口时自动静默刷新列表。
   useEffect(() => {
     function onWake() {
@@ -338,17 +337,6 @@ export function WorkRecordLibrary({
       .workRecordList({})
       .then((result) => {
         if (!alive) return;
-        const options = Array.from(
-          new Set(
-            result.items
-              .map((item) => item.category)
-              .filter((value): value is string => Boolean(value)),
-          ),
-        );
-        options.sort((a, b) => a.localeCompare(b, "zh-Hans-CN"));
-        const suggested = SUGGESTED_CATEGORIES.filter((item) => options.includes(item));
-        const extras = options.filter((option) => !SUGGESTED_CATEGORIES.includes(option));
-        setCategoryOptions([...suggested, ...extras]);
         setAllRecords(result.items);
         const localToday = todayLocal();
         onOverview?.({
@@ -846,30 +834,19 @@ export function WorkRecordLibrary({
 
       <div className="wr-records-grid">
         <div className="min-w-0">
-          <section aria-label="筛选" className="wr-filterrow">
-            <div className="wr-chipgroup" data-filter-chips="">
-              <button
-                type="button"
-                onClick={() => patchFilter({ category: undefined })}
-                aria-pressed={!filter.category}
-                className={"wr-chip" + (!filter.category ? " is-active" : "")}
-              >
-                <Icon name="spark" className="h-3 w-3" />
-                全部
-              </button>
-              {categoryOptions.map((option) => (
-                <button
-                  key={option}
-                  type="button"
-                  onClick={() => patchFilter({ category: option })}
-                  aria-pressed={filter.category === option}
-                  data-category-filter={option}
-                  className={"wr-chip" + (filter.category === option ? " is-active" : "")}
-                >
-                  {option}
-                </button>
-              ))}
-            </div>
+          <section aria-label="记录与筛选" className="wr-filterrow">
+            <button
+              type="button"
+              onClick={() => setComposerOpen((open) => !open)}
+              data-record-compose-toggle=""
+              className="wr-primary-button"
+            >
+              <Icon
+                name={composerOpen ? "chevron-up" : "edit"}
+                className="h-3.5 w-3.5"
+              />
+              {composerOpen ? "收起记录" : "记录今天工作"}
+            </button>
 
             <div className="wr-searchgroup">
               <div className="relative">
@@ -1064,18 +1041,6 @@ export function WorkRecordLibrary({
                 ) : null}
               </div>
 
-              <button
-                type="button"
-                onClick={() => setComposerOpen((open) => !open)}
-                data-record-compose-toggle=""
-                className="wr-primary-button"
-              >
-                <Icon
-                  name={composerOpen ? "chevron-up" : "edit"}
-                  className="h-3.5 w-3.5"
-                />
-                {composerOpen ? "收起记录" : "记录今天工作"}
-              </button>
             </div>
           </section>
 
