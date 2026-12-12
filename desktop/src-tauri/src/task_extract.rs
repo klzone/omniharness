@@ -159,7 +159,10 @@ struct RawCandidate {
     suggested_state: Option<String>,
     #[serde(default)]
     importance: Option<String>,
+    // 模型偶发把字段名写成 importance_reason_note（2026-12 实测）。
+    // alias 容错这一个变体；其余未知字段仍被 deny_unknown_fields 拒绝。
     #[serde(default)]
+    #[serde(alias = "importance_reason_note")]
     importance_reason: Option<String>,
 }
 
@@ -1615,6 +1618,43 @@ mod tests {
         let candidates = validate_task_payload(&text, &record, &[]).unwrap();
         assert_eq!(candidates[0].importance.as_deref(), Some("高"));
         assert_eq!(candidates[0].importance_reason.as_deref(), Some("本周评审要用"));
+    }
+
+    #[test]
+    fn validate_accepts_importance_reason_note_alias() {
+        // 模型偶发把 importance_reason 写成 importance_reason_note；
+        // 别名容错后候选应正常通过校验，不再整包拒绝。
+        let temp = TempRoot::new("importance-alias");
+        let record = seed(&temp);
+        let text = serde_json::json!({
+            "candidates": [{
+                "title": "整理周报",
+                "source_quote": "今天整理周报",
+                "importance": "中",
+                "importance_reason_note": "例行事务",
+            }]
+        })
+        .to_string();
+        let candidates = validate_task_payload(&text, &record, &[]).unwrap();
+        assert_eq!(candidates[0].importance.as_deref(), Some("中"));
+        assert_eq!(candidates[0].importance_reason.as_deref(), Some("例行事务"));
+    }
+
+    #[test]
+    fn validate_still_rejects_other_unknown_fields() {
+        // 别名只救 importance_reason_note；其他未知字段维持严格拒绝。
+        let temp = TempRoot::new("unknown-field");
+        let record = seed(&temp);
+        let text = serde_json::json!({
+            "candidates": [{
+                "title": "整理周报",
+                "source_quote": "今天整理周报",
+                "priority_level": "高",
+            }]
+        })
+        .to_string();
+        let err = validate_task_payload(&text, &record, &[]).unwrap_err();
+        assert!(err.contains("不符合约定结构"), "{err}");
     }
 
     #[test]
