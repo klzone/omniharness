@@ -4,8 +4,11 @@ import { host, shell } from "../api";
 import { composeConversationPrompt, type ConversationPreset } from "../conversationPrompt";
 import { requestNewThread } from "../sceneThreads";
 import { Icon } from "../components/Icon";
+import { DEFAULT_EFFORT_KEY } from "../modelEffortEvidence";
+import { ModelPicker, type ModelRouteGroup } from "./ModelPicker";
 import { TERMINAL_STATES } from "../types";
 import type {
+  EngineModelCatalog,
   PeriodReviewListing,
   PeriodReviewPeriod,
   PeriodReviewRead,
@@ -108,6 +111,42 @@ export function ReviewArchive({
   const [busy, setBusy] = useState(false);
   const [regenStatus, setRegenStatus] = useState<string | null>(null);
   const [genOpen, setGenOpen] = useState(false);
+  const [modelGroups, setModelGroups] = useState<ModelRouteGroup[]>([]);
+  const [modelCatalog, setModelCatalog] = useState<EngineModelCatalog | null>(null);
+  const [engineProfile, setEngineProfile] = useState("");
+  const [selectedProvider, setSelectedProvider] = useState<string | null>(null);
+  const [selectedModel, setSelectedModel] = useState<string | null>(null);
+  const [selectedEffort, setSelectedEffort] = useState<string>(DEFAULT_EFFORT_KEY);
+  const [modelsLoading, setModelsLoading] = useState(true);
+
+  useEffect(() => {
+    let alive = true;
+    setModelsLoading(true);
+    Promise.all([
+      shell.listModelRoutes().catch(() => null),
+      host.admissionStatus().catch(() => null),
+      shell.listEngineModels().catch(() => null),
+    ])
+      .then(([routes, adm, catalog]) => {
+        if (!alive) return;
+        if (routes?.profiles) {
+          setModelGroups(routes.profiles);
+        }
+        if (catalog) {
+          setModelCatalog(catalog);
+        }
+        const facts = adm?.ok ? adm.facts : null;
+        if (routes?.profiles?.[0]?.profile) setEngineProfile(routes.profiles[0].profile);
+        setSelectedProvider((prev) => prev ?? facts?.provider ?? null);
+        setSelectedModel((prev) => prev ?? facts?.model ?? null);
+      })
+      .finally(() => {
+        if (alive) setModelsLoading(false);
+      });
+    return () => {
+      alive = false;
+    };
+  }, []);
 
   /**
    * 交给 AI 继续分析：只预填复盘周期与文档编号，不自动发送。
@@ -370,6 +409,12 @@ export function ReviewArchive({
             workspaceDir: workspace.workspace_dir,
             userInputText:
               verb + "复盘 " + bundle.start + " 至 " + bundle.end,
+            provider: selectedProvider ?? undefined,
+            model: selectedModel ?? undefined,
+            reasoningEffort:
+              selectedEffort && selectedEffort !== DEFAULT_EFFORT_KEY
+                ? selectedEffort
+                : undefined,
           });
           const taskId = receipt.omni_task_id;
           let status = await host.taskStatus(taskId);
@@ -529,7 +574,23 @@ export function ReviewArchive({
             className={FIELD}
           />
         </span>
-        <div className="relative ml-auto">
+        <div className="relative ml-auto flex items-center gap-2">
+          <ModelPicker
+            currentProvider={selectedProvider}
+            currentModel={selectedModel}
+            groups={modelGroups}
+            catalog={modelCatalog}
+            engineProfile={engineProfile}
+            effort={selectedEffort}
+            busy={busy}
+            loading={modelsLoading}
+            dropUp={false}
+            onSelectModel={(_profile, provider, model) => {
+              setSelectedProvider(provider);
+              setSelectedModel(model);
+            }}
+            onSelectEffort={(next) => setSelectedEffort(next)}
+          />
           <button
             type="button"
             onClick={() => setGenOpen((open) => !open)}
