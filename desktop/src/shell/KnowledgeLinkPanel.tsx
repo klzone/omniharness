@@ -131,11 +131,10 @@ export function KnowledgeLinkPanel({
 
   async function confirm(candidate: KnowledgeLinkCandidate) {
     if (busy) return;
-    const reason = (reasons[candidate.id] ?? "").trim();
-    if (!reason) {
-      announce({ kind: "err", text: "确认关联必须填写理由。" });
-      return;
-    }
+    const reason =
+      (reasons[candidate.id] ?? "").trim() ||
+      candidate.reason_text.trim() ||
+      "相关知识";
     setBusy(candidate.id);
     announce(null);
     try {
@@ -229,7 +228,7 @@ export function KnowledgeLinkPanel({
           data-knowledge-suggest=""
           className="ml-auto rounded-full bg-surface-container px-2.5 py-1 text-[10.5px] font-medium text-on-surface-variant hover:bg-surface-container-high disabled:opacity-40"
         >
-          {busy === "suggest" ? "推荐中…" : "AI 推荐"}
+          {busy === "suggest" ? "匹配中…" : "匹配知识库（本地）"}
         </button>
       </div>
 
@@ -246,11 +245,7 @@ export function KnowledgeLinkPanel({
         </p>
       ) : null}
 
-      {links.length === 0 ? (
-        <p className="mt-1.5 text-[10.5px] text-outline" data-knowledge-links-empty="">
-          还没有关联知识。
-        </p>
-      ) : (
+      {links.length > 0 ? (
         <ul className="mt-1.5 flex max-h-[200px] flex-col gap-1.5 overflow-y-auto" data-knowledge-linked-list="">
           {links.map((link) => (
             <li
@@ -299,81 +294,79 @@ export function KnowledgeLinkPanel({
             </li>
           ))}
         </ul>
-      )}
+      ) : null}
 
-      <div className="mt-2 border-t border-surface-variant/25 pt-2" data-knowledge-candidates-block="">
-        <p className="text-[10px] font-medium text-on-surface">推荐候选</p>
-        {candidates === null ? (
-          <p className="mt-0.5 text-[10.5px] text-outline" data-knowledge-candidates-empty="">
-            还没有推荐候选。点「AI 推荐」从知识库查找。
-          </p>
-        ) : candidates.length === 0 ? (
-          <p className="mt-0.5 text-[10.5px] text-outline" data-knowledge-candidates-empty="">
-            没有新的推荐候选。
-          </p>
-        ) : (
-          <ul className="mt-1 flex max-h-[260px] flex-col gap-1.5 overflow-y-auto" data-knowledge-candidates="">
-            {candidates.map((candidate) => (
-              <li
-                key={candidate.id}
-                className="rounded-lg border border-outline-variant/35 bg-white/70 px-2 py-1.5"
-                data-knowledge-candidate={candidate.id}
-              >
-                <div className="flex flex-wrap items-center gap-1.5">
-                  <span
-                    className="rounded-full bg-surface-container px-1.5 py-0.5 text-[9px] font-medium text-on-surface-variant"
-                    data-link-source="ai"
-                  >
-                    AI 推荐
-                  </span>
-                  <span className="min-w-0 flex-1 text-[10.5px] font-medium text-on-surface break-words">
-                    {candidate.title}
-                  </span>
-                  <span className="mono text-[9px] text-outline">{candidate.reason}</span>
-                </div>
-                <p className="mt-0.5 text-[10px] leading-relaxed text-on-surface-variant break-words">
-                  {candidate.reason_text}
-                </p>
-                <div className="mt-0.5 flex flex-wrap items-center gap-1.5">
-                  <span className="mono text-[9px] text-outline break-all">
-                    {candidate.path} · 第 {candidate.line} 行
-                  </span>
-                  <button
-                    type="button"
-                    onClick={() => void openPeek(candidate.knowledge_id, candidate.line)}
-                    disabled={peekBusy || busy !== null}
-                    className="text-[10px] text-primary hover:underline disabled:opacity-40"
-                    data-knowledge-candidate-peek={candidate.id}
-                  >
-                    查看原文
-                  </button>
-                </div>
-                <div className="mt-1 flex items-end gap-1.5">
-                  <input
-                    value={reasons[candidate.id] ?? ""}
-                    onChange={(event) =>
-                      setReasons((prev) => ({ ...prev, [candidate.id]: event.target.value }))
-                    }
-                    placeholder="确认理由（必填）"
-                    aria-label={`关联理由：${candidate.title}`}
-                    data-knowledge-reason={candidate.id}
-                    className="min-w-0 flex-1 rounded-lg border border-outline-variant/50 bg-white px-2 py-1 text-[10.5px] text-on-surface focus:outline-none focus:ring-1 focus:ring-primary/30"
-                  />
-                  <button
-                    type="button"
-                    onClick={() => void confirm(candidate)}
-                    disabled={busy !== null || !(reasons[candidate.id] ?? "").trim()}
-                    className="shrink-0 rounded-full bg-primary px-2.5 py-1 text-[10px] font-medium text-on-primary disabled:opacity-40"
-                    data-knowledge-confirm={candidate.id}
-                  >
-                    {busy === candidate.id ? "确认中…" : "确认"}
-                  </button>
-                </div>
-              </li>
-            ))}
-          </ul>
-        )}
-      </div>
+      {candidates !== null ? (
+        <div className="mt-2 border-t border-surface-variant/25 pt-2" data-knowledge-candidates-block="">
+          <p className="text-[10px] font-medium text-on-surface">推荐候选</p>
+          {candidates.length === 0 ? (
+            <p className="mt-0.5 text-[10.5px] text-outline" data-knowledge-candidates-empty="">
+              没有新的推荐候选。
+            </p>
+          ) : (
+            <ul className="mt-1 flex max-h-[260px] flex-col gap-1.5 overflow-y-auto" data-knowledge-candidates="">
+              {candidates.map((candidate) => (
+                <li
+                  key={candidate.id}
+                  className="rounded-lg border border-outline-variant/35 bg-white/70 px-2 py-1.5"
+                  data-knowledge-candidate={candidate.id}
+                >
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <span
+                      className="rounded-full bg-surface-container px-1.5 py-0.5 text-[9px] font-medium text-on-surface-variant"
+                      data-link-source="ai"
+                    >
+                      本地匹配
+                    </span>
+                    <span className="min-w-0 flex-1 text-[10.5px] font-medium text-on-surface break-words">
+                      {candidate.title}
+                    </span>
+                    <span className="mono text-[9px] text-outline">{candidate.reason}</span>
+                  </div>
+                  <p className="mt-0.5 text-[10px] leading-relaxed text-on-surface-variant break-words">
+                    {candidate.reason_text}
+                  </p>
+                  <div className="mt-0.5 flex flex-wrap items-center gap-1.5">
+                    <span className="mono text-[9px] text-outline break-all">
+                      {candidate.path} · 第 {candidate.line} 行
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => void openPeek(candidate.knowledge_id, candidate.line)}
+                      disabled={peekBusy || busy !== null}
+                      className="text-[10px] text-primary hover:underline disabled:opacity-40"
+                      data-knowledge-candidate-peek={candidate.id}
+                    >
+                      查看原文
+                    </button>
+                  </div>
+                  <div className="mt-1 flex items-end gap-1.5">
+                    <input
+                      value={reasons[candidate.id] ?? ""}
+                      onChange={(event) =>
+                        setReasons((prev) => ({ ...prev, [candidate.id]: event.target.value }))
+                      }
+                      placeholder="关联理由（可选，留空自动填充）"
+                      aria-label={`关联理由：${candidate.title}`}
+                      data-knowledge-reason={candidate.id}
+                      className="min-w-0 flex-1 rounded-lg border border-outline-variant/50 bg-white px-2 py-1 text-[10.5px] text-on-surface focus:outline-none focus:ring-1 focus:ring-primary/30"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => void confirm(candidate)}
+                      disabled={busy !== null}
+                      className="shrink-0 rounded-full bg-primary px-2.5 py-1 text-[10px] font-medium text-on-primary disabled:opacity-40"
+                      data-knowledge-confirm={candidate.id}
+                    >
+                      {busy === candidate.id ? "确认中…" : "确认"}
+                    </button>
+                  </div>
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+      ) : null}
 
       <SourcePeekSheet
         open={peek !== null}

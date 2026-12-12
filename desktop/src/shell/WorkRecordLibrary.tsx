@@ -1616,145 +1616,6 @@ export function WorkRecordLibrary({
                     ))}
                   </div>
                 ) : null}
-                <KnowledgeLinkPanel
-                  subjectKind="record"
-                  subjectId={selected.id}
-                  links={selected.related_knowledge}
-                  onNotice={setNotice}
-                  onLinksChanged={(links) => {
-                    setSelected((prev) =>
-                      prev && prev.id === selected.id
-                        ? { ...prev, related_knowledge: links }
-                        : prev,
-                    );
-                    setListing((prev) => ({
-                      ...prev,
-                      items: prev.items.map((item) =>
-                        item.id === selected.id ? { ...item, related_knowledge: links } : item,
-                      ),
-                    }));
-                  }}
-                />
-
-                <section className="mt-3" aria-label="关联任务" data-record-task-links="">
-                  <div className="flex items-center gap-1.5">
-                    <Icon name="checklist" className="h-3.5 w-3.5 text-outline" />
-                    <h3 className="text-[11.5px] font-medium text-on-surface">关联任务</h3>
-                    <button
-                      type="button"
-                      onClick={openTaskLink}
-                      data-record-task-manage=""
-                      className="wr-text-link ml-auto"
-                    >
-                      管理关联
-                    </button>
-                  </div>
-                  {selected.linked_task_ids.length === 0 ? (
-                    <p className="mt-1.5 text-[11px] text-outline">
-                      还没有关联任务。可在任务候选审核或「管理关联」里添加。
-                    </p>
-                  ) : (
-                    <div className="mt-1.5 flex flex-col gap-1">
-                      {selected.linked_task_ids.map((id) => {
-                        const task = detailTasks[id];
-                        return (
-                          <div key={id} className="wr-linked-task" data-record-task={id}>
-                            <span className="mono shrink-0 text-[10px] text-outline">#{id}</span>
-                            <span className="min-w-0 flex-1 truncate text-[11px] text-on-surface">
-                              {task?.title ?? "任务已删除或读不到"}
-                            </span>
-                            {task ? <span className="wr-task-state">{task.state}</span> : null}
-                          </div>
-                        );
-                      })}
-                    </div>
-                  )}
-                </section>
-
-                <section className="mt-3" aria-label="关联复盘与文稿" data-record-backlinks="">
-                  <div className="flex items-center gap-1.5">
-                    <Icon name="book" className="h-3.5 w-3.5 text-outline" />
-                    <h3 className="text-[11.5px] font-medium text-on-surface">关联复盘 / 文稿</h3>
-                    {backlinks && backlinks.items.length > 0 ? (
-                      <span className="ml-auto mono text-[10.5px] text-outline">
-                        {backlinks.items.length}
-                      </span>
-                    ) : null}
-                  </div>
-                  {backlinksLoading ? (
-                    <p className="mt-2 text-[11px] text-outline">正在扫描关联文档…</p>
-                  ) : backlinksError ? (
-                    <p className="mt-2 text-[11px] leading-relaxed text-error" data-backlinks-error="">
-                      关联文档读取失败：{backlinksError}
-                    </p>
-                  ) : !backlinks || backlinks.items.length === 0 ? (
-                    <p className="mt-2 text-[11px] text-outline" data-backlinks-empty="">
-                      还没有复盘或文稿引用这条记录。
-                    </p>
-                  ) : (
-                    <div className="mt-2 flex flex-col gap-1.5">
-                      {backlinks.items.map((item) => {
-                        const canOpen =
-                          item.kind === "review" && item.period && item.start && item.end;
-                        const label = item.title ?? item.range ?? item.id;
-                        const chip =
-                          item.kind === "review"
-                            ? "复盘" + (item.period ? REVIEW_PERIOD_LABEL[item.period] : "")
-                            : "文稿";
-                        const body = (
-                          <>
-                            <span className="wr-backlink-kind">{chip}</span>
-                            <span className="min-w-0 flex-1 truncate text-[11px] text-on-surface">
-                              {label}
-                            </span>
-                            {item.range && item.title ? (
-                              <span className="mono shrink-0 text-[10px] text-outline">
-                                {item.range}
-                              </span>
-                            ) : null}
-                            {item.status ? (
-                              <span className="wr-summary-status">{item.status}</span>
-                            ) : null}
-                          </>
-                        );
-                        if (canOpen) {
-                          return (
-                            <button
-                              key={item.kind + ":" + item.path}
-                              type="button"
-                              onClick={() =>
-                                onOpenReview({
-                                  period: item.period as PeriodReviewPeriod,
-                                  start: item.start as string,
-                                  end: item.end as string,
-                                })
-                              }
-                              data-record-backlink={item.kind}
-                              className="wr-backlink"
-                            >
-                              {body}
-                            </button>
-                          );
-                        }
-                        return (
-                          <div
-                            key={item.kind + ":" + item.path}
-                            data-record-backlink={item.kind}
-                            className="wr-backlink"
-                          >
-                            {body}
-                          </div>
-                        );
-                      })}
-                    </div>
-                  )}
-                  {backlinks && backlinks.broken > 0 ? (
-                    <p className="mt-1.5 text-[10px] text-outline" data-backlinks-broken="">
-                      {backlinks.broken} 个文档无法读取。
-                    </p>
-                  ) : null}
-                </section>
-
                 <div className="mt-3 pt-3 border-t border-surface-variant/25 flex-1 min-h-0 overflow-y-auto">
                   {selected.raw_input?.trim() ? (
                     <details
@@ -1781,6 +1642,146 @@ export function WorkRecordLibrary({
                     </details>
                   ) : null}
                   <MarkdownText text={selected.body} />
+
+                  <section className="mt-4 pt-3 border-t border-surface-variant/25" aria-label="关联任务" data-record-task-links="">
+                    <div className="flex items-center gap-1.5">
+                      <Icon name="checklist" className="h-3.5 w-3.5 text-outline" />
+                      <h3 className="text-[11.5px] font-medium text-on-surface">关联任务</h3>
+                      <button
+                        type="button"
+                        onClick={openTaskLink}
+                        data-record-task-manage=""
+                        className="wr-text-link ml-auto"
+                      >
+                        管理关联
+                      </button>
+                    </div>
+                    {selected.linked_task_ids.length === 0 ? (
+                      <p className="mt-1.5 text-[11px] text-outline">
+                        还没有关联任务。可在任务候选审核或「管理关联」里添加。
+                      </p>
+                    ) : (
+                      <div className="mt-1.5 flex flex-col gap-1">
+                        {selected.linked_task_ids.map((id) => {
+                          const task = detailTasks[id];
+                          return (
+                            <div key={id} className="wr-linked-task" data-record-task={id}>
+                              <span className="mono shrink-0 text-[10px] text-outline">#{id}</span>
+                              <span className="min-w-0 flex-1 truncate text-[11px] text-on-surface">
+                                {task?.title ?? "任务已删除或读不到"}
+                              </span>
+                              {task ? <span className="wr-task-state">{task.state}</span> : null}
+                            </div>
+                          );
+                        })}
+                      </div>
+                    )}
+                  </section>
+
+                  <KnowledgeLinkPanel
+                    subjectKind="record"
+                    subjectId={selected.id}
+                    links={selected.related_knowledge}
+                    onNotice={setNotice}
+                    onLinksChanged={(links) => {
+                      setSelected((prev) =>
+                        prev && prev.id === selected.id
+                          ? { ...prev, related_knowledge: links }
+                          : prev,
+                      );
+                      setListing((prev) => ({
+                        ...prev,
+                        items: prev.items.map((item) =>
+                          item.id === selected.id ? { ...item, related_knowledge: links } : item,
+                        ),
+                      }));
+                    }}
+                  />
+
+                  <section className="mt-3" aria-label="关联复盘与文稿" data-record-backlinks="">
+                    <div className="flex items-center gap-1.5">
+                      <Icon name="book" className="h-3.5 w-3.5 text-outline" />
+                      <h3 className="text-[11.5px] font-medium text-on-surface">关联复盘 / 文稿</h3>
+                      {backlinks && backlinks.items.length > 0 ? (
+                        <span className="ml-auto mono text-[10.5px] text-outline">
+                          {backlinks.items.length}
+                        </span>
+                      ) : null}
+                    </div>
+                    {backlinksLoading ? (
+                      <p className="mt-2 text-[11px] text-outline">正在扫描关联文档…</p>
+                    ) : backlinksError ? (
+                      <p className="mt-2 text-[11px] leading-relaxed text-error" data-backlinks-error="">
+                        关联文档读取失败：{backlinksError}
+                      </p>
+                    ) : !backlinks || backlinks.items.length === 0 ? (
+                      <p className="mt-2 text-[11px] text-outline" data-backlinks-empty="">
+                        还没有复盘或文稿引用这条记录。
+                      </p>
+                    ) : (
+                      <div className="mt-2 flex flex-col gap-1.5">
+                        {backlinks.items.map((item) => {
+                          const canOpen =
+                            item.kind === "review" && item.period && item.start && item.end;
+                          const label = item.title ?? item.range ?? item.id;
+                          const chip =
+                            item.kind === "review"
+                              ? "复盘" + (item.period ? REVIEW_PERIOD_LABEL[item.period] : "")
+                              : "文稿";
+                          const body = (
+                            <>
+                              <span className="wr-backlink-kind">{chip}</span>
+                              <span className="min-w-0 flex-1 truncate text-[11px] text-on-surface">
+                                {label}
+                              </span>
+                              {item.range && item.title ? (
+                                <span className="mono shrink-0 text-[10px] text-outline">
+                                  {item.range}
+                                </span>
+                              ) : null}
+                              {item.status ? (
+                                <span className="wr-summary-status">{item.status}</span>
+                              ) : null}
+                            </>
+                          );
+                          if (canOpen) {
+                            return (
+                              <button
+                                key={item.kind + ":" + item.path}
+                                type="button"
+                                onClick={() =>
+                                  onOpenReview({
+                                    period: item.period as PeriodReviewPeriod,
+                                    start: item.start as string,
+                                    end: item.end as string,
+                                  })
+                                }
+                                data-record-backlink={item.kind}
+                                className="wr-backlink"
+                              >
+                                {body}
+                              </button>
+                            );
+                          }
+                          return (
+                            <div
+                              key={item.kind + ":" + item.path}
+                              data-record-backlink={item.kind}
+                              className="wr-backlink"
+                            >
+                              {body}
+                            </div>
+                          );
+                        })}
+                      </div>
+                    )}
+                    {backlinks && backlinks.broken > 0 ? (
+                      <p className="mt-1.5 text-[10px] text-outline" data-backlinks-broken="">
+                        {backlinks.broken} 个文档无法读取。
+                      </p>
+                    ) : null}
+                  </section>
+
                   <section className="mt-4 pt-3 border-t border-surface-variant/25" data-revision-history="">
                     <div className="flex items-center gap-1.5">
                       <Icon name="history" className="h-3.5 w-3.5 text-outline" />
@@ -1850,11 +1851,15 @@ export function WorkRecordLibrary({
                     data-hand-record={selected.id}
                     className="wr-ghost-button"
                   >
-                    交给 AI 继续分析
+                    去工作思考讨论
                   </button>
                   <button
                     onClick={onOpenAudit}
-                    className="wr-ghost-button"
+                    className={
+                      selected.ai_analysis_status === "analyzed"
+                        ? "wr-ghost-button"
+                        : "wr-ghost-button opacity-60"
+                    }
                   >
                     审核候选
                   </button>
