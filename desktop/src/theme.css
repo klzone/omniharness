@@ -9050,12 +9050,30 @@ button.wr-backlink:hover {
   grid-template-columns: 52px minmax(0, 1fr) 360px;
 }
 
+/* 轻写作不渲染目录栏：正文占主列，助手固定右栏 360px（OD-WT-900 修正）。 */
+.wd-canvas-shell.is-writing-light {
+  grid-template-columns: minmax(0, 1fr) 360px;
+}
+
+.wd-canvas-shell.is-writing-light .wd-canvas-main {
+  grid-column: 1 / 2;
+}
+
+.wd-canvas-shell.is-writing-light .wd-assist-rail {
+  grid-column: 2 / 3;
+}
+
 .wd-canvas-shell.is-assistant-collapsed {
   grid-template-columns: 244px minmax(0, 1fr) 52px;
 }
 
 .wd-canvas-shell.is-outline-collapsed.is-assistant-collapsed {
   grid-template-columns: 52px minmax(0, 1fr) 52px;
+}
+
+/* 轻写作且助手收起：正文占满全行，折叠把手贴右。 */
+.wd-canvas-shell.is-writing-light.is-assistant-collapsed {
+  grid-template-columns: minmax(0, 1fr) 52px;
 }
 
 @media (max-width: 1320px) {

@@ -2286,4 +2286,10 @@ M desktop/src-tauri/src/model_settings.rs（阶段 A 并行改动，非本次）
 
 **边界：** 删除均为软删，可从 `~/OmniDesk/work/写作/.trash/` 与 `~/OmniDesk/app/threads/**/.trash/` 手工恢复；桌面端尚未提供同一入口（既有 Rust `delete_writing_task` 未挂 IPC），桌面删除仍需后续接线。
 
+## OD-WT-900 修案：轻写作正文区被压扁（2026-12-12）
+
+**文件事实：** 轻写作模式不渲染 `OutlineRail`，但 `.wd-canvas-shell` 仍是三列网格，正文画布掉进 244px 第一列、AI 助手占满中间列（用户截图现象）。修正：`WritingDesk` 给 shell 增加 `is-writing-light` 类；CSS 在轻写作下改为「主列 minmax(0,1fr) + 助手 360px」两列，助手收起时为「主列 + 52px 把手」。严肃材料三列与折叠列宽不变。与 Gemini 的大文件拆分无关（theme.css 与 WritingCanvas 自 7a3f0d5466 起零改动）。
+
+**验证（exec fact）：** Playwright 渲染真实 theme.css：轻写作正文 textarea 104px → 660px（画布主列 1170px）；助手收起后主列 1478px；严肃材料三列 908px 与折叠 1100px 不变。`npx tsc --noEmit` EXIT=0；`npm run test` 204 passed；`npm run build` EXIT=0；全部 `verify_writing_*` 通过；`verify_writing_mobile_900` 32/32；`verify_hardening_2043` 77/77、`verify_security_phase4` 43/43；`cargo test --lib` 1559 passed（58.93s）。
+
 **边界与未验证：** 移动端只编辑草稿，不生成版本快照，不执行事实核验/十维审校，也不生成 Word/PDF；AI 搭档是带当前稿件上下文的通用模型对话，不执行桌面端的「生成大纲/分章/审校动作」白名单。定稿与四格式导出仍在桌面端完成，手机可下载已导出文件。真实手机/平板（含软键盘与 safe-area）与真实 Gateway + 真实写作数据的实机验收尚未完成。

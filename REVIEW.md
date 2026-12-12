@@ -940,3 +940,9 @@
 - **已落地：** 写作作品删除（任务文件+文稿目录整体软删入 `写作/.trash/`）、Web 会话删除（镜像删除并从列表过滤，档案记录 `deleted_session_ids`）、桌面线程镜像软删入 `threads/**/.trash/`。移动 Web 书架卡片与编辑工具条有「删除」（二次确认），会话侧栏每项有「删除」。
 - **验证：** Gateway 211 passed（含写作删除 HTTP 流程、会话删除、桌面线程软删）；移动静态门禁 32/32；真实 Gateway 删除路由已生效（对不存在稿件返回业务 404）。
 - **边界：** 均为软删可恢复；桌面端尚无同一删除入口（既有 Rust `delete_writing_task` 未挂 IPC/按钮）。
+
+## OD-WT-900 轻写作布局修正验收（2026-12-12）
+
+- **根因：** 轻写作不渲染目录栏但保留三列网格，正文掉进 244px 首列、助手占中列。与 Phase 4 的 Rust/组件拆分无关（theme.css、WritingCanvas 未被拆分提交修改）。
+- **修正：** 轻写作网格改为「主列 + 360px 助手」两列；助手收起时 52px 把手。用真实 theme.css 在 2560px 视口实测：正文 textarea 由 104px 恢复为 660px；严肃材料三列与折叠布局不变。
+- **回归：** tsc 0；前端 204 测试通过；build 通过（WritingDesk 315.58 kB 独立分包）；全部 verify_writing_*、mobile 32/32、hardening 77/77、security 43/43、cargo lib 1559 passed。

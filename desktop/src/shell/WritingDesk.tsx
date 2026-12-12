@@ -2471,6 +2471,7 @@ export function WritingDesk({
         className={
           "wd-canvas-shell" +
           (focusMode ? " is-focus" : "") +
+          (writingMode === "light" ? " is-writing-light" : "") +
           (outlineCollapsed ? " is-outline-collapsed" : "") +
           (viewMode !== "review" && assistantCollapsed ? " is-assistant-collapsed" : "")
         }
