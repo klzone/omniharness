@@ -46,7 +46,7 @@ def static_checks() -> None:
     writer = WRITER.read_text(encoding="utf-8")
     engine = ENGINE.read_text(encoding="utf-8")
     skill = SKILL.read_text(encoding="utf-8")
-    lib = LIB.read_text(encoding="utf-8")
+    lib = (LIB.read_text(encoding="utf-8") + "\n" + "\n".join(f.read_text(encoding="utf-8") for f in sorted((SRC / "commands").glob("*.rs"))))
 
     check("module_registered", "pub mod consolidation_knowledge;" in lib)
     check("kplan_schema", 'KPLAN_SCHEMA: &str = "omnidesk.kplan.v1"' in module)
@@ -108,8 +108,16 @@ def static_checks() -> None:
     check("skill_conflict_no_arbitration", "不裁决冲突" in skill and "CONFLICT" in skill)
     check("skill_no_fact_deletion", "不删除事实行" in skill)
 
-    check("cmd_prepare_attr", "#[tauri::command(async)]\nfn knowledge_consolidate_prepare(" in lib)
-    check("cmd_apply_attr", "#[tauri::command(async)]\nfn knowledge_consolidate_apply(" in lib)
+    check(
+        "cmd_prepare_attr",
+        "#[tauri::command(async)]\nfn knowledge_consolidate_prepare(" in lib
+        or "#[tauri::command(async)]\npub(crate) fn knowledge_consolidate_prepare(" in lib,
+    )
+    check(
+        "cmd_apply_attr",
+        "#[tauri::command(async)]\nfn knowledge_consolidate_apply(" in lib
+        or "#[tauri::command(async)]\npub(crate) fn knowledge_consolidate_apply(" in lib,
+    )
     check("cmd_prepare_handler", "knowledge_consolidate_prepare," in lib)
     check("cmd_apply_handler", "knowledge_consolidate_apply," in lib)
 

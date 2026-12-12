@@ -56,7 +56,7 @@ def main() -> int:
     source = engine_path.read_text(encoding="utf-8")
     production = source.split("#[cfg(test)]")[0]
     tests = source.split("#[cfg(test)]")[1]
-    lib = (RUST / "lib.rs").read_text(encoding="utf-8")
+    lib = (RUST / "lib.rs").read_text(encoding="utf-8") + "\n" + "\n".join(f.read_text(encoding="utf-8") for f in sorted((RUST / "commands").glob("*.rs")))
     api = (SRC / "api.ts").read_text(encoding="utf-8")
     types = (SRC / "types.ts").read_text(encoding="utf-8")
     helper = HELPER.read_text(encoding="utf-8")

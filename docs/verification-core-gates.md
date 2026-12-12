@@ -20,6 +20,12 @@
 | 文案写作（桌面） | `verify_writing_094.py`、`verify_writing_ui_610.py`、`verify_writing_editor_611.py`、`verify_writing_review_612.py`、`verify_writing_store_601.py`、`verify_writing_archive_614.py`、`verify_writing_export_613.py` | 全绿 |
 | 文案写作（移动 Web） | `verify_writing_mobile_900.py` | 32/32 |
 
+## 0.2.80 历史测试脚本与证据清零
+
+- 清理 `tests/verification/desktop/` 下 180 个一次性历史里程碑 `.py` 脚本、8 个过时快照/辅助文件与 `od-sys-703/` 输出目录；保留全部 **25 个**核心门禁脚本（24 个可执行门禁 + `export_commands_2043.py` 辅助模块），实跑 **24/24（100%）通过**。
+- 清理 `tests/verification/desktop/evidence/` 下历史阶段过程快照，保留 CI 强依赖的 `od-harden-2043/commands-baseline.json`（333 命令基线）。
+- 同步退役 `scripts/build-portable-package.sh`（台账 L-09）。所有历史文件均保留在 Git 历史中可随时追溯。
+
 ## 0.2.78 清理的历史脚本
 
 以下脚本只验证已删除的 `ProjectBoard.tsx`、`projectGantt.ts/test`、`KnowledgeReviewCenter.tsx` 或更早的 `KnowledgeDashboard.tsx`，已从工作树移除，历史版本仍可在 Git 中追溯：

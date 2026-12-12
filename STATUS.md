@@ -1,5 +1,18 @@
 # 执行状态
 
+## 0.2.80 后续清理：失效历史测试脚本、过期证据与 L-09 退役（2026-12-12）
+
+- **依据（file fact）：** 用户批准清理第一档（失效历史桌面验证脚本、过期 `evidence/` 快照、`L-09` `scripts/build-portable-package.sh`）与第二档全仓 0 引用死代码复扫；不动生产功能与 333 命令基线。
+- **全仓死代码复扫结果（script）：** `desktop/src/` 0 个不可达 TS/TSX 文件；`engine/omnidesk_engine/` 0 个不可达生产 Python 模块。
+- **改动（file fact）：**
+  - 移除 `tests/verification/desktop/` 下 180 个历史一次性 `.py` 脚本、8 个过时快照/脚本与 `od-sys-703/` 输出目录；移除 `tests/verification/desktop/evidence/` 下全部历史阶段快照，**保留 `od-harden-2043/commands-baseline.json`**（CI 333 命令基线）。
+  - 移除 `scripts/build-portable-package.sh`（0 引用，台账 L-09 结项）。
+  - 适配 `verify_consolidation_501.py`、`verify_writing_archive_614.py`、`verify_writing_export_613.py`、`verify_writing_review_612.py` 兼容 `commands/*.rs` 与 `WritingDeskPanels.tsx` 拆分。
+  - 更新 `docs/verification-core-gates.md`、`docs/PROJECT_ASSET_LEDGER.md`、`STATUS.md`。
+- **验证（script，全部实际执行）：**
+  - 全部保留的 **24 项可执行桌面核心门禁脚本**（含 CI 3 项：`verify_reading_004_formats.py`、`verify_reading_entity_2043.py`、`verify_hardening_2043.py` 77/77）→ **24/24（100%）通过**；
+  - `git status --porcelain runtime/` 为空。
+
 ## 0.2.80 阶段四完整收口：Rust 333 命令全领域拆分（T6）+ 前端超大组件拆分（T7）（2026-12-11）
 
 - **依据（file fact）：** `docs/OD-AUDIT-0278-FOLLOWUP-PLAN.md` 阶段四（T6 + T7）与用户指示「继续分批拆分，直到没有需要拆分的，然后提交 0.2.80 版本」。

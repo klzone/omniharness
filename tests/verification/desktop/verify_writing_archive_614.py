@@ -59,7 +59,7 @@ def main() -> int:
     archive_path = RUST / "vault_archive.rs"
     lib_path = RUST / "lib.rs"
     archive = archive_path.read_text(encoding="utf-8")
-    lib = lib_path.read_text(encoding="utf-8")
+    lib = (RUST / "commands" / "writing.rs").read_text(encoding="utf-8") + "\n" + lib_path.read_text(encoding="utf-8")
     api = (SRC / "api.ts").read_text(encoding="utf-8")
     types = (SRC / "types.ts").read_text(encoding="utf-8")
     panel_path = SRC / "shell" / "WritingArchivePanel.tsx"

@@ -57,11 +57,14 @@ def main() -> int:
     version = version_path.read_text(encoding="utf-8")
     review = review_path.read_text(encoding="utf-8") if review_path.exists() else ""
     types = (SRC / "types.ts").read_text(encoding="utf-8")
-    desk_tsx = (SRC / "shell" / "WritingDesk.tsx").read_text(encoding="utf-8")
+    desk_tsx = (SRC / "shell" / "WritingDesk.tsx").read_text(encoding="utf-8") + "\n" + (SRC / "shell" / "WritingDeskPanels.tsx").read_text(encoding="utf-8")
     assistant_rail = (SRC / "shell" / "WritingAssistantRail.tsx").read_text(encoding="utf-8")
     studio = studio_path.read_text(encoding="utf-8")
     workbench = workbench_path.read_text(encoding="utf-8")
-    lib = (REPO / "desktop" / "src-tauri" / "src" / "lib.rs").read_text(encoding="utf-8")
+    lib = (REPO / "desktop" / "src-tauri" / "src" / "lib.rs").read_text(encoding="utf-8") + "\n" + "\n".join(
+        p.read_text(encoding="utf-8")
+        for p in sorted((REPO / "desktop" / "src-tauri" / "src" / "commands").glob("*.rs"))
+    )
 
     check(
         "components_exist",

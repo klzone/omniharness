@@ -20,8 +20,8 @@
 | DSH 运行底座（只读边界） | `runtime/` | 锁定清单 + submodule + Linux 打包补丁 | 锁定 `@deepseek-ai/dsh@0.2.2-rc.5`，不修改其核心源码 | `runtime/RUNTIME.lock`、`scripts/bootstrap-runtime.sh` | Node.js `>=24.9.0`、pnpm `11.28.11` |
 | 专业技能库 | `skills/` | 9 个 Skill 目录 | 联网检索、公文审校、知识整理/检索、材料写作、随手记、周报、周期复盘、项目跟踪 | `skills/*/SKILL.md` | 由 `scripts/sync-skills.sh` 同步至隔离根 |
 | Profile 与工作流样例 | `samples/`、`profiles/`、`templates/`、`config/` | 31 文件 | 3 套 Profile 声明与锁文件（`omnidesk-base`、`professional`、`web`）、脱敏样例词典、写作导出样式、Syncthing `.stignore` 模板 | `samples/profiles/*.json` / `*.yml` | 编译期 `include_str!` 嵌入 Rust 宿主 |
-| 运维与构建脚本 | `scripts/` | 25 个活跃脚本（清理 2 个废弃脚本与 4 个 Syncthing 脚本后） | 环境引导、运行时裁剪、本地开发/隔离检查、Gateway 启停、多端同步客户端、文档解析与诊断 | `scripts/setup.sh`、`omnidesk-dev.sh`、`gateway.sh`、`omnidesk_sync.py` | Bash / Python 3 / PowerShell / Node |
-| 测试与验收体系 | `tests/` | 314+ 文件（Gateway 196、Adapter 263、Desktop 验证脚本 221、QA 评测、Golden Tasks） | 单元/契约/安全/静态与回归验证 | `tests/gateway/`、`tests/verification/`、`tests/evaluation/` | `pytest`、`unittest`、Node `--test`、`cargo test` |
+| 运维与构建脚本 | `scripts/` | 24 个活跃脚本（清理 `build-portable-package.sh` 后） | 环境引导、运行时裁剪、本地开发/隔离检查、Gateway 启停、多端同步客户端、文档解析与诊断 | `scripts/setup.sh`、`omnidesk-dev.sh`、`gateway.sh`、`omnidesk_sync.py` | Bash / Python 3 / PowerShell / Node |
+| 测试与验收体系 | `tests/` | 核心门禁精简版（Gateway 198+、Adapter 263、Desktop 核心门禁 25 脚本、QA 评测、Golden Tasks） | 单元/契约/安全/静态与回归验证（24/24 核心桌面门禁全绿） | `tests/gateway/`、`tests/verification/`、`tests/evaluation/` | `pytest`、`unittest`、Node `--test`、`cargo test` |
 
 ---
 
@@ -164,11 +164,11 @@
 | --- | --- | --- | --- | --- | --- |
 | L-01 | `ProjectBoard.tsx` / `projectGantt.ts` / `projectGantt.test.mjs` | 已退役组件 | 无生产入口；相关旧静态脚本已清理 | **已移除（0.2.78）** | 历史由 Git 保留 |
 | L-02 | `KnowledgeReviewCenter.tsx` | 已退役组件 | 无生产入口；`verify_knowledge_s5.py` 已移除旧断言 | **已移除（0.2.78）** | 历史由 Git 保留 |
-| L-03 | `desktop/src-tauri/src/lib.rs`（17,569 行，含 305 个命令） | 超大单文件债务 | 仅 `reading`/`habits`/`consolidation` 28 个命令迁入 `commands/` | **保持现状（合规不一次大重构）** | 按 `PLANS.md` T14 计划分领域渐进迁入 `commands/{tasks,worklog,knowledge,writing,settings,engine}.rs` |
-| L-04 | `desktop/src/SettingsPanel.tsx`（5995 行）、`HomeChat.tsx`（5323 行）、`WritingDesk.tsx`（4359 行） | 超大前端组件 | 均为主路径核心页面 | **保持现状** | 后续按功能子面板按需拆分 |
-| L-06 | Syncthing 四目录脚本与 `.stignore` 模板 | 已移除方案 | 用户明确不需要 Syncthing 四目录方案，已移除 6 个文件 | **已移除（`157f6d8ea1`）** | 若同步确认不需要 `knowledge_watcher.py`，可再独立移除（见 L-05） |
-| L-07 | 34 个未在可达 UI 中调用的 `api.ts` 方法 + 3 个未在 `api.ts` 封装的 Rust 命令 | 遗留/未接线接口 | 含早期离线分析/usage 命令、`project_items_*`、`knowledge_consolidate_prepare/apply`、`app_paths_info` 及 `project_update`/`schedule_{lock,adjust,cancel}` | **保留（维持 333 命令基线）** | 区分两类：①缺失 UI 接线（如项目编辑、排期锁定）排入迭代；②早期离线试点接口随下个大版本清理并重生成命令基线 |
-| L-08 | `tests/verification/desktop/` 历史脚本 | 测试债务 | 0.2.78 已清理 7 个引用退役组件的脚本；核心门禁见 `docs/verification-core-gates.md` | **部分清理** | 其余历史脚本按需归档 |
-| L-09 | `scripts/build-portable-package.sh` | 历史打包脚本 | 发布已取消便携 zip，但 `verify_macos_bundle_136.py` 与 `verify_windows_installer_135.py` 仍引用 | **保留** | 更新两个 bundle 校验脚本后可退役 |
+| L-03 | `desktop/src-tauri/src/lib.rs`（原 17,569 行） | 超大单文件债务 | 全部 333 个 Tauri 命令已迁入 `commands/` 下 13 个领域模块，`lib.rs` 生产代码收敛至 ~600 行 | **已收口（0.2.80）** | 持续按领域维护 `commands/*.rs` |
+| L-04 | `desktop/src/SettingsPanel.tsx`、`HomeChat.tsx`、`WritingDesk.tsx` | 超大前端组件 | 已抽出 `settingsShared.tsx`、`WritingDeskPanels.tsx`、`HomeChatTimeline.tsx`，设置页重构为 3 分组 × 6 页面 | **已收口（0.2.80）** | 后续按功能演进按需拆分 |
+| L-06 | Syncthing 四目录脚本与 `.stignore` 模板 | 已移除方案 | 用户明确不需要 Syncthing 四目录方案，已移除 6 个文件 | **已移除（`157f6d8ea1`）** | `knowledge_watcher.py` 已于 0.2.78 同步移除 |
+| L-07 | 约 25–30 个早期离线试点遗留命令 | 遗留/未接线接口 | 含早期离线分析/usage、`project_items_*` 等历史接口；`project_update` / `schedule_{lock,adjust,cancel}` 已接线 | **保留（维持 333 命令基线）** | 留待 `v0.3.0` 大版本统一清理并重生成命令基线 |
+| L-08 | `tests/verification/desktop/` 历史脚本与过期证据 | 测试债务 | 0.2.80 清理 180 个一次性历史 `.py`、8 个辅助快照与过期 `evidence/` 子目录，仅保留 25 个核心门禁（24/24 全绿）与 `od-harden-2043/commands-baseline.json` | **已清零（0.2.80）** | 历史文件由 Git 保留 |
+| L-09 | `scripts/build-portable-package.sh` | 历史打包脚本 | 发布已取消便携 zip，旧引用脚本退役后 0 引用 | **已移除（0.2.80）** | 历史文件由 Git 保留 |
 | L-10 | 本地 gitignored 大体积目录：`.audit-repos/`（3.3 GB）、`dist-package/`（2.8 GB） | 本机磁盘冗余 | 经用户授权已于 2026-12-09 删除释放 ~6.1 GB | **已释放** | `用户成果/` 保持不动 |
 | L-11 | 本轮已清理项：`scripts/convert-and-sync-regulations.py`、`scripts/run-custom-prompt-task.py`、`.preview/od-kb-201.html`、`desktop/src/UsageLog.tsx` | 已清理废弃物 | 清理前经全仓引用扫描确认 0 生产/0 测试引用 | **本轮分批删除（可随时回滚）** | 已记录于 `docs/AUDIT_REPORT_0.2.77.md` |
