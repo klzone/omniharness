@@ -1674,32 +1674,6 @@ export default function SettingsPanel({ profileEpoch = 0 }: { profileEpoch?: num
     setEditing(form.providers.length);
   }, [form.providers.length]);
 
-  /**
-   * 火山方舟预设：兼容前缀是 /api/v3，协议 openai-completions；
-   * 方舟不保证提供 /models 列表，预填后仍允许直接手填模型 id。
-   */
-  const addArkProvider = useCallback(() => {
-    setApiKey("");
-    setProbe(null);
-    setProbeError(null);
-    const preset: ProviderSettings = {
-      ...blankProvider(),
-      provider: "volcengine",
-      display_name: "火山方舟 Agent Plan",
-      base_url: "https://ark.cn-beijing.volces.com/api/plan/v3",
-      api: "openai-completions",
-      api_key_ref: "ARK_API_KEY",
-      models: [
-        { id: "deepseek-v4.1-flash", name: "deepseek-v4.1-flash", contextWindow: null },
-        { id: "deepseek-v4.1-flash-economy", name: "deepseek-v4.1-flash-economy", contextWindow: null },
-        { id: "deepseek-v4-pro", name: "deepseek-v4-pro", contextWindow: null },
-        { id: "kimi-k2.8-preview", name: "kimi-k2.8-preview", contextWindow: null },
-      ],
-    };
-    setForm((prev) => ({ ...prev, providers: [...prev.providers, preset] }));
-    setEditing(form.providers.length);
-  }, [form.providers.length]);
-
   const removeProvider = useCallback(() => {
     if (!current) return;
     const removingDefault = form.default.provider === current.provider;
@@ -2215,14 +2189,6 @@ export default function SettingsPanel({ profileEpoch = 0 }: { profileEpoch?: num
               <span>提供商</span>
               <button className="ghost small" onClick={addProvider} disabled={modelBusy}>
                 新增
-              </button>
-              <button
-                className="ghost small"
-                onClick={addArkProvider}
-                disabled={modelBusy}
-                data-hover-hint="填入火山方舟的 OpenAI 兼容地址与协议；模型 id 仍需按方舟控制台填写"
-              >
-                火山方舟
               </button>
             </div>
             {form.providers.length === 0 ? (
