@@ -7,8 +7,6 @@ import { HomeCanvas } from "./shell/HomeCanvas";
 import { ConfirmDialog } from "./shell/ConfirmDialog";
 import { ConsolidationRunner } from "./shell/ConsolidationRunner";
 import { ScenePage } from "./shell/ScenePage";
-import { WorkRecordPage } from "./shell/WorkRecordPage";
-import { SessionHistoryPage } from "./shell/SessionHistoryPage";
 import { TopNav } from "./shell/TopNav";
 import { EnvironmentCheck } from "./shell/EnvironmentCheck";
 import { WindowResizeHandles } from "./shell/WindowChrome";
@@ -29,6 +27,15 @@ const ReadingPage = lazy(() =>
 
 // 设置中心按需加载：包含全部模型、Profile、能力与诊断面板，不进首屏包体。
 const SettingsPanel = lazy(() => import("./SettingsPanel"));
+
+// 工作记录与历史会话按需加载：两页都较重，首屏（首页对话）用不到它们。
+const WorkRecordPage = lazy(() =>
+  import("./shell/WorkRecordPage").then((m) => ({ default: m.WorkRecordPage })),
+);
+
+const SessionHistoryPage = lazy(() =>
+  import("./shell/SessionHistoryPage").then((m) => ({ default: m.SessionHistoryPage })),
+);
 
 /**
  * 应用外壳（OD-ARCH-026）。
@@ -433,9 +440,25 @@ export default function App() {
             }}
           />
         ) : scene === "report" ? (
-          <WorkRecordPage onNavigate={selectScene} />
+          <Suspense
+            fallback={
+              <div className="flex-1 min-h-0 overflow-y-auto px-6 md:pl-28 md:pr-12 pb-6">
+                <p className="text-[12px] text-on-surface-variant">正在打开工作记录…</p>
+              </div>
+            }
+          >
+            <WorkRecordPage onNavigate={selectScene} />
+          </Suspense>
         ) : scene === "sessions" ? (
-          <SessionHistoryPage onNavigate={selectScene} />
+          <Suspense
+            fallback={
+              <div className="flex-1 min-h-0 overflow-y-auto px-6 md:pl-28 md:pr-12 pb-6">
+                <p className="text-[12px] text-on-surface-variant">正在打开历史会话…</p>
+              </div>
+            }
+          >
+            <SessionHistoryPage onNavigate={selectScene} />
+          </Suspense>
         ) : scene === "writing" || scene === "project" ? (
           <ScenePage
             scene={scene === "writing" ? "writing" : "project"}

@@ -22,7 +22,6 @@ import { CategoryPicker } from "./CategoryPicker";
 import type { Scene } from "./Dock";
 import { SceneStatusStrip } from "./SceneStatusStrip";
 import { WeeklyTimeline } from "./WeeklyTimeline";
-import { TaskQuadrantBoard } from "./TaskManager";
 import { SourcePeekSheet } from "./SourcePeekSheet";
 import { WeeklyReportStatus } from "./WeeklyReportPanel";
 import { staleFiles } from "../writingStudio";
@@ -30,6 +29,11 @@ import { staleFiles } from "../writingStudio";
 // 文案写作台按需加载：包含画布、助手侧栏、审校、研究与大纲编辑器，不进首屏主包。
 const WritingDesk = lazy(() =>
   import("./WritingDesk").then((m) => ({ default: m.WritingDesk })),
+);
+
+// 四象限看板按需加载：看板逻辑较重，只在进入工作记录 / 项目跟踪场景时拉取。
+const TaskQuadrantBoard = lazy(() =>
+  import("./TaskManager").then((m) => ({ default: m.TaskQuadrantBoard })),
 );
 import type { WorklogArchiveList, WorklogWeekFile, WorklogWeekView } from "../types";
 import {
@@ -624,7 +628,13 @@ export function ScenePage({
            */}
           <div className="min-w-0 max-lg:contents lg:flex lg:flex-col lg:gap-4 lg:max-h-[70vh] lg:overflow-y-auto lg:[grid-area:left]">
           <div className="min-w-0 max-lg:order-1">
-            <TaskQuadrantBoard variant="panel" onNavigate={onNavigate} />
+            <Suspense
+              fallback={
+                <p className="text-[12px] text-on-surface-variant px-1 py-2">正在打开四象限看板…</p>
+              }
+            >
+              <TaskQuadrantBoard variant="panel" onNavigate={onNavigate} />
+            </Suspense>
           </div>
 
           {/* 四象限正下方就是历史对话（用户点名顺序）。 */}
@@ -685,7 +695,15 @@ export function ScenePage({
           </section>
         </div>
       ) : scene === "project" ? (
-        <TaskQuadrantBoard onNavigate={onNavigate} />
+        <Suspense
+          fallback={
+            <div className="px-6 py-4">
+              <p className="text-[12px] text-on-surface-variant">正在打开四象限看板…</p>
+            </div>
+          }
+        >
+          <TaskQuadrantBoard onNavigate={onNavigate} />
+        </Suspense>
       ) : (
         /* 其它场景兜底：只有成果文档库。 */
         <section className="bg-[color:var(--od-neu-surface)] rounded-2xl shadow-[var(--od-neu-raise-2)] p-3 flex flex-col min-h-[320px]">

@@ -16,7 +16,12 @@ import {
   scheduler,
   shell,
 } from "../api";
-import { listThreadsByTag, type ForkOrigin, type SceneThread } from "../sceneThreads";
+import {
+  listThreadsByTag,
+  type ChatMessage,
+  type ForkOrigin,
+  type SceneThread,
+} from "../sceneThreads";
 import {
   ATTACHMENT_MAX_FILES,
   activeMentionQuery,
@@ -127,7 +132,6 @@ import {
   addUnknownChunk,
   appendThoughtDelta,
   appendToolActivity,
-  type TimelineEntry,
 } from "./timelineModel";
 import { SCENES, isSceneKey } from "../scenes";
 import type { EngineModelCatalog, ModelRouteListing } from "../types";
@@ -213,58 +217,6 @@ export interface ChatPreset {
   } | null;
   /** 知识检索流程的专用绑定（OD-ARCH-174 A2），不混入场景级绑定。 */
   knowledgeSkills?: Array<{ id: string; content: string }> | null;
-}
-
-export interface ChatMessage {
-  id: string;
-  role: "user" | "assistant";
-  text: string;
-  taskId?: string;
-  state?: TaskState | null;
-  stopReason?: string | null;
-  error?: string | null;
-  /** 非致命提示：轮询中断、结果读取失败、超时等。 */
-  notice?: string | null;
-  /** 是否允许手动重新查询该任务。 */
-  retryable?: boolean;
-  /**
-   * OD-ARCH-069：当前工具执行状态（「正在调用工具：x（y）」）。
-   * 只存展示用的工具名与状态，不存工具入参或结果；任务结束即清空。
-   */
-  toolNote?: string | null;
-  /**
-   * OD-UI-711：本轮执行时间线。事件到达时追加，不覆盖；
-   * 随消息一起持久化，旧档案没有该字段时照旧渲染。
-   */
-  timeline?: TimelineEntry[];
-  /** OD-ARCH-069：本轮用户输入的原文，仅用于「重发」。 */
-  sentText?: string | null;
-  /** OD-ARCH-078 S3：提交时刻与到达终态的时刻（毫秒），用于显示本轮耗时。 */
-  startedAtMs?: number | null;
-  endedAtMs?: number | null;
-  /** 分段计时：准备（意图/素材/检索）与提交（启动引擎/排队）各花多久。 */
-  timing?: {
-    classifyMs?: number | null;
-    materialMs?: number | null;
-    submitMs?: number | null;
-  } | null;
-  /**
-   * OD-ARCH-079：本轮 turn/end 的会话事件序号，DSH 原生 session/fork 的切点。
-   * 只有拿到真实序号才能分支；缺失时按钮禁用，不做本地重放冒充。
-   */
-  forkSeq?: number | null;
-  /**
-   * OD-ARCH-103：这条不是模型产出，而是工作台本地确定性处理的回执
-   * （例如把记错日期的记录挪到正确日期）。用它区分「本地回执」与「模型输出」。
-   */
-  local?: boolean;
-  /**
-   * OD-ARCH-176：这条是宿主按模型意图判定执行后的确定性回执。
-   * 与纯本地回执、纯模型输出都不同，界面据此如实标注。
-   */
-  executed?: boolean;
-  /** OD-ARCH-141：本轮注入的知识库卡片引用。 */
-  citations?: KnowledgeCitation[];
 }
 
 /** 重放进下一轮提示的上文上限（字符）。超出时保留最近的部分。 */

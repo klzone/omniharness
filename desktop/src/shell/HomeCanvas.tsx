@@ -12,6 +12,7 @@ import {
   clearInflightTasks,
   onThreadStoreChange,
   takePendingThreadRequest,
+  type ChatMessage,
   type SceneThread,
   type ThreadTag,
   type ForkOrigin,
@@ -25,7 +26,7 @@ import type {
 } from "../types";
 import { useThreadCategories, type ThreadCategory } from "../threadCategories";
 import type { Scene } from "./Dock";
-import { HomeChat, type ChatMessage, type ChatPreset } from "./HomeChat";
+import { HomeChat, type ChatPreset } from "./HomeChat";
 import { HabitHomeNotice } from "./HabitHomeNotice";
 import { SceneScaffold } from "./SceneScaffold";
 
