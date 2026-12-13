@@ -170,7 +170,7 @@ test("store：storage 写入失败仍保留内存范围", () => {
 });
 
 test("payload 字段与既有命令封装一致", () => {
-  const api = readFileSync(new URL("./api.ts", import.meta.url), "utf8");
+  const api = readFileSync(new URL("./api/shell.ts", import.meta.url), "utf8");
   const types = readFileSync(new URL("./types/knowledge.ts", import.meta.url), "utf8");
 
   // knowledge_deep_query 的形参就是 question + topicHints。
