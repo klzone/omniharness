@@ -15,7 +15,7 @@ use crate::habit_cards::HabitStore;
 use crate::habit_extract::apply_output;
 use crate::profile_rules::RulePolicy;
 use crate::task_shell::now_secs;
-use crate::SharedHost;
+use crate::host_runtime::SharedHost;
 
 fn host_paths(state: &State<'_, SharedHost>) -> Result<AppPaths, String> {
     let host = state

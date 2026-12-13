@@ -17,7 +17,7 @@ use crate::habit_cards::{
 };
 use crate::profile_rules::RulePolicy;
 use crate::task_shell::now_secs;
-use crate::SharedHost;
+use crate::host_runtime::SharedHost;
 
 fn store(state: &State<'_, SharedHost>) -> Result<HabitStore, String> {
     let paths = {

@@ -2,11 +2,11 @@
 
 use tauri::State;
 
-use crate::authorize_selected_path;
+use crate::host_runtime::authorize_selected_path;
 use crate::reading_store;
 use crate::rss_store;
 use crate::task_shell;
-use crate::SharedHost;
+use crate::host_runtime::SharedHost;
 
 // ---------------------------------------------------------------------------
 // 健脑室 RSS 订阅（OD-READ-002 阶段 1）
