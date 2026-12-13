@@ -1,5 +1,10 @@
 # 执行状态
 
+## 0.2.81：前端/宿主结构优化四批 + 写作任务删除（2026-12-13）
+
+- **改动（file fact，7 commit）：** `6aeaf0556e`（ChatMessage 移入 sceneThreads 断环；三处 React.lazy）、`e7f4641e56`（types.ts 按域拆 `types/*.ts` + 桶文件）、`f29dd3460d`（api.ts 按域拆 `api/*.ts` + 桶文件，导出面 diff 为空）、`196573510b`（Rust `host_runtime.rs`：HostState/SharedHost/HostSnapshot 与引擎守卫等迁入）、`1afd62e7ed`（SettingsPanel 六子页拆 `settings/`；HomeChat 拆 Composer/Messages）、`38bbc3f404`（commands/* 改直接从 `crate::host_runtime` 导入，断 commands→lib.rs 图谱边；lib.rs 死 re-export 清理）、`1be06cd343`（写作任务删除：`writing_delete` 命令 + `shell.writingDelete` + 最近作品卡删除入口，移入 `work/.trash/写作/`）。
+- **验证（script，全部实际执行）：** `npm run build` 通过（首屏 index-*.js 852.08 kB → 686.03 kB，gzip 247.40 → 210.01）；`node --test src/*.test.mjs` 161/161；`cargo check` 0 warning；`cargo test --lib` 1564/1564（含 `delete_moves_to_trash` 专项）。
+
 ## 0.2.80 后续清理：失效历史测试脚本、过期证据与 L-09 退役（2026-12-12）
 
 - **依据（file fact）：** 用户批准清理第一档（失效历史桌面验证脚本、过期 `evidence/` 快照、`L-09` `scripts/build-portable-package.sh`）与第二档全仓 0 引用死代码复扫；不动生产功能与 333 命令基线。

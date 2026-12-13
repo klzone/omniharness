@@ -2,6 +2,19 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.2.81] - 2026-12-13
+
+### 重构
+- 前端结构优化四批：`ChatMessage` 类型移入 `sceneThreads.ts` 消除 `HomeChat ↔ sceneThreads` 循环依赖；`WorkRecordPage` / `SessionHistoryPage` / `TaskQuadrantBoard` 改 `React.lazy` + `Suspense` 按需加载，首屏 `index-*.js` 852.08 kB → 686.03 kB（gzip 247.40 → 210.01）。
+- `types.ts`（508 个导出）按 12 个域拆分至 `types/*.ts`，`api.ts`（host / shell / pendingWrites / scheduler / consolidation / habits / events / modelRoute）按域拆分至 `api/*.ts`；两个原文件保留 re-export 桶，导出签名零变化。
+- `SettingsPanel.tsx` 六个设置子页拆分至 `settings/`（共享状态经 `pagesProps.ts` 传入）；`HomeChat.tsx` 拆出 `HomeChatComposer.tsx`（输入/附件区）与 `HomeChatMessages.tsx`（消息卡片区）。
+
+### 修复
+- Rust 侧消除 `commands/* → lib.rs` 反向依赖：新增 `host_runtime.rs` 承载 `HostState` / `SharedHost` / `HostSnapshot` 与 `with_engine_call` / `stop_engine` 等宿主共享入口，`commands/*.rs` 全部改为直接从 `crate::host_runtime` / 归属模块导入。
+
+### 新增
+- 文案写作「最近作品」卡片新增删除入口：确认后经既有 `delete_writing_task` 移入 `work/.trash/写作/`（字节保留可找回），空稿件测试残留可自行清理。
+
 ---
 
 ## [0.2.80] - 2026-12-11
