@@ -461,6 +461,10 @@ export function WritingAssistantRail({
   const [resultsBusy, setResultsBusy] = useState<ResultKind | null>(null);
   const [resultsError, setResultsError] = useState<string | null>(null);
   const [researchTopicSeed, setResearchTopicSeed] = useState("");
+  const [quickPasteOpen, setQuickPasteOpen] = useState(false);
+  const [quickPasteTitle, setQuickPasteTitle] = useState("");
+  const [quickPasteText, setQuickPasteText] = useState("");
+  const [quickPasteBusy, setQuickPasteBusy] = useState(false);
   const [adopting, setAdopting] = useState<string | null>(null);
   const [issues, setIssues] = useState<WritingConsistencyIssue[] | null>(null);
   const [issuesLoading, setIssuesLoading] = useState(false);
@@ -1166,6 +1170,43 @@ export function WritingAssistantRail({
     }
   }
 
+  async function saveQuickPasteMaterial() {
+    const content = quickPasteText.trim();
+    if (!content || quickPasteBusy) return;
+    setQuickPasteBusy(true);
+    setResultsError(null);
+    try {
+      const title =
+        quickPasteTitle.trim() ||
+        content.split(/\r?\n/)[0].trim().slice(0, 48) ||
+        "粘贴资料";
+      const created = await shell.materialCreate({
+        title: title.slice(0, 200),
+        content,
+        material_type: guessMaterialType(title + " " + content.slice(0, 200)),
+        source_type: "user",
+        source_quote: content.slice(0, 2000),
+        source_location: "写作台快速粘贴",
+        event_date: new Date().toISOString().slice(0, 10),
+        tags: ["本稿资料"],
+      });
+      await shell.materialReview(created.material_id, "confirm", "写作台粘贴一键入本稿");
+      await shell.writingSelectMaterials({
+        writing_id: writingId,
+        adopt_material_ids: [created.material_id],
+      });
+      setQuickPasteTitle("");
+      setQuickPasteText("");
+      setQuickPasteOpen(false);
+      onRefreshWriting();
+      onNotice("ok", "已加入本稿资料（免审核，立即可用于大纲与正文）：" + title);
+    } catch (error) {
+      setResultsError("加入资料失败：" + errText(error));
+    } finally {
+      setQuickPasteBusy(false);
+    }
+  }
+
   async function adoptCard(card: ResultCard) {
     if (adopting) return;
     setAdopting(card.key);
@@ -1716,6 +1757,14 @@ export function WritingAssistantRail({
                 <button
                   type="button"
                   className="wr-text-button ml-auto"
+                  onClick={() => setQuickPasteOpen((value) => !value)}
+                  data-writing-quick-paste-toggle=""
+                >
+                  {quickPasteOpen ? "收起贴料" : "+ 贴资料"}
+                </button>
+                <button
+                  type="button"
+                  className="wr-text-button"
                   onClick={() => {
                     setResearchTopicSeed(
                       resultsQueryInput.trim() || resultsQuery || sectionHeading || "",
@@ -1735,6 +1784,42 @@ export function WritingAssistantRail({
                   {briefBusy ? "整理中…" : "研究简报"}
                 </button>
               </div>
+              {quickPasteOpen ? (
+                <div className="mt-2 rounded-xl border border-outline-variant/45 bg-surface-container-low/55 p-2.5">
+                  <input
+                    type="text"
+                    value={quickPasteTitle}
+                    onChange={(event) => setQuickPasteTitle(event.target.value)}
+                    placeholder="资料标题（可选，留空取首行）"
+                    className="w-full rounded-lg border border-outline-variant/45 bg-white px-2.5 py-1 text-[11.5px] text-on-surface focus:outline-none focus:ring-1 focus:ring-primary/30"
+                  />
+                  <textarea
+                    rows={4}
+                    value={quickPasteText}
+                    onChange={(event) => setQuickPasteText(event.target.value)}
+                    placeholder="直接粘贴账单数据、参考文章、灵感笔记或网页正文，点下方按钮直接入本稿（免去素材库审核）…"
+                    className="mt-1.5 w-full rounded-lg border border-outline-variant/45 bg-white px-2.5 py-1.5 text-[11.5px] leading-relaxed text-on-surface focus:outline-none focus:ring-1 focus:ring-primary/30"
+                  />
+                  <div className="mt-1.5 flex justify-end gap-2">
+                    <button
+                      type="button"
+                      className="wr-text-button"
+                      onClick={() => setQuickPasteOpen(false)}
+                    >
+                      取消
+                    </button>
+                    <button
+                      type="button"
+                      className="wr-primary-button"
+                      disabled={quickPasteBusy || !quickPasteText.trim()}
+                      onClick={() => void saveQuickPasteMaterial()}
+                      data-writing-quick-paste-save=""
+                    >
+                      {quickPasteBusy ? "加入中…" : "一键加入本稿资料"}
+                    </button>
+                  </div>
+                </div>
+              ) : null}
               <form
                 className="mt-2 flex items-center gap-1.5"
                 onSubmit={(event) => {

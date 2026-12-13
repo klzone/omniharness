@@ -1569,6 +1569,7 @@ export function WritingDesk({
         );
       }
       setFinishExportOpen(false);
+      setViewMode("write");
       setDrawer({ kind: "archive" });
       setNotice({ kind: "ok", text: "已定稿，选择导出格式。" });
       bump();
@@ -2394,6 +2395,24 @@ export function WritingDesk({
               </>
             ) : null}
           </div>
+          <button
+            type="button"
+            className="wd-canvas-quiet-btn"
+            onClick={() => {
+              if (task.status === "已定稿" || task.status === "已归档") {
+                setDrawer({ kind: "archive" });
+              } else {
+                setFinishExportOpen(true);
+              }
+            }}
+            data-writing-direct-finalize=""
+          >
+            {task.status === "已定稿" || task.status === "已归档"
+              ? "导出"
+              : viewMode === "review"
+                ? "跳过审校，直接定稿"
+                : "直接定稿"}
+          </button>
             </>
           )}
           <button
@@ -2808,9 +2827,9 @@ export function WritingDesk({
 
       <ConfirmDialog
         open={finishExportOpen}
-        title="完成并导出"
-        description="轻写作会先提交当前草稿并定稿，再打开四格式导出。不会自动做事实核验或十维审校；需要这些能力请切到严肃材料模式。"
-        confirmLabel={finishing ? "正在定稿…" : "完成并导出"}
+        title="直接定稿并导出"
+        description="将直接提交当前草稿并定稿，跳过事实核验与 AI 审校，随后打开四格式导出面板。"
+        confirmLabel={finishing ? "正在定稿…" : "直接定稿并导出"}
         onConfirm={() => void finishLightAndExport()}
         onCancel={() => setFinishExportOpen(false)}
         testId="writing-finish-export"

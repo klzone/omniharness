@@ -974,23 +974,23 @@ pub fn render_wechat_html(title: &str, markdown: &str, template: &str) -> String
     for block in &blocks {
         match block.kind.as_str() {
             "h1" => content.push_str(&format!(
-                "<h1 style=\"font-size:22px;line-height:1.45;font-weight:700;text-align:center;margin:0 0 24px;color:#111827;\">{}</h1>\n",
+                "<h1 style=\"font-size:24px;line-height:1.36;font-weight:700;text-align:center;margin:0 0 22px;padding-bottom:14px;border-bottom:1px solid #ece5da;color:#1c1916;\">{}</h1>\n",
                 render_inline_html(&block.text)
             )),
             "h2" => content.push_str(&format!(
-                "<h2 style=\"font-size:18px;line-height:1.6;font-weight:700;margin:32px 0 14px;padding-left:10px;border-left:3px solid #2563eb;color:#111827;\">{}</h2>\n",
+                "<h2 style=\"font-size:18px;line-height:1.5;font-weight:700;margin:28px 0 14px;padding:8px 12px;background:#fcf3f1;border-left:3.5px solid #b8382c;border-radius:0 8px 8px 0;color:#1c1916;\">{}</h2>\n",
                 render_inline_html(&block.text)
             )),
             "quote" => content.push_str(&format!(
-                "<blockquote style=\"margin:18px 0;padding:12px 14px;background:#f6f8fa;border-left:3px solid #d0d7de;color:#57606a;font-size:15px;line-height:1.8;\">{}</blockquote>\n",
+                "<blockquote style=\"margin:18px 0;padding:14px 16px;background:#fbf6ec;border:1px solid #eadcc5;border-left:3px solid #b8382c;border-radius:8px;color:#563c20;font-size:15.5px;line-height:1.8;\">{}</blockquote>\n",
                 render_inline_html(&block.text)
             )),
             "bullet" => content.push_str(&format!(
-                "<p style=\"margin:0 0 8px;padding-left:1.2em;text-indent:-1.2em;font-size:16px;line-height:1.85;color:#374151;\">• {}</p>\n",
+                "<p style=\"margin:0 0 10px;padding-left:1.3em;text-indent:-1.3em;font-size:16px;line-height:1.85;color:#2b2824;\">• {}</p>\n",
                 render_inline_html(&block.text)
             )),
             _ => content.push_str(&format!(
-                "<p style=\"margin:0 0 18px;font-size:16px;line-height:1.9;letter-spacing:0.02em;text-align:justify;color:#374151;\">{}</p>\n",
+                "<p style=\"margin:0 0 16px;font-size:16px;line-height:1.88;letter-spacing:0.02em;text-indent:2em;text-align:justify;color:#2b2824;\">{}</p>\n",
                 render_inline_html(&block.text)
             )),
         }

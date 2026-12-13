@@ -588,12 +588,22 @@ pub fn assemble_assistant_prompt(inputs: PromptInputs<'_>) -> (String, ContextDi
         format_history(inputs.history),
     );
 
+    let is_free_writing =
+        inputs.task.document_type.trim() == crate::writing_store::TYPE_FREE_WRITING;
     let mut prompt = String::new();
-    prompt.push_str(
-        "你是 OmniDesk 的中文写作助手。只依据下面提供的简报、已确认大纲、当前章节、\
+    if is_free_writing {
+        prompt.push_str(
+            "你是 OmniDesk 的中文深度写作搭档。只依据下面提供的简报、大纲、当前章节、\
+相邻章节摘要、选中文字与资料编号协作；未提供的全文或事实不得猜测。\
+回答要像真人搭档一样自然、简短、有主见，说人话，避免公文腔和「一是/二是/三是」套话。\n",
+        );
+    } else {
+        prompt.push_str(
+            "你是 OmniDesk 的中文写作助手。只依据下面提供的简报、已确认大纲、当前章节、\
 相邻章节摘要、选中文字与资料编号回答；未提供的全文或事实不得猜测。\
 回答要具体、简短，先给结论再给依据。\n",
-    );
+        );
+    }
     render_block(&mut prompt, "一、简报摘要", brief.as_deref());
     render_block(&mut prompt, "二、已确认大纲", outline.as_deref());
     if let Some(body) = current.as_deref() {

@@ -78,10 +78,20 @@ export function WritingExportPanel({
         </p>
       ) : null}
       {result ? (
-        <p className="wd-export-result" data-writing-export-result={result.format}>
-          已导出 {result.format}：{result.path}
-          {result.notes.length > 0 ? " · " + result.notes.join("；") : ""}
-        </p>
+        <div className="wd-export-result flex flex-wrap items-center gap-2" data-writing-export-result={result.format}>
+          <span className="min-w-0 flex-1 break-all">
+            已导出 {result.format}：{result.path}
+            {result.notes.length > 0 ? " · " + result.notes.join("；") : ""}
+          </span>
+          <button
+            type="button"
+            className="wr-text-button shrink-0"
+            onClick={() => void shell.openLocalFile(result.path).catch((e) => setError(errText(e)))}
+            data-writing-export-open=""
+          >
+            打开文件
+          </button>
+        </div>
       ) : null}
     </section>
   );

@@ -597,12 +597,21 @@ pub fn build_section_prompt_with_style(
         .unwrap_or(-1);
     let previous = section_summary(outline, &sections, index - 1);
     let next = section_summary(outline, &sections, index + 1);
+    let is_free_writing = task.document_type.trim() == crate::writing_store::TYPE_FREE_WRITING;
     let mut prompt = String::new();
-    let _ = writeln!(
-        prompt,
-        "你是中文公文写作助手。请根据已确认的大纲和本章素材撰写第 {} 章正文。只输出 JSON，不输出解释性文字。",
-        section.no
-    );
+    if is_free_writing {
+        let _ = writeln!(
+            prompt,
+            "你是中文深度写作搭档。请根据大纲和本章素材撰写第 {} 章正文。文风自然真诚、短句为主、说人话、有个人观点和具体细节，严禁使用「一是/二是/三是」公文汇报体或「不仅是……更是……」等空洞AI套话。只输出 JSON，不输出解释性文字。",
+            section.no
+        );
+    } else {
+        let _ = writeln!(
+            prompt,
+            "你是中文公文写作助手。请根据已确认的大纲和本章素材撰写第 {} 章正文。只输出 JSON，不输出解释性文字。",
+            section.no
+        );
+    }
     let _ = writeln!(prompt);
     let _ = writeln!(prompt, "## 一、写作任务");
     let _ = writeln!(prompt, "- 文稿类型：{}", task.document_type);
@@ -1093,13 +1102,23 @@ fn build_revise_prompt_with_style(
         }
         None => "整章".to_string(),
     };
+    let is_free_writing = task.document_type.trim() == crate::writing_store::TYPE_FREE_WRITING;
     let mut prompt = String::new();
-    let _ = writeln!(
-        prompt,
-        "你是中文公文写作修订助手。请按用户指令修改第 {} 章{}，只输出 JSON，不输出解释性文字。",
-        section.no,
-        if paragraph_no.is_some() { "指定段落" } else { "整章" }
-    );
+    if is_free_writing {
+        let _ = writeln!(
+            prompt,
+            "你是中文深度写作修订搭档。请按用户指令修改第 {} 章{}，保持作者自然口吻与短句节奏，避免公文腔和AI套话，只输出 JSON，不输出解释性文字。",
+            section.no,
+            if paragraph_no.is_some() { "指定段落" } else { "整章" }
+        );
+    } else {
+        let _ = writeln!(
+            prompt,
+            "你是中文公文写作修订助手。请按用户指令修改第 {} 章{}，只输出 JSON，不输出解释性文字。",
+            section.no,
+            if paragraph_no.is_some() { "指定段落" } else { "整章" }
+        );
+    }
     let _ = writeln!(prompt);
     let _ = writeln!(prompt, "## 一、写作任务");
     let _ = writeln!(prompt, "- 文稿类型：{}", task.document_type);
