@@ -526,7 +526,10 @@ fn validate_material_candidate(
                 "第 {ordinal} 条素材候选的事件日期形状不正确（应为 YYYY-MM-DD）。"
             ));
         }
-        if !record.body.contains(date) {
+        // 「今天上午做了 X」「12月7日去了 Y」这类记录：模型会解析出正确的
+        // ISO 日期，但正文可能是相对指代或中文日期。真实性判断交给
+        // event_date_grounded 统一处理（ISO 字面量 / 中文日期 / 记录当天）。
+        if !event_date_grounded(date, &record.body, &record.record_date) {
             return Err(format!(
                 "第 {ordinal} 条素材候选的事件日期不在正文里，不得凭空生成日期。"
             ));
@@ -623,6 +626,30 @@ fn content_repeats_quote(content: &str, quote: &str) -> bool {
         value.chars().filter(|ch| !ch.is_whitespace()).collect()
     };
     compact(&normalized_content) == compact(&normalized_quote)
+}
+
+/// 事件日期真实性判断：正文是否「写出了」这个日期。
+/// 接受三种形态：ISO 字面量（2026-12-09）、中文日期（12月9日 / 12月09日，
+/// 年份按记录日期归属）、以及等于记录日期（「今天/上午」类指代词的标准解析）。
+fn event_date_grounded(date: &str, body: &str, record_date: &str) -> bool {
+    if body.contains(date) || date == record_date {
+        return true;
+    }
+    if date.len() != 10 || date.as_bytes()[4] != b'-' || date.as_bytes()[7] != b'-' {
+        return false;
+    }
+    let month: u32 = match date[5..7].parse() {
+        Ok(m) => m,
+        Err(_) => return false,
+    };
+    let day: u32 = match date[8..10].parse() {
+        Ok(d) => d,
+        Err(_) => return false,
+    };
+    if !(1..=12).contains(&month) || !(1..=31).contains(&day) {
+        return false;
+    }
+    body.contains(&format!("{month}月{day:02}日")) || body.contains(&format!("{month}月{day}日"))
 }
 
 fn validate_task_candidates(
@@ -813,7 +840,9 @@ fn assert_material_candidate_input(
         ));
     }
     if let Some(date) = input.event_date.as_deref() {
-        if !worklog_records::is_date_shape(date) || !record.body.contains(date) {
+        if !worklog_records::is_date_shape(date)
+            || !event_date_grounded(date, &record.body, &record.record_date)
+        {
             return Err(format!(
                 "第 {ordinal} 条素材候选的事件日期形状不正确或不在正文里。"
             ));
@@ -1812,6 +1841,88 @@ mod tests {
             serde_json::json!({ "candidates": [], "material_candidates": [item] }).to_string();
         let err = validate_material_payload(&text, &record, &[]).unwrap_err();
         assert!(err.contains("不在正文里"), "{err}");
+    }
+
+    #[test]
+    fn validate_material_payload_accepts_event_date_equal_to_record_date() {
+        // 「今天上午做了 X」类记录：模型把指代词解析成记录当天日期，
+        // 语义正确，不应整包拒绝。
+        let temp = TempRoot::new("mc-date-today");
+        let record = seed(&temp);
+        let mut item = material_candidate(
+            "工作事实",
+            "周报已按期整理完成",
+            "今天整理周报",
+        );
+        item["event_date"] = serde_json::json!(record.record_date.clone());
+        let text =
+            serde_json::json!({ "candidates": [], "material_candidates": [item] }).to_string();
+        validate_material_payload(&text, &record, &[]).unwrap();
+    }
+
+    #[test]
+    fn validate_material_payload_still_rejects_unrelated_event_date() {
+        // 放宽只针对记录当天；其他不认识的日期仍然拒绝。
+        let temp = TempRoot::new("mc-date-other");
+        let record = seed(&temp);
+        let mut item = material_candidate(
+            "工作事实",
+            "周报已按期整理完成",
+            "今天整理周报",
+        );
+        item["event_date"] = serde_json::json!("2026-01-01");
+        let text =
+            serde_json::json!({ "candidates": [], "material_candidates": [item] }).to_string();
+        let err = validate_material_payload(&text, &record, &[]).unwrap_err();
+        assert!(err.contains("不在正文里"), "{err}");
+    }
+
+    #[test]
+    fn validate_material_payload_accepts_chinese_date_in_body() {
+        // 「11月30日整理周报」：模型解析成 2026-11-30，正文是中文日期，
+        // 应通过而不是拒绝。记录当天是 2026-05-30，不会撞「等于记录日期」分支。
+        let temp = TempRoot::new("mc-date-cn");
+        let record = seed(&temp);
+        let mut item = material_candidate(
+            "工作事实",
+            "赴广西分行交流学习",
+            "今天整理周报。",
+        );
+        item["event_date"] = serde_json::json!("2026-06-15");
+        let err = validate_material_payload(&text_of(&record, &item), &record, &[]).unwrap_err();
+        assert!(err.contains("不在正文里"), "{err}");
+        let record_cn = WorkRecord {
+            body: "6月15日整理周报。".to_string(),
+            ..record.clone()
+        };
+        let mut item_cn = material_candidate(
+            "工作事实",
+            "赴广西分行交流学习",
+            "6月15日整理周报。",
+        );
+        item_cn["event_date"] = serde_json::json!("2026-06-15");
+        validate_material_payload(&text_of(&record_cn, &item_cn), &record_cn, &[]).unwrap();
+        let mut item2 = material_candidate(
+            "工作事实",
+            "赴广西分行交流学习",
+            "今天整理周报。",
+        );
+        item2["event_date"] = serde_json::json!("2026-06-15");
+        let record_padded = WorkRecord {
+            body: "06月15日整理周报。".to_string(),
+            ..record.clone()
+        };
+        let mut item_padded = material_candidate(
+            "工作事实",
+            "赴广西分行交流学习",
+            "06月15日整理周报。",
+        );
+        item_padded["event_date"] = serde_json::json!("2026-06-15");
+        validate_material_payload(&text_of(&record_padded, &item_padded), &record_padded, &[]).unwrap();
+    }
+
+    fn text_of(record: &WorkRecord, item: &serde_json::Value) -> String {
+        serde_json::json!({ "candidates": [], "material_candidates": [item] }).to_string()
     }
 
     #[test]

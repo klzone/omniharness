@@ -32,7 +32,7 @@ use crate::host_runtime::{
 use crate::commands::tasks::{
     current_rule_policy,
 };
-use crate::commands::knowledge::configured_vault_root;
+use crate::knowledge_roots::configured_vault_root;
 use crate::engine_supervisor::EngineConfig;
 
 // ---------------------------------------------------------------------------

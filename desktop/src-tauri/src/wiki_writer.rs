@@ -312,7 +312,7 @@ fn now_unix_secs() -> i64 {
 
 fn now_rfc3339() -> String {
     // 版本台账统一用 UTC 记录时刻；页面快照文件名另用 Unix 秒，便于排序。
-    crate::knowledge_ingest::rfc3339_local(now_unix_secs(), 0)
+    crate::time_fmt::rfc3339_local(now_unix_secs(), 0)
 }
 
 fn generate_op_id(prefix: &str, new_sha256: &str) -> String {

@@ -102,23 +102,6 @@ fn clean_project_ref(value: Option<&str>) -> Option<&str> {
 }
 
 /// 任务保存路径的项目存在性校验。空编号视为未关联；错误信息带项目提示。
-pub(crate) fn ensure_project_exists(root: &std::path::Path, value: &str) -> Result<(), String> {
-    let id = value.trim();
-    if id.is_empty() {
-        return Ok(());
-    }
-    let path = project_store::project_path(root, id).map_err(|err| {
-        format!("关联项目编号不合法：{id}；{err}。请在「项目」中选择已有项目。")
-    })?;
-    if !path.exists() {
-        return Err(format!(
-            "关联项目不存在：{id}。请先在「项目」中创建该项目，或在任务中选择已有项目后再保存。"
-        ));
-    }
-    project_store::read_project(root, id)
-        .map(|_| ())
-        .map_err(|err| format!("关联项目无法读取：{id}；{err}"))
-}
 
 pub(crate) fn project_create_impl(
     root: &std::path::Path,

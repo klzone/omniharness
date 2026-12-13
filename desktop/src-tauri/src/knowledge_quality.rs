@@ -22,7 +22,8 @@ use std::path::Path;
 use serde::{Deserialize, Serialize};
 
 use crate::knowledge_governance::{self, GovernanceRecord};
-use crate::knowledge_ingest::{rfc3339_local, INDEX_REL};
+use crate::knowledge_ingest::INDEX_REL;
+use crate::time_fmt::rfc3339_local;
 use crate::vault_index::{self, LinkIndex};
 use crate::vault_note::{parse_note, ParsedNote, PropertyValue};
 use crate::wiki_page;

@@ -16,7 +16,7 @@ use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 
-use crate::knowledge_ingest::rfc3339_local;
+use crate::time_fmt::rfc3339_local;
 use crate::profile_rules::{mask_privacy, RulePolicy};
 use crate::vault_write;
 

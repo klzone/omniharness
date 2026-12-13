@@ -4,6 +4,7 @@
 //! 更新索引/归档原文。模型没有文件通道；所有路径、标题、长度和来源都在这里复核。
 
 use std::fs;
+use crate::time_fmt::rfc3339_local;
 use std::io::Write;
 use std::path::{Component, Path};
 use std::process::{Command, Stdio};
@@ -429,42 +430,6 @@ pub fn init_vault(root: &Path) -> Result<IngestInit, String> {
     })
 }
 
-/// 把 Unix 秒按固定分钟偏移换算成 RFC3339 本地时间。
-///
-/// 纯函数，不读系统时区、不引时间库；负偏移与纪元前时间都按 civil 历法算。
-pub fn rfc3339_local(unix_seconds: i64, utc_offset_minutes: i32) -> String {
-    let shifted = unix_seconds + i64::from(utc_offset_minutes) * 60;
-    let days = shifted.div_euclid(86_400);
-    let seconds_of_day = shifted.rem_euclid(86_400);
-    let (year, month, day) = civil_from_days(days);
-    let hour = seconds_of_day / 3_600;
-    let minute = (seconds_of_day % 3_600) / 60;
-    let second = seconds_of_day % 60;
-    let (offset_sign, offset_abs) = if utc_offset_minutes < 0 {
-        ('-', -i64::from(utc_offset_minutes))
-    } else {
-        ('+', i64::from(utc_offset_minutes))
-    };
-    format!(
-        "{year:04}-{month:02}-{day:02}T{hour:02}:{minute:02}:{second:02}{offset_sign}{:02}:{:02}",
-        offset_abs / 60,
-        offset_abs % 60
-    )
-}
-
-/// Howard Hinnant 的 days-from-civil 逆变换；`days` 以 1970-01-01 为 0。
-fn civil_from_days(days: i64) -> (i64, i64, i64) {
-    let z = days + 719_468;
-    let era = z.div_euclid(146_097);
-    let doe = z - era * 146_097; // [0, 146096]
-    let yoe = (doe - doe / 1_460 + doe / 36_524 - doe / 146_096) / 365;
-    let year = yoe + era * 400;
-    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
-    let mp = (5 * doy + 2) / 153;
-    let day = doy - (153 * mp + 2) / 5 + 1;
-    let month = if mp < 10 { mp + 3 } else { mp - 9 };
-    (if month <= 2 { year + 1 } else { year }, month, day)
-}
 
 fn now_unix_seconds() -> i64 {
     std::time::SystemTime::now()

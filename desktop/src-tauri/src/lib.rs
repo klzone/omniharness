@@ -45,6 +45,13 @@ pub mod material_query;
 pub mod net_guard;
 pub mod host_access;
 pub mod host_runtime;
+pub mod time_fmt;
+pub mod store_util;
+pub mod knowledge_link_base;
+pub mod knowledge_roots;
+pub mod writing_knowledge;
+#[cfg(test)]
+pub(crate) mod test_env_lock;
 pub mod commands;
 mod local_http;
 pub mod model_settings;
@@ -189,21 +196,9 @@ pub use commands::knowledge::{
     knowledge_vault_search_for, knowledge_vault_status_for,
 };
 
+pub use commands::tasks::{TaskDeleted, TaskSaved};
 pub use commands::worklog::WorkRecordSaved;
 
-#[derive(Debug, Clone, serde::Serialize)]
-pub struct TaskSaved {
-    pub task: task_store::Task,
-    pub masked: bool,
-    pub masked_id_card: u64,
-    pub masked_phone: u64,
-}
-
-#[derive(Debug, Clone, serde::Serialize)]
-pub struct TaskDeleted {
-    pub id: String,
-    pub path: String,
-}
 
 
 
@@ -228,18 +223,6 @@ pub struct TaskDeleted {
 
 
 // ---------------------------------------------------------------------------
-/// 单元测试共用的进程环境互斥量（OD-ARCH-133）。
-///
-/// `cargo test` 的用例跑在同一进程里，环境变量是全局状态。凡是写 `OMNIDESK_*` / `HOME`
-/// 的用例都必须经过这里，否则并行时分不清自己读到的是自己的临时根还是别人的。
-/// 注意不可重入：已持锁的用例不要再调用会取锁的辅助函数。
-#[cfg(test)]
-pub(crate) mod test_env_lock {
-    use std::sync::Mutex;
-
-    pub(crate) static ENV_LOCK: Mutex<()> = Mutex::new(());
-}
-
 #[cfg(test)]
 mod command_tests {
     use super::*;

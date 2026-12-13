@@ -706,3 +706,23 @@ mod tests {
         assert!(groups[0].records.is_empty());
     }
 }
+
+/// 确认关联项目编号存在且可读（OD-KM-508）；tasks 保存前调用。
+pub fn ensure_project_exists(root: &std::path::Path, value: &str) -> Result<(), String> {
+    let id = value.trim();
+    if id.is_empty() {
+        return Ok(());
+    }
+    let path = project_path(root, id).map_err(|err| {
+        format!("关联项目编号不合法：{id}；{err}。请在「项目」中选择已有项目。")
+    })?;
+    if !path.exists() {
+        return Err(format!(
+            "关联项目不存在：{id}。请先在「项目」中创建该项目，或在任务中选择已有项目后再保存。"
+        ));
+    }
+    read_project(root, id)
+        .map(|_| ())
+        .map_err(|err| format!("关联项目无法读取：{id}；{err}"))
+}
+

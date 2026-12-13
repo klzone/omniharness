@@ -1344,7 +1344,7 @@ pub fn apply_consolidation(
         ok: failures.is_empty(),
         batch_id: kplan.batch_id.clone(),
         plan_id: kplan.plan_id.clone(),
-        created_at: crate::knowledge_ingest::rfc3339_local(now_unix, utc_offset_minutes),
+        created_at: crate::time_fmt::rfc3339_local(now_unix, utc_offset_minutes),
         source_atoms_file: kplan.source_atoms_file.clone(),
         counts,
         diffs,

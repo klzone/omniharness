@@ -22,8 +22,6 @@ use crate::{
     settings,
     task_shell::{self, SaveArtifactRequest, UsageRecordInput},
     task_store,
-    TaskDeleted,
-    TaskSaved,
 };
 use crate::host_runtime::{
     SharedHost,
@@ -36,10 +34,26 @@ use crate::host_runtime::{
     with_call_gate,
     work_root,
 };
-use crate::commands::projects::ensure_project_exists;
+use crate::project_store::ensure_project_exists;
 use crate::commands::profiles::profile_asset_dir;
 
 /// 列出已登记任务类型（含 reserved 边界，但只有 implemented 可执行）。
+/// 任务保存回执（IPC 返回形状，lib.rs 对外 re-export）。
+#[derive(Debug, Clone, serde::Serialize)]
+pub struct TaskSaved {
+    pub task: task_store::Task,
+    pub masked: bool,
+    pub masked_id_card: u64,
+    pub masked_phone: u64,
+}
+
+/// 任务删除回执。
+#[derive(Debug, Clone, serde::Serialize)]
+pub struct TaskDeleted {
+    pub id: String,
+    pub path: String,
+}
+
 #[tauri::command(async)]
 pub(crate) fn task_types() -> serde_json::Value {
     serde_json::json!({

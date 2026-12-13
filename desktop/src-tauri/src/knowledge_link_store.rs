@@ -18,7 +18,8 @@ use serde::{Deserialize, Serialize};
 
 use crate::knowledge_link;
 use crate::material_store;
-use crate::task_store::{self, KnowledgeLink, Task};
+use crate::knowledge_link_base::{normalize_knowledge_links, KnowledgeLink};
+use crate::task_store::{self, Task};
 use crate::worklog_records::{self, WorkRecord};
 
 /// work 根下的知识关联目录。
@@ -392,7 +393,7 @@ pub fn confirm_candidate(
     };
     let mut links = subject.links().to_vec();
     links.push(link.clone());
-    let links = task_store::normalize_knowledge_links(&links)?;
+    let links = normalize_knowledge_links(&links)?;
     let path = subject.path(root, &candidate.subject_id)?;
     write_related_knowledge(&path, &links)?;
 
@@ -504,7 +505,7 @@ pub fn remove_link(
     let removed = removed_link.is_some();
     let path = subject.path(root, subject_id)?;
     if removed {
-        let links = task_store::normalize_knowledge_links(&links)?;
+        let links = normalize_knowledge_links(&links)?;
         write_related_knowledge(&path, &links)?;
     }
 
@@ -690,7 +691,7 @@ fn rewrite_related_knowledge(
     raw: &str,
     links: &[KnowledgeLink],
 ) -> Result<(String, bool), String> {
-    let links = task_store::normalize_knowledge_links(links)?;
+    let links = normalize_knowledge_links(links)?;
     let (inner_start, closing_start) = frontmatter_bounds(raw)?;
     let inner = &raw[inner_start..closing_start];
     let (mut stripped, found) = strip_related_knowledge_block(inner);

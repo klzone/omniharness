@@ -30,6 +30,7 @@ use crate::host_runtime::{
 use crate::commands::tasks::{
     current_rule_policy,
 };
+pub use crate::knowledge_roots::configured_vault_root;
 use crate::commands::worklog::worklog_offset_minutes;
 use crate::engine_supervisor::EngineConfig;
 
@@ -80,16 +81,6 @@ pub fn knowledge_vault_status_for(paths: &crate::app_paths::AppPaths) -> knowled
     }
 }
 
-/// 读取已保存且仍通过边界校验的知识库根。
-///
-/// 每次扫描/读取都重新走一遍校验：设置文件被手改、根被换成符号链接或目录被移走
-/// 时，宿主如实报错，而不是继续使用过期路径。
-pub fn configured_vault_root(paths: &crate::app_paths::AppPaths) -> Result<std::path::PathBuf, String> {
-    match settings::configured_knowledge_vault_root(&paths.config)? {
-        Some(root) => knowledge_vault::assert_vault_root_allowed(&root, Some(&paths.root)),
-        None => Err("还没有选择知识库目录；请先在设置里选择一个已有的 Markdown 目录。".to_string()),
-    }
-}
 
 /// 扫描已保存的知识库根（刷新与首次扫描走同一条只读路径）。
 pub fn knowledge_vault_scan_for(
@@ -617,7 +608,7 @@ pub(crate) fn knowledge_consolidate_prepare(
     let offset = worklog_offset_minutes(&state);
     let root = configured_vault_root(&paths)?;
     let now = crate::task_shell::now_secs() as i64;
-    let created_at = knowledge_ingest::rfc3339_local(now, offset);
+    let created_at = crate::time_fmt::rfc3339_local(now, offset);
     consolidation_knowledge::prepare_consolidation(&root, &batch_id, &created_at)
 }
 

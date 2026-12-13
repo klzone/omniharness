@@ -23,7 +23,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::document_store::{self, SnapshotSpec, VersionScope, VersionSource};
 use crate::material_store::{self, WritingMaterial, REVIEW_CONFIRMED};
-use crate::writing_section::{self, KnowledgeSource};
+use crate::writing_knowledge::{self, KnowledgeSource};
 use crate::writing_store::{self, StatusRecord, WritingTask, DOCUMENT_TYPES};
 
 /// 类型模板 schema 标识。版本不符一律拒绝。
@@ -662,7 +662,7 @@ pub fn build_outline_prompt_with_style(
         let _ = writeln!(
             prompt,
             "正文：{}",
-            clip_chars(&material.content, writing_section::MAX_PROMPT_MATERIAL_CHARS)
+            clip_chars(&material.content, writing_knowledge::MAX_PROMPT_MATERIAL_CHARS)
         );
     }
     let _ = writeln!(prompt);
@@ -675,7 +675,7 @@ pub fn build_outline_prompt_with_style(
             task.topic.clone(),
             task.writing_purpose.clone(),
         ];
-        let injected = writing_section::write_knowledge_sources(
+        let injected = writing_knowledge::write_knowledge_sources(
             &mut prompt,
             &task.selected_knowledge_ids,
             knowledge_sources,
@@ -727,7 +727,7 @@ fn load_selected_knowledge(
     else {
         return Vec::new();
     };
-    writing_section::load_knowledge_sources(&root, ids)
+    writing_knowledge::load_knowledge_sources(&root, ids)
 }
 
 /// 组装提示词前的宿主校验：任务状态、素材包非空、素材仍为已确认。
@@ -1598,7 +1598,7 @@ mod tests {
         let templates = default_templates().expect("内嵌默认类型模板必须合法");
         let template = template_for_document_type(&templates, &task.document_type).unwrap();
         let material = material_store::read_material(fixture.work(), &material_id).unwrap();
-        let source = writing_section::knowledge_source_from_content(
+        let source = writing_knowledge::knowledge_source_from_content(
             "概念/试点推进.md",
             "---\nupdated_at: 2026-02-01\n---\n# 试点\n\n本年度试点推进覆盖三个部门。\n\n与主题无关的段落。",
         );
@@ -1630,7 +1630,7 @@ mod tests {
         let template = template_for_document_type(&templates, &task.document_type).unwrap();
         let material = material_store::read_material(fixture.work(), &material_id).unwrap();
         let source =
-            writing_section::knowledge_source_from_content("k-prompt", "与任务主题无关的卡片正文。");
+            writing_knowledge::knowledge_source_from_content("k-prompt", "与任务主题无关的卡片正文。");
         let prompt = build_outline_prompt(&task, template, &[material], &[source]);
         assert!(
             prompt.contains("- k-prompt\n知识正文未在本提示词内展开"),
