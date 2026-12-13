@@ -254,11 +254,41 @@ import type {
   WritingWorklogCandidates,
 } from "../types";
 import { engineFactsCache } from "./engineFactsCache";
-import { collectModelEffortEvidence, planModelRouteEffort } from "./modelRoute";
+import { planModelRouteEffort } from "./modelRoute";
+import { effortEvidenceFromLoaded } from "../modelEffortEvidence";
+import type { ModelRouteEffortEvidence } from "./modelRoute";
 import type { KnowledgeStagingDiscardReport, KnowledgeStagingList, KnowledgeSyncReport } from "./modelRoute";
 import { normalizeError } from "./shared";
 
-export const shell = {
+/**
+ * 读取切换所需的档位证据：先看引擎目录，空/缺失时再看 Profile 的显式声明。
+ * 只读非机密元数据，不发网络请求，不接触凭据。
+ */
+export async function collectModelEffortEvidence(input: {
+  sourceProfile: string;
+  provider: string;
+  model: string;
+}): Promise<ModelRouteEffortEvidence> {
+  const catalog = await shell.listEngineModels().catch(() => null);
+  const catalogLevels =
+    catalog?.available === true
+      ? (catalog.models ?? [])
+          .find((m) => m.provider === input.provider && m.id === input.model)
+          ?.efforts?.map((e) => e.id) ?? null
+      : null;
+  // 目录给出非空声明时无需再读 Profile；与提交侧/选择器共用同一份解析。
+  const listing =
+    catalogLevels && catalogLevels.length > 0
+      ? null
+      : await shell.listModelRoutes().catch(() => null);
+  return effortEvidenceFromLoaded({
+    catalog,
+    routes: listing?.profiles ?? null,
+    sourceProfile: input.sourceProfile,
+    provider: input.provider,
+    model: input.model,
+  });
+}export const shell = {
   /**
    * 当前登录用户的显示名（只用于首页问候）。
    *

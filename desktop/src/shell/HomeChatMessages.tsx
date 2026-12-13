@@ -9,6 +9,7 @@ import { shell } from "../api";
 import { requestKnowledgeFocus } from "../knowledgeNavigation";
 import { TERMINAL_STATES } from "../types";
 import {
+  STATE_LABEL,
   TimelineView,
   ArtifactLinks,
   AssistantText,
@@ -21,7 +22,6 @@ import { BrandMark } from "../components/BrandMark";
 import { TurnRail } from "./TurnRail";
 import { MarkdownText } from "./MarkdownText";
 import { QuestionCard } from "./QuestionCard";
-import { STATE_LABEL } from "./HomeChat";
 
 export interface HomeChatMessagesProps {
   questions: Record<string, QuestionRequest[]>;

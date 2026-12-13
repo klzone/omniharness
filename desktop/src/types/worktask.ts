@@ -1,4 +1,4 @@
-import type { KnowledgeLink, WorkRecord } from "./workrecord";
+import type { KnowledgeLink, WorkRecord, WorkTaskState } from "./common";
 
 // Work task, candidate, scheduling & project types (OD-QS-4xx / OD-KM-508).
 
@@ -97,23 +97,6 @@ export interface ProjectReviewReceipt {
   confirmed_at: string | null;
   backup: string | null;
 }
-
-export type WorkTaskState =
-  | "待确认"
-  | "待开始"
-  | "进行中"
-  | "已完成"
-  | "已取消"
-  | "暂停";
-
-export const WORK_TASK_STATES: readonly WorkTaskState[] = [
-  "待确认",
-  "待开始",
-  "进行中",
-  "已完成",
-  "已取消",
-  "暂停",
-];
 
 export interface ProgressEntry {
   at: string;

@@ -1,7 +1,5 @@
 // 模型路由：切换前的思考档位判定（OD-ARCH-175）与知识库暂存视图类型（OD-KB-202）。
 
-import { effortEvidenceFromLoaded } from "../modelEffortEvidence";
-import { shell } from "./shell";
 
 /** OD-ARCH-152：workspace/staging/kb → 知识库根的结构化同步报告。 */
 export type KnowledgeSyncReport = {
@@ -96,32 +94,4 @@ export function planModelRouteEffort(
   return { submit: requested, advisory: UNDECLARED_EFFORT_ADVISORY };
 }
 
-/**
- * 读取切换所需的档位证据：先看引擎目录，空/缺失时再看 Profile 的显式声明。
- * 只读非机密元数据，不发网络请求，不接触凭据。
- */
-export async function collectModelEffortEvidence(input: {
-  sourceProfile: string;
-  provider: string;
-  model: string;
-}): Promise<ModelRouteEffortEvidence> {
-  const catalog = await shell.listEngineModels().catch(() => null);
-  const catalogLevels =
-    catalog?.available === true
-      ? (catalog.models ?? [])
-          .find((m) => m.provider === input.provider && m.id === input.model)
-          ?.efforts?.map((e) => e.id) ?? null
-      : null;
-  // 目录给出非空声明时无需再读 Profile；与提交侧/选择器共用同一份解析。
-  const listing =
-    catalogLevels && catalogLevels.length > 0
-      ? null
-      : await shell.listModelRoutes().catch(() => null);
-  return effortEvidenceFromLoaded({
-    catalog,
-    routes: listing?.profiles ?? null,
-    sourceProfile: input.sourceProfile,
-    provider: input.provider,
-    model: input.model,
-  });
-}
+

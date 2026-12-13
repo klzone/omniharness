@@ -1,41 +1,8 @@
 import type { TaskCandidate, WorkTask } from "./worktask";
-import type { WritingMaterialType } from "./writing";
+import type { WorkRecordAiStatus, WorkRecord } from "./common";
+import type { WritingMaterialType } from "./common";
 
 // Work record & period review types (OD-WR-302/5xx).
-
-export type WorkRecordAiStatus = "unanalyzed" | "analyzed" | "failed";
-
-export interface KnowledgeLink {
-  id: string;
-  reason: string;
-  /** 宿主写入时的 UTC ISO8601。 */
-  linked_at: string;
-}
-
-export interface WorkRecord {
-  id: string;
-  title: string;
-  /** 本地日期，YYYY-MM-DD。 */
-  record_date: string;
-  /** UTC ISO8601。 */
-  created_at: string;
-  updated_at: string;
-  category: string | null;
-  tags: string[];
-  source: string | null;
-  /** 创建时的原始素材（OD-WR-501）；只读，修订不会改写。 */
-  raw_input: string | null;
-  /** 原始素材的来源描述，例如「首页对话 2026-11-11 09:30」。 */
-  raw_source: string | null;
-  /** 随手记的去向标签（OD-WR-310）；普通记录为 null。 */
-  destination: string | null;
-  ai_analysis_status: WorkRecordAiStatus;
-  linked_task_ids: string[];
-  draft: boolean;
-  /** 关联的知识条目（OD-KM-503）；旧文件缺该字段时为空。 */
-  related_knowledge: KnowledgeLink[];
-  body: string;
-}
 
 export interface RecordDraft {
   id?: string | null;
@@ -234,12 +201,3 @@ export interface TrashMove {
   path: string;
 }
 
-export interface ArchiveReceipt {
-  ok: boolean;
-  target_path: string;
-  bytes: number;
-  source_sha256: string;
-  source_period: string | null;
-  already_archived: boolean;
-  error: string | null;
-}

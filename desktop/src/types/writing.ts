@@ -1,21 +1,9 @@
-import type { WorkTaskState } from "./worktask";
+import type { WorkTaskState, WritingMaterialType } from "./common";
 import type { HabitCheckReport } from "./habit";
-import type { ArchiveReceipt } from "./workrecord";
+import type { ArchiveReceipt } from "./common";
 import type { KnowledgeRawAdmittedFile } from "./knowledge";
 
 // Writing desk types (OD-WT-6xx/7xx/8xx).
-
-export type WritingMaterialType =
-  | "工作事实"
-  | "工作成果"
-  | "数据素材"
-  | "经验做法"
-  | "典型案例"
-  | "问题不足"
-  | "制度依据"
-  | "工作计划"
-  | "领导部署"
-  | "特色亮点";
 
 export type WritingMaterialReviewStatus =
   | "待审核"

@@ -1,3 +1,4 @@
+import type { TaskState } from "../types";
 import { useEffect, useMemo, useState } from "react";
 import { shell } from "../api";
 import { Icon } from "../components/Icon";
@@ -15,6 +16,19 @@ import type { RecordReview } from "../recordReview";
 import type { AdmissionFacts } from "../types";
 
 /** 单条时间线：类型词、标题、展开箭头；展开后才出现状态历史或思考原文。 */
+export const STATE_LABEL: Record<TaskState, string> = {
+    queued: "排队中",
+    starting: "启动中",
+    running: "生成中",
+    cancelling: "取消中",
+    succeeded: "已完成",
+    failed: "已失败",
+    cancelled: "已取消",
+    interrupted: "已中断",
+    unknown: "状态未知",
+};
+
+
 export function TimelineEntryRow({
   entry,
 }: {
