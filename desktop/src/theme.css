@@ -8692,7 +8692,21 @@ button.wr-backlink:hover {
 
 .wd-shelf-card-wrap {
   position: relative;
+  display: flex;
   min-width: 0;
+}
+
+.wd-shelf-card-wrap > .wd-shelf-card {
+  flex: 1 1 auto;
+  width: 100%;
+}
+
+.wd-canvas-more-menu .wd-canvas-more-danger {
+  color: var(--color-error);
+}
+
+.wd-canvas-more-menu .wd-canvas-more-danger:hover {
+  background: var(--color-error-container);
 }
 
 .wd-shelf-delete {

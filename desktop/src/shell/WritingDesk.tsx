@@ -352,7 +352,7 @@ export function WritingDesk({
     let alive = true;
     const recent = [...tasks]
       .sort((left, right) => right.updated_at.localeCompare(left.updated_at))
-      .slice(0, 6);
+      .slice(0, 3);
     void (async () => {
       const entries = await Promise.all(
         recent.map(async (item) => {
@@ -1970,6 +1970,18 @@ export function WritingDesk({
     }
   }
 
+  const renderDeleteConfirm = () => (
+    <ConfirmDialog
+      open={deleteTarget !== null}
+      title="删除这份稿件？"
+      description={deleteTarget ? "「" + deleteTarget.title + "」会移入写作回收目录（work/.trash/写作/），原文件内容保留，可手动找回。" : ""}
+      confirmLabel={deleteBusy ? "正在删除…" : "删除"}
+      onConfirm={() => { if (deleteTarget) void deleteWriting(deleteTarget); }}
+      onCancel={() => setDeleteTarget(null)}
+      testId="writing-delete-confirm"
+    />
+  );
+
   const showStudy = entryOpen || !task;
 
   if (showStudy || !task) {
@@ -2083,7 +2095,7 @@ export function WritingDesk({
               <div className="wd-shelf-grid">
                 {[...tasks]
                   .sort((left, right) => right.updated_at.localeCompare(left.updated_at))
-                  .slice(0, 6)
+                  .slice(0, 3)
                   .map((item) => {
                     const preview = shelfPreviews[item.writing_id];
                     return (
@@ -2121,6 +2133,7 @@ export function WritingDesk({
             <p className="wd-canvas-recent-note">正在读取稿件…</p>
           ) : null}
         </div>
+        {renderDeleteConfirm()}
         {renderDrawer()}
       </div>
       </WritingSubmitSettingsContext.Provider>
@@ -2441,6 +2454,20 @@ export function WritingDesk({
                           切换到严肃材料
                         </button>
                       </div>
+                      <div className="wd-canvas-more-sep" aria-hidden="true" />
+                      <div className="wd-canvas-more-group">
+                        <button
+                          type="button"
+                          className="wd-canvas-more-danger"
+                          data-writing-delete=""
+                          onClick={() => {
+                            setMoreOpen(false);
+                            setDeleteTarget(task);
+                          }}
+                        >
+                          删除这篇稿件…
+                        </button>
+                      </div>
                     </>
                   ) : (
                     <>
@@ -2469,6 +2496,20 @@ export function WritingDesk({
                       <div className="wd-canvas-more-group">
                         <button type="button" onClick={toggleWritingMode} data-writing-mode-toggle="formal">
                           切换到轻写作
+                        </button>
+                      </div>
+                      <div className="wd-canvas-more-sep" aria-hidden="true" />
+                      <div className="wd-canvas-more-group">
+                        <button
+                          type="button"
+                          className="wd-canvas-more-danger"
+                          data-writing-delete=""
+                          onClick={() => {
+                            setMoreOpen(false);
+                            setDeleteTarget(task);
+                          }}
+                        >
+                          删除这篇稿件…
                         </button>
                       </div>
                     </>
@@ -2763,15 +2804,7 @@ export function WritingDesk({
         reading={readingMinutes(wordCount)}
       />
 
-      <ConfirmDialog
-        open={deleteTarget !== null}
-        title="删除这份稿件？"
-        description={deleteTarget ? "「" + deleteTarget.title + "」会移入写作回收目录（work/.trash/写作/），原文件内容保留，可手动找回。" : ""}
-        confirmLabel={deleteBusy ? "正在删除…" : "删除"}
-        onConfirm={() => { if (deleteTarget) void deleteWriting(deleteTarget); }}
-        onCancel={() => setDeleteTarget(null)}
-        testId="writing-delete-confirm"
-      />
+      {renderDeleteConfirm()}
 
       <ConfirmDialog
         open={finishExportOpen}
