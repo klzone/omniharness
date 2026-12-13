@@ -878,6 +878,7 @@ pub fn is_allowed_transition(from: &str, to: &str, outline_confirmed: bool) -> b
         (STATUS_FACT_CHECKING, STATUS_WRITING) => true,
         (STATUS_PENDING_REVIEW, STATUS_FINALIZED) => true,
         (STATUS_PENDING_REVIEW, STATUS_WRITING) => true,
+        (STATUS_FINALIZED, STATUS_WRITING) => true,
         (STATUS_FINALIZED, STATUS_ARCHIVED) => true,
         _ => false,
     }
@@ -904,7 +905,10 @@ fn allowed_next_text(from: &str, outline_confirmed: bool) -> String {
             steps.push(STATUS_FINALIZED);
             steps.push(STATUS_WRITING);
         }
-        STATUS_FINALIZED => steps.push(STATUS_ARCHIVED),
+        STATUS_FINALIZED => {
+            steps.push(STATUS_ARCHIVED);
+            steps.push(STATUS_WRITING);
+        }
         _ => {}
     }
     if from != STATUS_ARCHIVED && from != STATUS_CANCELLED {
@@ -1966,8 +1970,13 @@ mod tests {
             STATUS_OUTLINE_PENDING,
             false
         ));
-        assert!(!is_allowed_transition(
+        assert!(is_allowed_transition(
             STATUS_FINALIZED,
+            STATUS_WRITING,
+            true
+        ));
+        assert!(!is_allowed_transition(
+            STATUS_ARCHIVED,
             STATUS_WRITING,
             true
         ));

@@ -1524,6 +1524,21 @@ export function WritingDesk({
     }
   }
 
+  async function reopenFinalizedForEdit() {
+    if (!task || task.status !== "已定稿") return;
+    try {
+      await shell.writingStatusTransition({
+        writing_id: task.writing_id,
+        to: "写作中",
+        reason: "定稿后重新编辑",
+      });
+      setNotice({ kind: "ok", text: "已解锁为「写作中」，可直接改标题和正文，改完再点导出即可重新定稿。" });
+      bump();
+    } catch (error) {
+      setNotice({ kind: "err", text: "解锁编辑失败：" + errText(error) });
+    }
+  }
+
   /**
    * 轻写作完成：提交草稿并按既有状态表走到已定稿，再打开四格式导出。
    * 不做事实核验或十维审校；需要这些能力时用户可切回严肃材料模式。
@@ -2289,7 +2304,7 @@ export function WritingDesk({
           className="wd-canvas-title"
           value={titleDraft}
           aria-label="稿件标题"
-          disabled={readOnly || viewMode === "review"}
+          disabled={task.status === "已归档" || task.status === "已取消" || viewMode === "review"}
           onChange={(event) => setTitleDraft(event.target.value)}
           onBlur={() => void saveTitle()}
           onKeyDown={(event) => {
@@ -2306,6 +2321,16 @@ export function WritingDesk({
               >
                 {saveLabel(saveState)}
               </span>
+              {task.status === "已定稿" ? (
+                <button
+                  type="button"
+                  className="wd-canvas-quiet-btn"
+                  onClick={() => void reopenFinalizedForEdit()}
+                  data-writing-reopen-edit=""
+                >
+                  重新编辑
+                </button>
+              ) : null}
               <button
                 type="button"
                 className="wd-canvas-quiet-btn"
@@ -2395,6 +2420,16 @@ export function WritingDesk({
               </>
             ) : null}
           </div>
+          {task.status === "已定稿" ? (
+            <button
+              type="button"
+              className="wd-canvas-quiet-btn"
+              onClick={() => void reopenFinalizedForEdit()}
+              data-writing-reopen-edit=""
+            >
+              重新编辑
+            </button>
+          ) : null}
           <button
             type="button"
             className="wd-canvas-quiet-btn"
