@@ -955,6 +955,9 @@ pub fn parse_blocks(markdown: &str) -> Vec<Block> {
             flush(&mut paragraph, &mut blocks);
             let text = probe.split_once(". ").map(|(_, text)| text).unwrap_or(probe);
             blocks.push(Block { kind: "bullet".to_string(), text: text.trim().to_string() });
+        } else if is_cn_section_heading(probe) {
+            flush(&mut paragraph, &mut blocks);
+            blocks.push(Block { kind: "h2".to_string(), text: probe.to_string() });
         } else {
             paragraph.push(line.trim().to_string());
         }
@@ -968,21 +971,46 @@ fn is_ordered_item(line: &str) -> bool {
     !head.is_empty() && head.chars().all(|c| c.is_ascii_digit())
 }
 
+fn is_cn_section_heading(line: &str) -> bool {
+    let Some((prefix, rest)) = line.split_once('、') else {
+        return false;
+    };
+    let rest = rest.trim();
+    if prefix.is_empty() || rest.is_empty() || line.chars().count() > 36 {
+        return false;
+    }
+    prefix
+        .chars()
+        .all(|c| matches!(c, '一' | '二' | '三' | '四' | '五' | '六' | '七' | '八' | '九' | '十'))
+}
+
+fn is_placeholder_section_heading(text: &str) -> bool {
+    matches!(text.trim(), "1. 正文" | "正文")
+}
+
 pub fn render_wechat_html(title: &str, markdown: &str, template: &str) -> String {
     let blocks = parse_blocks(markdown);
     let mut content = String::new();
+    let mut chapter_idx = 0usize;
     for block in &blocks {
         match block.kind.as_str() {
             "h1" => content.push_str(&format!(
-                "<h1 style=\"font-size:24px;line-height:1.36;font-weight:700;text-align:center;margin:0 0 22px;padding-bottom:14px;border-bottom:1px solid #ece5da;color:#1c1916;\">{}</h1>\n",
+                "<h1 style=\"font-family:'Songti SC','STSong','PingFang SC',serif;font-size:24px;line-height:1.36;font-weight:700;text-align:center;margin:0 0 22px;padding-bottom:14px;border-bottom:1px solid #ece5da;color:#1c1916;\">{}</h1>\n",
                 render_inline_html(&block.text)
             )),
-            "h2" => content.push_str(&format!(
-                "<h2 style=\"font-size:18px;line-height:1.5;font-weight:700;margin:28px 0 14px;padding:8px 12px;background:#fcf3f1;border-left:3.5px solid #b8382c;border-radius:0 8px 8px 0;color:#1c1916;\">{}</h2>\n",
-                render_inline_html(&block.text)
-            )),
+            "h2" => {
+                if is_placeholder_section_heading(&block.text) {
+                    continue;
+                }
+                chapter_idx += 1;
+                content.push_str(&format!(
+                    "<h2 style=\"font-size:18px;line-height:1.5;font-weight:700;margin:28px 0 14px;padding:9px 13px;background:#fcf3f1;border-left:3.5px solid #b8382c;border-radius:0 8px 8px 0;color:#1c1916;\"><span style=\"color:#b8382c;margin-right:8px;font-family:'Songti SC',Georgia,serif;\">{:02}</span>{}</h2>\n",
+                    chapter_idx,
+                    render_inline_html(&block.text)
+                ));
+            }
             "quote" => content.push_str(&format!(
-                "<blockquote style=\"margin:18px 0;padding:14px 16px;background:#fbf6ec;border:1px solid #eadcc5;border-left:3px solid #b8382c;border-radius:8px;color:#563c20;font-size:15.5px;line-height:1.8;\">{}</blockquote>\n",
+                "<blockquote style=\"margin:18px 0;padding:14px 16px;background:#fbf6ec;border:1px solid #eadcc5;border-left:3px solid #b8382c;border-radius:8px;color:#563c20;font-family:'Songti SC','STSong','PingFang SC',serif;font-size:15.5px;font-weight:600;line-height:1.8;\">{}</blockquote>\n",
                 render_inline_html(&block.text)
             )),
             "bullet" => content.push_str(&format!(
@@ -1192,12 +1220,190 @@ fn convert_docx(
     })
 }
 
+#[cfg(all(target_os = "macos", not(test)))]
+const MACOS_WEBKIT_PDF_SWIFT: &str = r#"import Cocoa
+import WebKit
+
+class PdfRenderer: NSObject, WKNavigationDelegate {
+    let webView: WKWebView
+    let outputPath: String
+
+    init(outputPath: String) {
+        self.outputPath = outputPath
+        let config = WKWebViewConfiguration()
+        self.webView = WKWebView(frame: NSRect(x: 0, y: 0, width: 420, height: 760), configuration: config)
+        super.init()
+        self.webView.navigationDelegate = self
+    }
+
+    func render(htmlPath: String) {
+        let url = URL(fileURLWithPath: htmlPath)
+        webView.loadFileURL(url, allowingReadAccessTo: url.deletingLastPathComponent())
+    }
+
+    func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) {
+            let printInfo = NSPrintInfo.shared.copy() as! NSPrintInfo
+            printInfo.jobDisposition = .save
+            printInfo.dictionary()[NSPrintInfo.AttributeKey.jobSavingURL] = URL(fileURLWithPath: self.outputPath)
+            printInfo.paperSize = NSSize(width: 420, height: 760)
+            printInfo.topMargin = 28
+            printInfo.bottomMargin = 28
+            printInfo.leftMargin = 24
+            printInfo.rightMargin = 24
+            printInfo.isHorizontallyCentered = false
+            printInfo.isVerticallyCentered = false
+            let op = webView.printOperation(with: printInfo)
+            op.showsPrintPanel = false
+            op.showsProgressPanel = false
+            op.runModal(for: NSWindow(), delegate: self, didRun: #selector(self.printDidFinish(_:success:contextInfo:)), contextInfo: nil)
+        }
+    }
+
+    @objc func printDidFinish(_ op: NSPrintOperation, success: Bool, contextInfo: UnsafeMutableRawPointer?) {
+        exit(success ? 0 : 1)
+    }
+}
+
+guard CommandLine.arguments.count == 3 else { exit(2) }
+let app = NSApplication.shared
+app.setActivationPolicy(.prohibited)
+let renderer = PdfRenderer(outputPath: CommandLine.arguments[2])
+renderer.render(htmlPath: CommandLine.arguments[1])
+app.run()
+"#;
+
+#[cfg(all(target_os = "macos", not(test)))]
+fn render_magazine_pdf_html(title: &str, markdown: &str) -> String {
+    let blocks = parse_blocks(markdown);
+    let mut body = String::new();
+    let mut chapter_idx = 0usize;
+    let mut saw_h1 = false;
+    for block in &blocks {
+        match block.kind.as_str() {
+            "h1" => {
+                saw_h1 = true;
+                body.push_str(&format!(
+                    "<header style=\"text-align:center;padding:4pt 0 14pt;margin-bottom:14pt;border-bottom:1pt solid #ece5da;\"><h1 style=\"font-family:'Songti SC','STSong','PingFang SC',serif;font-size:21pt;line-height:1.3;font-weight:700;margin:0;color:#1a1714;\">{}</h1></header>\n",
+                    render_inline_html(&block.text)
+                ));
+            }
+            "h2" => {
+                if is_placeholder_section_heading(&block.text) {
+                    continue;
+                }
+                chapter_idx += 1;
+                body.push_str(&format!(
+                    "<h2 style=\"font-size:15.5pt;line-height:1.38;font-weight:700;margin:18pt 0 10pt;padding:7pt 11pt;background:#fcf3f1;border-left:3.2pt solid #b8382c;border-radius:0 7pt 7pt 0;color:#1c1916;break-after:avoid;\"><span style=\"color:#b8382c;margin-right:7pt;font-family:'Songti SC',Georgia,serif;\">{:02}</span>{}</h2>\n",
+                    chapter_idx,
+                    render_inline_html(&block.text)
+                ));
+            }
+            "quote" => body.push_str(&format!(
+                "<blockquote style=\"margin:12pt 0;padding:11pt 14pt;background:#fbf6ec;border:0.8pt solid #eadcc5;border-left:3pt solid #b8382c;border-radius:8pt;color:#563c20;font-family:'Songti SC','STSong','PingFang SC',serif;font-size:13.8pt;font-weight:600;line-height:1.7;break-inside:avoid;\">{}</blockquote>\n",
+                render_inline_html(&block.text)
+            )),
+            "bullet" => body.push_str(&format!(
+                "<p style=\"margin:0 0 8pt;padding-left:1.3em;text-indent:-1.3em;font-size:13.8pt;line-height:1.72;color:#26231f;\">• {}</p>\n",
+                render_inline_html(&block.text)
+            )),
+            _ => body.push_str(&format!(
+                "<p style=\"margin:0 0 11pt;font-size:14pt;line-height:1.74;text-indent:2em;text-align:justify;color:#26231f;\">{}</p>\n",
+                render_inline_html(&block.text)
+            )),
+        }
+    }
+    let header_fallback = if saw_h1 {
+        String::new()
+    } else {
+        format!(
+            "<header style=\"text-align:center;padding:4pt 0 14pt;margin-bottom:14pt;border-bottom:1pt solid #ece5da;\"><h1 style=\"font-family:'Songti SC','STSong','PingFang SC',serif;font-size:21pt;line-height:1.3;font-weight:700;margin:0;color:#1a1714;\">{}</h1></header>\n",
+            escape_html(title)
+        )
+    };
+    format!(
+        "<!doctype html><html lang=\"zh-CN\"><head><meta charset=\"utf-8\"/><title>{}</title><style>@page{{size:420pt 760pt;margin:0;}}*{{box-sizing:border-box;}}html,body{{margin:0;padding:0;background:#fff;color:#26231f;font-family:'PingFang SC','Hiragino Sans GB','Noto Sans SC',sans-serif;-webkit-print-color-adjust:exact;print-color-adjust:exact;}}.wrap{{padding:22pt 24pt;}}</style></head><body><div class=\"wrap\">{}{}</div></body></html>",
+        escape_html(title),
+        header_fallback,
+        body
+    )
+}
+
+#[cfg(all(target_os = "macos", not(test)))]
+fn try_render_macos_webkit_pdf(
+    title: &str,
+    markdown: &str,
+    timeout: Duration,
+) -> Option<Rendered> {
+    let swiftc = Path::new("/usr/bin/swiftc");
+    if !swiftc.is_file() {
+        return None;
+    }
+    let bin_path = std::env::temp_dir().join("omnidesk-webkit-pdf-v1");
+    if !bin_path.is_file() {
+        let src_path = std::env::temp_dir().join("omnidesk-webkit-pdf-v1.swift");
+        if fs::write(&src_path, MACOS_WEBKIT_PDF_SWIFT).is_err() {
+            return None;
+        }
+        let compile = run_process(
+            "/usr/bin/swiftc",
+            &[
+                src_path.to_string_lossy().to_string(),
+                "-o".to_string(),
+                bin_path.to_string_lossy().to_string(),
+            ],
+            Duration::from_secs(30),
+            None,
+            None,
+        )
+        .ok()?;
+        if !compile.success || !bin_path.is_file() {
+            return None;
+        }
+    }
+    let temp = temp_dir("webkit-pdf").ok()?;
+    let html_path = temp.join("article.html");
+    let pdf_path = temp.join("article.pdf");
+    let html = render_magazine_pdf_html(title, markdown);
+    if fs::write(&html_path, html).is_err() {
+        let _ = fs::remove_dir_all(&temp);
+        return None;
+    }
+    let run = run_process(
+        &bin_path.to_string_lossy(),
+        &[
+            html_path.to_string_lossy().to_string(),
+            pdf_path.to_string_lossy().to_string(),
+        ],
+        timeout,
+        None,
+        None,
+    )
+    .ok();
+    let result = match run {
+        Some(out) if out.success => inspect_pdf_artifact(&pdf_path).ok().map(|bytes| Rendered {
+            bytes,
+            engine: "webkit-magazine-pdf".to_string(),
+            simplified: false,
+            notes: vec!["杂志风手机阅读 PDF 版式（macOS 原生中文字体渲染）".to_string()],
+        }),
+        _ => None,
+    };
+    let _ = fs::remove_dir_all(&temp);
+    result
+}
+
 fn convert_pdf(
     title: &str,
     markdown: &str,
     config_dir: &Path,
     tools: &ExportTools,
 ) -> Result<Rendered, String> {
+    #[cfg(all(target_os = "macos", not(test)))]
+    if let Some(rendered) = try_render_macos_webkit_pdf(title, markdown, tools.tool_timeout) {
+        return Ok(rendered);
+    }
+
     let style = load_doc_style(config_dir, StyleKind::Reading)?;
     let docx = convert_docx(title, markdown, &style, tools, true)?;
     let mut notes = Vec::new();
