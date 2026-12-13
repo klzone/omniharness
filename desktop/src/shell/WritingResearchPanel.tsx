@@ -13,6 +13,7 @@ import type { WritingResearchApplied, WritingWebSearchItem } from "../types";
 
 export interface WritingResearchPanelProps {
   writingId: string;
+  initialTopic?: string;
   /** 助手侧栏的统一模型调用：轮询、停止与模型设置都在那里。 */
   onRunModel: (prompt: string, label: string) => Promise<string>;
   onNotice: (kind: "ok" | "err", text: string) => void;
@@ -71,11 +72,12 @@ function briefToText(brief: ResearchBriefView | null, topic: string, rawText: st
 
 export function WritingResearchPanel({
   writingId,
+  initialTopic,
   onRunModel,
   onNotice,
   onUseBrief,
 }: WritingResearchPanelProps) {
-  const [topic, setTopic] = useState("");
+  const [topic, setTopic] = useState(initialTopic ?? "");
   const [queries, setQueries] = useState<string[]>([]);
   const [planBusy, setPlanBusy] = useState(false);
   const [searchBusy, setSearchBusy] = useState(false);
@@ -106,6 +108,12 @@ export function WritingResearchPanel({
     setRawBrief(null);
     setSaving(false);
   }, [writingId]);
+
+  useEffect(() => {
+    if (initialTopic && initialTopic.trim()) {
+      setTopic(initialTopic.trim());
+    }
+  }, [initialTopic]);
 
   const selectedCount = sources.filter((source) => source.selected).length;
   const busy = planBusy || searchBusy || briefBusy;

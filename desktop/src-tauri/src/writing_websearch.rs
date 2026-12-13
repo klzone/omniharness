@@ -192,11 +192,33 @@ fn run_cli(
     Ok(String::from_utf8_lossy(&stdout).to_string())
 }
 
+const LOW_QUALITY_HOSTS: &[&str] = &[
+    "zhidao.baidu.com",
+    "m.zhidao.baidu.com",
+    "wenwen.sogou.com",
+    "iask.sina.com.cn",
+    "wenda.so.com",
+    "qb.zuoyebang.com",
+];
+
+fn is_low_quality_url(url: &str) -> bool {
+    let lower = url.trim().to_ascii_lowercase();
+    let without_scheme = lower
+        .strip_prefix("https://")
+        .or_else(|| lower.strip_prefix("http://"))
+        .unwrap_or(&lower);
+    let host = without_scheme.split('/').next().unwrap_or("");
+    LOW_QUALITY_HOSTS
+        .iter()
+        .any(|blocked| host == *blocked || host.ends_with(&format!(".{blocked}")))
+}
+
 /// 解析 CLI 的 Markdown 输出。每个结果块形如：
 /// `### 1. 标题` + `- **URL**: …` + `- 摘要… date: Oct 17, 2022`。
-/// 末尾的 request_id YAML 块与空行忽略；没有结果块时把首行当说明返回。
+/// 末尾的 request_id YAML 块与空行忽略；低质问答垃圾站默认过滤；没有结果块时把首行当说明返回。
 pub fn parse_search_output(text: &str) -> (Vec<WebSearchItem>, Option<String>) {
     let mut items = Vec::new();
+    let mut filtered_low_quality = 0usize;
     for block in text.split("### ").skip(1) {
         let mut lines = block.lines();
         let head = lines.next().unwrap_or("").trim();
@@ -211,9 +233,14 @@ pub fn parse_search_output(text: &str) -> (Vec<WebSearchItem>, Option<String>) {
         let mut url = String::new();
         let mut snippet_parts: Vec<String> = Vec::new();
         let mut date: Option<String> = None;
+        let mut in_fence = false;
         for raw in lines {
             let line = raw.trim();
-            if line.is_empty() {
+            if line.starts_with("```") {
+                in_fence = !in_fence;
+                continue;
+            }
+            if in_fence || line.is_empty() || line.starts_with("request_id:") {
                 continue;
             }
             let body = line.strip_prefix("- ").unwrap_or(line).trim();
@@ -243,6 +270,10 @@ pub fn parse_search_output(text: &str) -> (Vec<WebSearchItem>, Option<String>) {
         if url.is_empty() && snippet.is_empty() {
             continue;
         }
+        if is_low_quality_url(&url) {
+            filtered_low_quality += 1;
+            continue;
+        }
         items.push(WebSearchItem {
             title: title.to_string(),
             url,
@@ -254,13 +285,21 @@ pub fn parse_search_output(text: &str) -> (Vec<WebSearchItem>, Option<String>) {
         }
     }
     let note = if items.is_empty() {
-        Some(
-            text.trim()
-                .lines()
-                .next()
-                .unwrap_or("没有检索到结果。")
-                .to_string(),
-        )
+        if filtered_low_quality > 0 {
+            Some(format!(
+                "已过滤 {filtered_low_quality} 条低质问答/水贴结果。建议改用 2–5 个更具体的事件或产品关键词重搜。"
+            ))
+        } else {
+            Some(
+                text.trim()
+                    .lines()
+                    .next()
+                    .unwrap_or("没有检索到结果。")
+                    .to_string(),
+            )
+        }
+    } else if filtered_low_quality > 0 {
+        Some(format!("已自动过滤 {filtered_low_quality} 条低质问答结果。"))
     } else {
         None
     };
@@ -748,5 +787,27 @@ mod tests {
         let plain = parse_extract_output("直接打印的正文").unwrap();
         assert_eq!(plain.content, "直接打印的正文");
         assert!(plain.title.is_none());
+    }
+
+    #[test]
+    fn parse_search_strips_yaml_request_id_and_filters_low_quality_qa() {
+        let raw = "\
+### 1. 留学签证翻译求助
+- **URL**: https://zhidao.baidu.com/question/34705115.html
+- 老师您好，办理签证需要一段时间。
+
+### 2. 2026年12月大模型发布汇总
+- **URL**: https://example.com/ai-2026-12
+- 梳理 2026 年 12 月主流大模型与 Agent 框架更新。 date: Dec 12, 2026
+```yaml
+request_id: 5c4546bfd0ab4318981f9b66c79cd0a8
+```
+";
+        let (items, note) = parse_search_output(raw);
+        assert_eq!(items.len(), 1);
+        assert_eq!(items[0].title, "2026年12月大模型发布汇总");
+        assert!(!items[0].snippet.contains("request_id"));
+        assert!(!items[0].snippet.contains("```"));
+        assert!(note.as_deref().unwrap_or("").contains("过滤 1 条"));
     }
 }

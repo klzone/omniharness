@@ -413,8 +413,12 @@ export function WritingAssistantRail({
   const [run, setRun] = useState<{ label: string; seconds: number; stopping: boolean } | null>(null);
   const [results, setResults] = useState<ResultCard[]>([]);
   const [resultsQuery, setResultsQuery] = useState("");
+  const [resultsQueryInput, setResultsQueryInput] = useState("");
+  const [resultsKind, setResultsKind] = useState<ResultKind>("web");
+  const [resultsNote, setResultsNote] = useState<string | null>(null);
   const [resultsBusy, setResultsBusy] = useState<ResultKind | null>(null);
   const [resultsError, setResultsError] = useState<string | null>(null);
+  const [researchTopicSeed, setResearchTopicSeed] = useState("");
   const [adopting, setAdopting] = useState<string | null>(null);
   const [issues, setIssues] = useState<WritingConsistencyIssue[] | null>(null);
   const [issuesLoading, setIssuesLoading] = useState(false);
@@ -777,10 +781,10 @@ export function WritingAssistantRail({
     originId = writingId,
   ) {
     if (writingIdRef.current !== originId) return;
-    const query =
+    const actionQuery =
       keywordsParam(action.params) ||
-      strParam(action.params, ["query", "keyword", "topic", "text"]) ||
-      userText.slice(0, 80);
+      strParam(action.params, ["query", "keyword", "topic", "text"]);
+    const query = actionQuery || userText.slice(0, 80);
     const sectionNoForAction = numParam(action.params, ["section_no", "sectionNo"]) ?? sectionNo ?? 1;
     switch (action.name) {
       case "search_knowledge":
@@ -792,9 +796,23 @@ export function WritingAssistantRail({
       case "search_tasks":
         await runSearch("task", query);
         return;
-      case "search_web":
-        await runSearch("web", query);
+      case "search_web": {
+        const cleanWebQuery = actionQuery?.trim() ?? "";
+        const looksConversational =
+          cleanWebQuery.length > 48 ||
+          /[？?！!]/.test(cleanWebQuery) ||
+          /我让你|干嘛|根据我的上下文|帮我找/.test(cleanWebQuery);
+        if (!cleanWebQuery || looksConversational) {
+          setTab("materials");
+          setResultsKind("web");
+          setResultsError(
+            "检索词过长或包含口语内容，已拦截直搜。请在下方输入 2–5 个核心关键词重搜，或点「深度研究」由 AI 先规划多条检索词。",
+          );
+          return;
+        }
+        await runSearch("web", cleanWebQuery);
         return;
+      }
       case "save_material":
         await saveMaterialFromAction(action.params, userText);
         return;
@@ -818,11 +836,19 @@ export function WritingAssistantRail({
 
   async function runSearch(kind: ResultKind, query: string) {
     if (resultsBusy) return;
+    const trimmed = query.trim();
+    if (!trimmed && kind === "web") {
+      setResultsError("请先输入 2–5 个检索关键词。");
+      return;
+    }
     const originId = writingId;
     setTab("materials");
-    setResultsQuery(query);
+    setResultsKind(kind);
+    setResultsQuery(trimmed);
+    setResultsQueryInput(trimmed);
     setResultsBusy(kind);
     setResultsError(null);
+    setResultsNote(null);
     setBrief(null);
     try {
       if (kind === "knowledge") {
@@ -871,7 +897,7 @@ export function WritingAssistantRail({
         }));
         setResults(cards);
       } else if (kind === "web") {
-        const data = await shell.writingWebSearch({ query, max_results: 8 });
+        const data = await shell.writingWebSearch({ query: trimmed, max_results: 8 });
         if (writingIdRef.current !== originId) return;
         const cards = data.items.map((item, index): ResultCard => ({
           key: "web-" + (item.url || item.title) + "-" + index,
@@ -883,6 +909,7 @@ export function WritingAssistantRail({
           url: item.url,
         }));
         setResults(cards);
+        setResultsNote(data.note ?? null);
       } else {
         const data = await shell.writingCollectMaterials({ writing_id: writingId });
         if (writingIdRef.current !== originId) return;
@@ -1124,7 +1151,19 @@ export function WritingAssistantRail({
           adopt_material_ids: [created.material_id],
         });
       } else if (card.kind === "web") {
-        const body = card.summary || card.title;
+        let body = card.summary || card.title;
+        let extracted = false;
+        if (card.url) {
+          try {
+            const page = await shell.writingWebExtract(card.url);
+            if (page.text && page.text.trim().length > body.length) {
+              body = page.text.trim().slice(0, 16_000);
+              extracted = true;
+            }
+          } catch {
+            // 正文抓取失败时回退摘要，不阻断入库。
+          }
+        }
         const created = await shell.materialCreate({
           title: card.title.slice(0, 200),
           content: body,
@@ -1132,7 +1171,7 @@ export function WritingAssistantRail({
           source_type: "user",
           source_quote: body.slice(0, 2000),
           source_location: card.url ?? "联网检索",
-          tags: ["联网检索"],
+          tags: [extracted ? "联网正文" : "联网检索"],
         });
         await shell.materialReview(created.material_id, "confirm", "助手资料一次采纳");
         await shell.writingSelectMaterials({
@@ -1193,7 +1232,17 @@ export function WritingAssistantRail({
         stage: "synthesize",
       });
       if (writingIdRef.current !== originId) return;
-      const raw = await modelCall(prompt.prompt, "整理研究简报");
+      const resultBlock = results
+        .map((card, index) => {
+          const id = `R${index + 1}`;
+          const meta = [card.source, card.date, card.url].filter(Boolean).join(" · ");
+          return `### [${id}] ${card.title}\n${meta ? `来源：${meta}\n` : ""}${card.summary}`;
+        })
+        .join("\n\n");
+      const composedPrompt = resultBlock
+        ? `${prompt.prompt}\n\n## 本轮刚检索到的候选条目（未入库前仅供本次简报综合，引用请标 [R1] 等编号）\n\n${resultBlock}`
+        : prompt.prompt;
+      const raw = await modelCall(composedPrompt, "整理研究简报");
       if (writingIdRef.current !== originId) return;
       const applied: WritingResearchApplied = await shell.writingResearchApply(raw);
       if (writingIdRef.current !== originId) return;
@@ -1579,10 +1628,21 @@ export function WritingAssistantRail({
             <div className="wd-assist-panel" data-writing-assistant-panel="materials">
               <div className="wd-assist-panel-head">
                 <strong>检索结果</strong>
-                {resultsQuery ? <span className="truncate">“{resultsQuery}”</span> : null}
                 <button
                   type="button"
                   className="wr-text-button ml-auto"
+                  onClick={() => {
+                    setResearchTopicSeed(
+                      resultsQueryInput.trim() || resultsQuery || sectionHeading || "",
+                    );
+                    setTab("research");
+                  }}
+                >
+                  深度研究
+                </button>
+                <button
+                  type="button"
+                  className="wr-text-button"
                   disabled={briefBusy || results.length === 0}
                   onClick={() => void makeBrief()}
                   data-writing-research-brief=""
@@ -1590,6 +1650,31 @@ export function WritingAssistantRail({
                   {briefBusy ? "整理中…" : "研究简报"}
                 </button>
               </div>
+              <form
+                className="mt-2 flex items-center gap-1.5"
+                onSubmit={(event) => {
+                  event.preventDefault();
+                  void runSearch(resultsKind, resultsQueryInput);
+                }}
+              >
+                <input
+                  type="text"
+                  value={resultsQueryInput}
+                  onChange={(event) => setResultsQueryInput(event.target.value)}
+                  placeholder="输入 2–5 个核心关键词（如：2026年12月 大模型 Agent 发布）"
+                  className="min-w-0 flex-1 rounded-lg border border-outline-variant/50 bg-white px-2.5 py-1 text-[11.5px] text-on-surface focus:outline-none focus:ring-1 focus:ring-primary/30"
+                  data-writing-assistant-search-input=""
+                />
+                <button
+                  type="submit"
+                  disabled={Boolean(resultsBusy)}
+                  className="wr-text-button shrink-0"
+                  data-writing-assistant-search-run=""
+                >
+                  {resultsBusy ? "检索中…" : "重搜"}
+                </button>
+              </form>
+              {resultsNote ? <p className="mt-1.5 text-[11px] text-outline">{resultsNote}</p> : null}
               {resultsBusy ? <p className="wd-assist-empty">正在检索…</p> : null}
               {resultsError ? <p className="wd-assist-error">{resultsError}</p> : null}
               {!resultsBusy && results.length === 0 && !resultsError ? (
@@ -1643,6 +1728,7 @@ export function WritingAssistantRail({
           {tab === "research" ? (
             <WritingResearchPanel
               writingId={writingId}
+              initialTopic={researchTopicSeed}
               onRunModel={modelCall}
               onNotice={onNotice}
               onUseBrief={(text) => {
