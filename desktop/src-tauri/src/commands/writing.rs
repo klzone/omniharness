@@ -2277,3 +2277,21 @@ pub(crate) fn writing_knowledge_feedback(
         offset,
     )
 }
+
+/// 删除写作任务（OD-WT-601 生命周期收尾）：移到 work/.trash/写作/，不改写字节。
+/// 仅删除用户显式确认的条目；已归档任务同样可删（回收目录保留全部内容）。
+#[tauri::command(async)]
+pub(crate) fn writing_delete(
+    state: State<'_, SharedHost>,
+    writing_id: String,
+) -> Result<serde_json::Value, String> {
+    let root = work_root(&state)?;
+    let policy = current_rule_policy(&state)?;
+    let (masked_id, _) = gate_user_text(&writing_id, &policy, "写作任务编号")?;
+    let trashed = writing_store::delete_writing_task(&root, &masked_id, task_shell::now_secs())?;
+    Ok(serde_json::json!({
+        "ok": true,
+        "writing_id": masked_id,
+        "trashed_to": trashed,
+    }))
+}

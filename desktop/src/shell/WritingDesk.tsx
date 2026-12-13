@@ -20,6 +20,7 @@ import type {
 } from "../types";
 import { ModelPicker, type ModelRouteGroup } from "./ModelPicker";
 import { WritingArchivePanel } from "./WritingArchivePanel";
+import { Icon } from "../components/Icon";
 import { ConfirmDialog } from "./ConfirmDialog";
 import { WritingCollectPanel } from "./WritingCollectPanel";
 import { WritingExportPanel } from "./WritingExportPanel";
@@ -165,6 +166,8 @@ export function WritingDesk({
   const [quickBusy, setQuickBusy] = useState(false);
   const [quickError, setQuickError] = useState<string | null>(null);
   const [finishExportOpen, setFinishExportOpen] = useState(false);
+  const [deleteTarget, setDeleteTarget] = useState<WritingTask | null>(null);
+  const [deleteBusy, setDeleteBusy] = useState(false);
   const [finishing, setFinishing] = useState(false);
   const [exportTick, setExportTick] = useState(0);
   const [seedPrompt, setSeedPrompt] = useState<{ text: string; nonce: number } | null>(null);
@@ -730,6 +733,21 @@ export function WritingDesk({
   function openLibrary(tab: LibraryTab) {
     setPrefillRequirement("");
     setDrawer({ kind: "library", tab });
+  }
+
+  async function deleteWriting(target: WritingTask) {
+    setDeleteBusy(true);
+    try {
+      await shell.writingDelete(target.writing_id);
+      setTasks((previous) => previous.filter((item) => item.writing_id !== target.writing_id));
+      setTask((current) => (current?.writing_id === target.writing_id ? null : current));
+      setDeleteTarget(null);
+      setNotice({ kind: "ok", text: "已移入写作回收目录（work/.trash/写作/），可手动找回。" });
+    } catch (error) {
+      setNotice({ kind: "err", text: "删除失败：" + errText(error) });
+    } finally {
+      setDeleteBusy(false);
+    }
   }
 
   async function selectTask(writingIdToOpen: string) {
@@ -2069,23 +2087,32 @@ export function WritingDesk({
                   .map((item) => {
                     const preview = shelfPreviews[item.writing_id];
                     return (
-                      <button
-                        key={item.writing_id}
-                        type="button"
-                        className="wd-shelf-card"
-                        onClick={() => void selectTask(item.writing_id)}
-                        data-writing-shelf-card={item.writing_id}
-                      >
-                        <span className="wd-shelf-title">{item.title}</span>
-                        <span className="wd-shelf-excerpt">
-                          {preview?.excerpt || "还没有开头，打开写第一句。"}
-                        </span>
-                        <span className="wd-shelf-meta">
-                          {preview?.words ? preview.words + " 字 · " : ""}
-                          {relativeTime(item.updated_at)}
-                          {item.quick_start ? null : " · " + item.status}
-                        </span>
-                      </button>
+                      <div key={item.writing_id} className="wd-shelf-card-wrap" data-writing-shelf-card={item.writing_id}>
+                        <button
+                          type="button"
+                          className="wd-shelf-card"
+                          onClick={() => void selectTask(item.writing_id)}
+                        >
+                          <span className="wd-shelf-title">{item.title}</span>
+                          <span className="wd-shelf-excerpt">
+                            {preview?.excerpt || "还没有开头，打开写第一句。"}
+                          </span>
+                          <span className="wd-shelf-meta">
+                            {preview?.words ? preview.words + " 字 · " : ""}
+                            {relativeTime(item.updated_at)}
+                            {item.quick_start ? null : " · " + item.status}
+                          </span>
+                        </button>
+                        <button
+                          type="button"
+                          className="wd-shelf-delete"
+                          aria-label={"删除 " + item.title}
+                          data-hover-hint="移入写作回收目录（work/.trash/写作/），可手动找回"
+                          onClick={() => setDeleteTarget(item)}
+                        >
+                          <Icon name="trash" className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
                     );
                   })}
               </div>
@@ -2734,6 +2761,16 @@ export function WritingDesk({
         onToggleMode={toggleWritingMode}
         modelSlot={writingMode === "light" ? modelChip(true) : null}
         reading={readingMinutes(wordCount)}
+      />
+
+      <ConfirmDialog
+        open={deleteTarget !== null}
+        title="删除这份稿件？"
+        description={deleteTarget ? "「" + deleteTarget.title + "」会移入写作回收目录（work/.trash/写作/），原文件内容保留，可手动找回。" : ""}
+        confirmLabel={deleteBusy ? "正在删除…" : "删除"}
+        onConfirm={() => { if (deleteTarget) void deleteWriting(deleteTarget); }}
+        onCancel={() => setDeleteTarget(null)}
+        testId="writing-delete-confirm"
       />
 
       <ConfirmDialog

@@ -8690,6 +8690,36 @@ button.wr-backlink:hover {
   gap: 12px;
 }
 
+.wd-shelf-card-wrap {
+  position: relative;
+  min-width: 0;
+}
+
+.wd-shelf-delete {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 26px;
+  border-radius: 8px;
+  color: var(--od-neu-ink-3);
+  opacity: 0;
+  transition: opacity 140ms ease, background 140ms ease, color 140ms ease;
+}
+
+.wd-shelf-card-wrap:hover .wd-shelf-delete,
+.wd-shelf-delete:focus-visible {
+  opacity: 1;
+}
+
+.wd-shelf-delete:hover {
+  background: var(--od-neu-surface-high);
+  color: var(--color-error);
+}
+
 .wd-shelf-card {
   display: flex;
   min-height: 136px;
@@ -9086,7 +9116,7 @@ button.wr-backlink:hover {
 }
 
 @media (max-width: 1320px) {
-  .wd-canvas-shell.is-outline-collapsed {
+  .wd-canvas-shell.is-outline-collapsed:not(.is-writing-light) {
     grid-template-columns: 52px minmax(0, 1fr) 320px;
   }
 
@@ -9100,6 +9130,15 @@ button.wr-backlink:hover {
 }
 
 @media (max-width: 1180px) {
+  /* 轻写作在 1180 以下保留双列：正文 + 280px 助手。 */
+  .wd-canvas-shell.is-writing-light {
+    grid-template-columns: minmax(0, 1fr) 280px;
+  }
+
+  .wd-canvas-shell.is-writing-light.is-assistant-collapsed {
+    grid-template-columns: minmax(0, 1fr) 52px;
+  }
+
   .wd-canvas-shell,
   .wd-canvas-shell.is-assistant-collapsed {
     grid-template-columns: 224px minmax(0, 1fr);
@@ -9119,7 +9158,7 @@ button.wr-backlink:hover {
 }
 
 @media (max-width: 980px) {
-  .wd-canvas-shell,
+  .wd-canvas-shell:not(.is-writing-light),
   .wd-canvas-shell.is-outline-collapsed,
   .wd-canvas-shell.is-assistant-collapsed,
   .wd-canvas-shell.is-outline-collapsed.is-assistant-collapsed {

@@ -835,6 +835,7 @@ pub fn run() {
             commands::writing::writing_records_query,
             commands::writing::writing_export,
             commands::writing::writing_archive,
+            commands::writing::writing_delete,
             commands::writing::writing_knowledge_feedback,
             commands::writing::writing_think,
             commands::writing::writing_think_apply,

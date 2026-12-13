@@ -3066,6 +3066,18 @@ export const shell = {
   },
 
   /**
+   * 删除写作任务：移到 work/.trash/写作/（原文件字节保留，可手动找回）。
+   * 只删用户显式确认的条目；列表随后重读即不再出现。
+   */
+  writingDelete(writingId: string): Promise<{ ok: boolean; writing_id: string; trashed_to: string }> {
+    return invoke<{ ok: boolean; writing_id: string; trashed_to: string }>("writing_delete", {
+      writingId,
+    }).catch((e) => {
+      throw new Error(normalizeError(e));
+    });
+  },
+
+  /**
    * 知识回流（OD-WT-614）：只提交用户勾选内容，进既有 raw 收件待审队列；
    * 不自动生成知识条目，也不自动定稿。
    */
