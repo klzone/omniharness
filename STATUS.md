@@ -1,5 +1,11 @@
 # 执行状态
 
+## 0.2.84：写作流程 Phase 1（Gemini 协作）（2026-12-13）
+
+- **改动（file fact，3 commit，均已推送）：** `207ddfeb62` 联网检索查询/过滤加固 + 结果接入研究简报 + 保存提取全文；`3246634a96` 模型输出尾部杂字符时提取首个平衡 JSON（新增 2 个测试）；`13c1b19f0a` 研究/搭档素材自动采纳、大纲报错如实显示、一键简报转大纲。
+- **验证（script，stash 未提交改动后在干净已提交代码上实际执行）：** `npm run build` 通过（首屏 686 kB）；`node --test` 161/161；`cargo check` 0 warning；`cargo test --lib` 1566/1566。
+- **边界：** 用户工作区的另一批未提交清理改动（WritingStudio/WorkRecordLibrary/python 死代码）不属写作流程，未进本版。
+
 ## 0.2.83：CodeGraph 循环依赖清零（2026-12-13）
 
 - **依据（script）：** `codegraph cycles` 扫出 7 组 23 文件循环导入（3 组 TS 为 0.2.81 拆分引入，4 组 Rust 存量）。
