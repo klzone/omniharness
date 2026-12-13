@@ -19,6 +19,10 @@ export interface WritingResearchPanelProps {
   onNotice: (kind: "ok" | "err", text: string) => void;
   /** 把简报带回助手对话，由用户决定是否拟大纲或改正文。 */
   onUseBrief: (text: string) => void;
+  /** 简报入本稿素材包后刷新写作台数据。 */
+  onRefreshWriting?: () => void;
+  /** 简报存入并采纳进本稿后，直接触发大纲生成。 */
+  onSaveAndGenerateOutline?: () => Promise<void> | void;
 }
 
 interface SourceItem extends WritingWebSearchItem {
@@ -76,6 +80,8 @@ export function WritingResearchPanel({
   onRunModel,
   onNotice,
   onUseBrief,
+  onRefreshWriting,
+  onSaveAndGenerateOutline,
 }: WritingResearchPanelProps) {
   const [topic, setTopic] = useState(initialTopic ?? "");
   const [queries, setQueries] = useState<string[]>([]);
@@ -272,11 +278,11 @@ export function WritingResearchPanel({
     [brief, rawBrief, topic],
   );
 
-  async function saveAsMaterial() {
+  async function saveAsMaterial(andGenerateOutline = false) {
     if (!briefText.trim() || saving) return;
     setSaving(true);
     try {
-      await shell.materialCreate({
+      const created = await shell.materialCreate({
         title: (topic.trim() || "专题研究").slice(0, 80) + " · 研究简报",
         content: briefText,
         material_type: "工作事实",
@@ -286,9 +292,20 @@ export function WritingResearchPanel({
         event_date: new Date().toISOString().slice(0, 10),
         tags: ["专题研究"],
       });
-      onNotice("ok", "研究简报已存为素材，状态待审核；确认后可采纳进本次素材包。");
+      await shell.materialReview(created.material_id, "confirm", "研究简报一键入本稿");
+      await shell.writingSelectMaterials({
+        writing_id: writingId,
+        adopt_material_ids: [created.material_id],
+      });
+      onRefreshWriting?.();
+      if (andGenerateOutline && onSaveAndGenerateOutline) {
+        onNotice("ok", "研究简报已加入本稿资料，正在为你生成大纲…");
+        await onSaveAndGenerateOutline();
+      } else {
+        onNotice("ok", "研究简报已存入并采纳进本稿资料，无需再去素材库审核。");
+      }
     } catch (error) {
-      onNotice("err", "存为素材失败：" + errText(error));
+      onNotice("err", "存为本稿资料失败：" + errText(error));
     } finally {
       setSaving(false);
     }
@@ -487,14 +504,25 @@ export function WritingResearchPanel({
             <p>{rawBrief}</p>
           )}
           <div className="wd-research-actions">
+            {onSaveAndGenerateOutline ? (
+              <button
+                type="button"
+                className="wr-primary-button"
+                disabled={saving}
+                onClick={() => void saveAsMaterial(true)}
+                data-writing-research-save-outline=""
+              >
+                {saving ? "处理中…" : "存入本稿并生成大纲"}
+              </button>
+            ) : null}
             <button
               type="button"
-              className="wr-primary-button"
+              className={onSaveAndGenerateOutline ? "wr-ghost-button" : "wr-primary-button"}
               disabled={saving}
-              onClick={() => void saveAsMaterial()}
+              onClick={() => void saveAsMaterial(false)}
               data-writing-research-save=""
             >
-              {saving ? "保存中…" : "存为素材"}
+              {saving ? "保存中…" : "仅存入本稿资料"}
             </button>
             <button
               type="button"
@@ -502,7 +530,7 @@ export function WritingResearchPanel({
               onClick={() => onUseBrief(briefText)}
               data-writing-research-use=""
             >
-              去写大纲 / 正文
+              带入对话讨论
             </button>
           </div>
         </div>

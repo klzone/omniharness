@@ -167,11 +167,49 @@ function stripFence(text: string): string {
   return fenced ? fenced[1].trim() : trimmed;
 }
 
+function extractFirstBalancedObject(text: string): string | null {
+  const start = text.indexOf("{");
+  if (start < 0) return null;
+  let depth = 0;
+  let inString = false;
+  let escaped = false;
+  for (let i = start; i < text.length; i += 1) {
+    const ch = text[i];
+    if (inString) {
+      if (escaped) {
+        escaped = false;
+      } else if (ch === "\\") {
+        escaped = true;
+      } else if (ch === '"') {
+        inString = false;
+      }
+      continue;
+    }
+    if (ch === '"') {
+      inString = true;
+    } else if (ch === "{") {
+      depth += 1;
+    } else if (ch === "}") {
+      depth -= 1;
+      if (depth === 0) return text.slice(start, i + 1);
+    }
+  }
+  return null;
+}
+
 function parseJsonLoose(text: string): unknown {
   const body = stripFence(text);
   try {
     return JSON.parse(body);
   } catch {
+    const balanced = extractFirstBalancedObject(body);
+    if (balanced) {
+      try {
+        return JSON.parse(balanced);
+      } catch {
+        // 继续尝试外层截取兜底
+      }
+    }
     const start = body.indexOf("{");
     const end = body.lastIndexOf("}");
     if (start >= 0 && end > start) return JSON.parse(body.slice(start, end + 1));
@@ -258,9 +296,10 @@ function parseOutlineResult(text: string): WritingOutline {
   }
   const obj = raw as Record<string, unknown>;
   if (typeof obj.title !== "string" || !obj.title.trim()) throw new Error("大纲缺少标题。");
-  if (typeof obj.writing_purpose !== "string" || !obj.writing_purpose.trim()) {
-    throw new Error("大纲缺少写作目的。");
-  }
+  const purpose =
+    typeof obj.writing_purpose === "string" && obj.writing_purpose.trim()
+      ? obj.writing_purpose.trim()
+      : obj.title.trim();
   if (!Array.isArray(obj.sections) || obj.sections.length === 0) {
     throw new Error("大纲 sections 不能为空。");
   }
@@ -272,9 +311,10 @@ function parseOutlineResult(text: string): WritingOutline {
     if (typeof section.heading !== "string" || !section.heading.trim()) {
       throw new Error("大纲第 " + (index + 1) + " 章缺少标题。");
     }
-    if (typeof section.focus !== "string" || !section.focus.trim()) {
-      throw new Error("大纲第 " + (index + 1) + " 章缺少写作重点。");
-    }
+    const focus =
+      typeof section.focus === "string" && section.focus.trim()
+        ? section.focus.trim()
+        : section.heading.trim();
     const no =
       typeof section.no === "number" && Number.isInteger(section.no) && section.no > 0
         ? section.no
@@ -287,7 +327,7 @@ function parseOutlineResult(text: string): WritingOutline {
       no,
       heading: section.heading.trim(),
       sub_headings: stringList(section.sub_headings),
-      focus: section.focus.trim(),
+      focus,
       material_ids: stringList(section.material_ids),
       knowledge_ids: stringList(section.knowledge_ids),
       inherit_materials: true,
@@ -296,7 +336,7 @@ function parseOutlineResult(text: string): WritingOutline {
   });
   return {
     title: obj.title.trim(),
-    writing_purpose: obj.writing_purpose.trim(),
+    writing_purpose: purpose,
     core_points: stringList(obj.core_points),
     sections,
   };
@@ -410,6 +450,8 @@ export function WritingAssistantRail({
   const [degraded, setDegraded] = useState(false);
   const [input, setInput] = useState("");
   const [turn, setTurn] = useState<Turn | null>(null);
+  const [actionStatus, setActionStatus] = useState<string | null>(null);
+  const [actionError, setActionError] = useState<string | null>(null);
   const [run, setRun] = useState<{ label: string; seconds: number; stopping: boolean } | null>(null);
   const [results, setResults] = useState<ResultCard[]>([]);
   const [resultsQuery, setResultsQuery] = useState("");
@@ -668,6 +710,8 @@ export function WritingAssistantRail({
     const originId = writingId;
     busyRef.current = true;
     if (textOverride === undefined) setInput("");
+    setActionError(null);
+    setActionStatus(null);
     setTurn({ user: text, reply: "", actionName: null, error: null });
     try {
       const prepared = await shell.writingAssistantPrompt({
@@ -939,11 +983,14 @@ export function WritingAssistantRail({
 
   async function saveMaterialFromAction(params: Record<string, unknown>, userText: string) {
     const materialId = strParam(params, ["material_id", "materialId"]);
+    setActionError(null);
+    setActionStatus("正在将素材加入本稿资料…");
     try {
+      let createdId: string;
       if (materialId) {
         const detail = await shell.materialGet(materialId);
         const material = detail.material;
-        await shell.materialCreate({
+        const created = await shell.materialCreate({
           title: material.title.slice(0, 200),
           content: material.content,
           material_type: material.material_type,
@@ -953,10 +1000,11 @@ export function WritingAssistantRail({
           event_date: material.event_date,
           tags: [...material.tags, "助手转存"],
         });
+        createdId = created.material_id;
       } else {
         const title = strParam(params, ["title", "name"]) || userText.slice(0, 40) || "助手摘记";
         const content = strParam(params, ["content", "body", "text"]) || userText;
-        await shell.materialCreate({
+        const created = await shell.materialCreate({
           title: title.slice(0, 200),
           content,
           material_type: guessMaterialType(title + " " + content.slice(0, 200)),
@@ -965,21 +1013,33 @@ export function WritingAssistantRail({
           source_location: "写作助手对话",
           tags: ["助手摘记"],
         });
+        createdId = created.material_id;
       }
-      onNotice("ok", "已存入素材库，状态待审核；确认后才能采纳进本次素材包。");
+      await shell.materialReview(createdId, "confirm", "助手摘记一键入本稿");
+      await shell.writingSelectMaterials({
+        writing_id: writingId,
+        adopt_material_ids: [createdId],
+      });
+      onRefreshWriting();
+      onNotice("ok", "已存入并采纳进本稿资料，无需再去素材库审核。");
       setTurn((previous) =>
         previous
-          ? { ...previous, error: null, actionName: "save_material · 待审核" }
+          ? { ...previous, error: null, actionName: "save_material · 已入本稿" }
           : previous,
       );
     } catch (error) {
       const message = errText(error);
+      setActionError("保存素材失败：" + message);
       setTurn((previous) => (previous ? { ...previous, error: message } : previous));
+    } finally {
+      setActionStatus(null);
     }
   }
 
   async function generateOutline() {
     const originId = writingId;
+    setActionError(null);
+    setActionStatus("正在根据本稿资料生成大纲…");
     try {
       const prompt = await shell.writingOutlineGenerate({ writing_id: writingId });
       if (writingIdRef.current !== originId) return;
@@ -990,9 +1050,13 @@ export function WritingAssistantRail({
       setTurn((previous) =>
         previous ? { ...previous, actionName: "generate_outline · 已生成" } : previous,
       );
+      onNotice("ok", "大纲已生成，请在下方点击「用作大纲」。");
     } catch (error) {
       const message = errText(error);
+      setActionError("生成大纲失败：" + message);
       setTurn((previous) => (previous ? { ...previous, error: message } : previous));
+    } finally {
+      if (writingIdRef.current === originId) setActionStatus(null);
     }
   }
 
@@ -1018,6 +1082,8 @@ export function WritingAssistantRail({
 
   async function generateSection(sectionNoToUse: number) {
     const originId = writingId;
+    setActionError(null);
+    setActionStatus("正在生成第 " + sectionNoToUse + " 章正文…");
     try {
       const prompt = await shell.writingSectionGenerate({
         writing_id: writingId,
@@ -1034,12 +1100,19 @@ export function WritingAssistantRail({
       }
       onApplySection(sectionNoToUse, content);
       onNotice("ok", "第 " + sectionNoToUse + " 章正文已写入草稿，可继续修改或提交版本。");
-      setTurn((previous) =>
-        previous ? { ...previous, actionName: "generate_section · 已写入草稿" } : previous,
+      setTurn((previousTurn) =>
+        previousTurn
+          ? { ...previousTurn, actionName: "generate_section · 已写入草稿" }
+          : previousTurn,
       );
     } catch (error) {
       const message = errText(error);
-      setTurn((previous) => (previous ? { ...previous, error: message } : previous));
+      setActionError("生成第 " + sectionNoToUse + " 章失败：" + message);
+      setTurn((previousTurn) =>
+        previousTurn ? { ...previousTurn, error: message } : previousTurn,
+      );
+    } finally {
+      if (writingIdRef.current === originId) setActionStatus(null);
     }
   }
 
@@ -1494,6 +1567,18 @@ export function WritingAssistantRail({
                 ) : null}
               </div>
 
+              {actionStatus ? (
+                <p className="wd-assist-empty" role="status" data-writing-assistant-action-status="">
+                  {actionStatus}
+                </p>
+              ) : null}
+
+              {actionError ? (
+                <p className="wd-assist-error" role="alert" data-writing-assistant-action-error="">
+                  {actionError}
+                </p>
+              ) : null}
+
               {outlinePreview ? (
                 <div className="wd-assist-preview" data-writing-assistant-outline-preview="">
                   <div className="wd-assist-preview-head">
@@ -1731,6 +1816,11 @@ export function WritingAssistantRail({
               initialTopic={researchTopicSeed}
               onRunModel={modelCall}
               onNotice={onNotice}
+              onRefreshWriting={onRefreshWriting}
+              onSaveAndGenerateOutline={async () => {
+                setTab("chat");
+                await generateOutline();
+              }}
               onUseBrief={(text) => {
                 setInput("请根据以下研究简报，先拟一个写作大纲。\n\n" + text);
                 setTab("chat");
