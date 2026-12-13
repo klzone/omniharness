@@ -6,8 +6,20 @@ use std::time::Duration;
 use tauri::{AppHandle, Manager, State};
 
 use crate::{
-    dsh_settings, engine_supervisor, external_open, model_routes, model_settings, route_classifier,
-    settings, stop_engine, sync_model_overlay, thread_store, HostSnapshot, SharedHost,
+    dsh_settings,
+    engine_supervisor,
+    external_open,
+    model_routes,
+    model_settings,
+    route_classifier,
+    settings,
+    thread_store,
+};
+use crate::host_runtime::{
+    HostSnapshot,
+    SharedHost,
+    stop_engine,
+    sync_model_overlay,
 };
 
 

@@ -4,13 +4,43 @@ use serde::Deserialize;
 use tauri::State;
 
 use crate::{
-    add_counts, configured_vault_root, current_rule_policy, document_store, export_engine,
-    fact_check, gate_user_text, knowledge_examples, knowledge_ingest, knowledge_quality,
-    knowledge_vault, material_store, profile_rules, task_shell, vault_archive, work_root,
-    worklog_offset_minutes, worklog_records, writing_assistant, writing_collect, writing_draft,
-    writing_outline, writing_parse, writing_records, writing_research, writing_review,
-    writing_section, writing_store, writing_think, writing_websearch, EngineConfig, SharedHost,
+    document_store,
+    export_engine,
+    fact_check,
+    knowledge_examples,
+    knowledge_ingest,
+    knowledge_quality,
+    knowledge_vault,
+    material_store,
+    profile_rules,
+    task_shell,
+    vault_archive,
+    worklog_records,
+    writing_assistant,
+    writing_collect,
+    writing_draft,
+    writing_outline,
+    writing_parse,
+    writing_records,
+    writing_research,
+    writing_review,
+    writing_section,
+    writing_store,
+    writing_think,
+    writing_websearch,
 };
+use crate::host_runtime::{
+    SharedHost,
+    add_counts,
+    gate_user_text,
+    work_root,
+};
+use crate::commands::tasks::{
+    current_rule_policy,
+};
+use crate::commands::knowledge::configured_vault_root;
+use crate::commands::worklog::worklog_offset_minutes;
+use crate::engine_supervisor::EngineConfig;
 
 // ---------------------------------------------------------------------------
 // 第四阶段：智能素材收集 IPC（OD-WT-605）

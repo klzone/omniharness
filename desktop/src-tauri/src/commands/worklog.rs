@@ -3,11 +3,37 @@
 use tauri::State;
 
 use crate::{
-    add_counts, commands, configured_vault_root, current_rule_policy, event_log, gate_user_text,
-    integrity, material_store, platform, profile_rules, quicklog, review_store, scheduler,
-    settings, task_extract, task_shell, task_store, vault_archive, work_cleanup, work_root,
-    worklog, worklog_migrate, worklog_records, worklog_search, EngineConfig, SharedHost,
+    commands,
+    event_log,
+    integrity,
+    material_store,
+    platform,
+    profile_rules,
+    quicklog,
+    review_store,
+    scheduler,
+    settings,
+    task_extract,
+    task_shell,
+    task_store,
+    vault_archive,
+    work_cleanup,
+    worklog,
+    worklog_migrate,
+    worklog_records,
+    worklog_search,
 };
+use crate::host_runtime::{
+    SharedHost,
+    add_counts,
+    gate_user_text,
+    work_root,
+};
+use crate::commands::tasks::{
+    current_rule_policy,
+};
+use crate::commands::knowledge::configured_vault_root;
+use crate::engine_supervisor::EngineConfig;
 
 // ---------------------------------------------------------------------------
 // 工作记录确定性落盘（OD-ARCH-089 S2）

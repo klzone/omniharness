@@ -6,10 +6,28 @@ use std::time::Duration;
 use tauri::{AppHandle, Emitter, Manager, State};
 
 use crate::{
-    adopt_engine_config, authorize_selected_path, capabilities, chrono_like_stamp,
-    engine_supervisor, model_settings, platform, profile_assets, profile_choice, profile_decl,
-    profile_lifecycle, profile_rules, sensitive_dict, settings, stop_engine, HostSnapshot,
-    SharedHost, PROFILE_DECL_EVENT, PROFILE_PLUGINS_EVENT, PROFILE_REGISTRY_EVENT,
+    capabilities,
+    engine_supervisor,
+    model_settings,
+    platform,
+    profile_assets,
+    profile_choice,
+    profile_decl,
+    profile_lifecycle,
+    profile_rules,
+    sensitive_dict,
+    settings,
+};
+use crate::host_runtime::{
+    HostSnapshot,
+    PROFILE_DECL_EVENT,
+    PROFILE_PLUGINS_EVENT,
+    PROFILE_REGISTRY_EVENT,
+    SharedHost,
+    adopt_engine_config,
+    authorize_selected_path,
+    chrono_like_stamp,
+    stop_engine,
 };
 
 // ---------------------------------------------------------------------------

@@ -30,7 +30,7 @@ fn store(state: &State<'_, SharedHost>) -> Result<HabitStore, String> {
 }
 
 fn policy(state: &State<'_, SharedHost>) -> Result<RulePolicy, String> {
-    crate::current_rule_policy(state)
+    crate::commands::tasks::current_rule_policy(state)
 }
 
 #[tauri::command(async)]

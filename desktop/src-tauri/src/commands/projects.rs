@@ -3,9 +3,22 @@
 use tauri::State;
 
 use crate::{
-    current_rule_policy, gate_user_text, material_store, profile_rules, project_items,
-    project_review_store, project_store, task_shell, task_store, work_root, worklog_records,
+    material_store,
+    profile_rules,
+    project_items,
+    project_review_store,
+    project_store,
+    task_shell,
+    task_store,
+    worklog_records,
+};
+use crate::host_runtime::{
     SharedHost,
+    gate_user_text,
+    work_root,
+};
+use crate::commands::tasks::{
+    current_rule_policy,
 };
 
 // ---------------------------------------------------------------------------

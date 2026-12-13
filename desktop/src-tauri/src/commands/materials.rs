@@ -3,11 +3,30 @@
 use tauri::State;
 
 use crate::{
-    configured_vault_root, current_rule_policy, gate_user_text, knowledge_vault, material_query,
-    material_store, profile_rules, project_store, style_card, task_extract, task_shell, task_store,
-    work_root, worklog_record_analyze_impl, worklog_records, writing_outline, writing_records,
-    writing_store, SharedHost,
+    knowledge_vault,
+    material_query,
+    material_store,
+    profile_rules,
+    project_store,
+    style_card,
+    task_extract,
+    task_shell,
+    task_store,
+    worklog_records,
+    writing_outline,
+    writing_records,
+    writing_store,
 };
+use crate::host_runtime::{
+    SharedHost,
+    gate_user_text,
+    work_root,
+};
+use crate::commands::tasks::{
+    current_rule_policy,
+};
+use crate::commands::knowledge::configured_vault_root;
+use crate::commands::worklog::worklog_record_analyze_impl;
 
 //
 // 薄封装 material_store.rs（501）。所有用户文本（标题/正文/来源引用/标签/

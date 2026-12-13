@@ -6,11 +6,27 @@ use std::time::Duration;
 use tauri::{Manager, State};
 
 use crate::{
-    admission, bridge_sink, engine_supervisor, model_effort_fallback, model_routes,
-    pending_write_dir, pending_writes, profile_asset_dir, profile_rules,
-    resolve_submit_workspace_dir, stop_engine, sync_model_overlay, task_shell, with_engine_call,
-    HostSnapshot, SharedHost,
+    admission,
+    engine_supervisor,
+    model_effort_fallback,
+    model_routes,
+    pending_writes,
+    profile_rules,
+    task_shell,
 };
+use crate::host_runtime::{
+    HostSnapshot,
+    SharedHost,
+    bridge_sink,
+    stop_engine,
+    sync_model_overlay,
+    with_engine_call,
+};
+use crate::commands::tasks::{
+    pending_write_dir,
+    resolve_submit_workspace_dir,
+};
+use crate::commands::profiles::profile_asset_dir;
 
 /// 读取引擎描述（会确保子进程已启动并完成 initialize）。
 ///

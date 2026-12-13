@@ -3,12 +3,35 @@
 use tauri::State;
 
 use crate::{
-    authorize_selected_path, consolidation_knowledge, current_rule_policy, gate_user_text,
-    knowledge_governance, knowledge_ingest, knowledge_link_store, knowledge_quality,
-    knowledge_retrieval, knowledge_review, knowledge_vault, profile_rules, settings, task_shell,
-    vault_index, vault_note, vault_open, vault_search, vault_write, wiki_writer, work_root,
-    worklog_offset_minutes, EngineConfig, SharedHost,
+    consolidation_knowledge,
+    knowledge_governance,
+    knowledge_ingest,
+    knowledge_link_store,
+    knowledge_quality,
+    knowledge_retrieval,
+    knowledge_review,
+    knowledge_vault,
+    profile_rules,
+    settings,
+    task_shell,
+    vault_index,
+    vault_note,
+    vault_open,
+    vault_search,
+    vault_write,
+    wiki_writer,
 };
+use crate::host_runtime::{
+    SharedHost,
+    authorize_selected_path,
+    gate_user_text,
+    work_root,
+};
+use crate::commands::tasks::{
+    current_rule_policy,
+};
+use crate::commands::worklog::worklog_offset_minutes;
+use crate::engine_supervisor::EngineConfig;
 
 // ---------------------------------------------------------------------------
 // 知识库只读访问（OD-KB-001 P1）

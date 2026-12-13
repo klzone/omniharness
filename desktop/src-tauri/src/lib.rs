@@ -129,16 +129,9 @@ use engine_bridge::EngineBridge;
 use engine_bridge::EventSink;
 use engine_lifecycle::EngineLifecycle;
 use engine_supervisor::{EngineConfig, EngineSupervisor};
-pub(crate) use host_runtime::{
-    add_counts, adopt_engine_config, authorize_selected_or_known_root, authorize_selected_path,
-    bridge_sink, gate_user_text, on_window_destroyed_shutdown, stop_engine, sync_model_overlay,
-    with_call_gate, with_engine_call, work_root, HostSnapshot, HostState, SharedHost,
-    PROFILE_DECL_EVENT, PROFILE_PLUGINS_EVENT, PROFILE_REGISTRY_EVENT,
-};
-pub(crate) use commands::tasks::{
-    current_flow_pack, current_rule_policy, pending_write_dir, resolve_submit_workspace_dir,
-};
-
+#[cfg(test)]
+pub(crate) use host_runtime::{adopt_engine_config, stop_engine, with_call_gate, with_engine_call};
+pub(crate) use host_runtime::{chrono_like_stamp, on_window_destroyed_shutdown, HostSnapshot, HostState, SharedHost};
 
 
 
@@ -163,7 +156,7 @@ fn stop_settings_service(app: &tauri::AppHandle) {
 }
 
 pub(crate) use commands::profiles::{
-    append_profile_assets_log, maybe_autofill_plugins_on_startup, profile_asset_dir,
+    append_profile_assets_log, maybe_autofill_plugins_on_startup,
 };
 
 
@@ -175,7 +168,7 @@ pub(crate) use commands::profiles::{
 // ---------------------------------------------------------------------------
 
 pub use commands::projects::{ProjectKnowledgeRef, ProjectKnowledgeReference, ProjectOverview};
-pub(crate) use commands::projects::{ensure_project_exists, project_overview_impl};
+pub(crate) use commands::projects::project_overview_impl;
 
 pub use commands::materials::{MaterialDetail, MaterialSourceTrace, MaterialTraceEntity};
 
@@ -197,7 +190,6 @@ pub use commands::knowledge::{
 };
 
 pub use commands::worklog::WorkRecordSaved;
-pub(crate) use commands::worklog::{worklog_offset_minutes, worklog_record_analyze_impl};
 
 #[derive(Debug, Clone, serde::Serialize)]
 pub struct TaskSaved {
@@ -521,13 +513,6 @@ fn assemble_profile_assets_on_startup(paths: &AppPaths, config: &EngineConfig) {
 }
 
 /// 启动日志只需要「可排序、可读」，不引入额外依赖：用 epoch 秒替代带时区的格式化时间。
-pub(crate) fn chrono_like_stamp() -> String {
-    std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map(|d| d.as_secs().to_string())
-        .unwrap_or_else(|_| "0".to_string())
-}
-
 /// 启动失败时的可读提示（OD-ARCH-135）。
 ///
 /// 打包成 GUI 子系统程序后没有终端：双击安装好的应用，失败就是「完全没反应」。
@@ -1793,6 +1778,7 @@ mod schedule_ipc_tests {
 mod engine_lifecycle_wiring_tests {
     use super::*;
     use crate::commands::engine::engine_submit_params;
+    use crate::commands::tasks::resolve_submit_workspace_dir;
 
     fn all_host_sources() -> String {
         [

@@ -25,7 +25,7 @@ fn host_paths(state: &State<'_, SharedHost>) -> Result<AppPaths, String> {
 }
 
 fn policy(state: &State<'_, SharedHost>) -> Result<RulePolicy, String> {
-    crate::current_rule_policy(state)
+    crate::commands::tasks::current_rule_policy(state)
 }
 
 fn digest_paths(paths: &AppPaths) -> Result<DigestPaths, String> {

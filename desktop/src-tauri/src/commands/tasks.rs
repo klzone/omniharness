@@ -6,13 +6,38 @@ use std::time::Duration;
 use tauri::{Manager, State};
 
 use crate::{
-    action_gate, add_counts, admission, artifact_open, authorize_selected_or_known_root,
-    authorize_selected_path, ensure_project_exists, engine_supervisor, event_log, flow_pack,
-    gate_user_text, model_routes, pending_writes, platform, priority_rules, profile_asset_dir,
-    profile_rules, route_classifier, scene_overview, settings, stop_engine, sync_model_overlay,
+    action_gate,
+    admission,
+    artifact_open,
+    engine_supervisor,
+    event_log,
+    flow_pack,
+    model_routes,
+    pending_writes,
+    platform,
+    priority_rules,
+    profile_rules,
+    route_classifier,
+    scene_overview,
+    settings,
     task_shell::{self, SaveArtifactRequest, UsageRecordInput},
-    task_store, with_call_gate, work_root, SharedHost, TaskDeleted, TaskSaved,
+    task_store,
+    TaskDeleted,
+    TaskSaved,
 };
+use crate::host_runtime::{
+    SharedHost,
+    add_counts,
+    authorize_selected_or_known_root,
+    authorize_selected_path,
+    gate_user_text,
+    stop_engine,
+    sync_model_overlay,
+    with_call_gate,
+    work_root,
+};
+use crate::commands::projects::ensure_project_exists;
+use crate::commands::profiles::profile_asset_dir;
 
 /// 列出已登记任务类型（含 reserved 边界，但只有 implemented 可执行）。
 #[tauri::command(async)]

@@ -333,6 +333,14 @@ pub(crate) fn on_window_destroyed_shutdown(state: &SharedHost) {
     }
 }
 
+/// 启动日志只需要「可排序、可读」，不引入额外依赖：用 epoch 秒替代带时区的格式化时间。
+pub(crate) fn chrono_like_stamp() -> String {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs().to_string())
+        .unwrap_or_else(|_| "0".to_string())
+}
+
 pub(crate) fn work_root(state: &State<'_, SharedHost>) -> Result<std::path::PathBuf, String> {
     let config_dir = {
         let host = state.lock().unwrap();
