@@ -1,5 +1,12 @@
 # 执行状态
 
+## 0.2.83：CodeGraph 循环依赖清零（2026-12-13）
+
+- **依据（script）：** `codegraph cycles` 扫出 7 组 23 文件循环导入（3 组 TS 为 0.2.81 拆分引入，4 组 Rust 存量）。
+- **改动（file fact，2 commit）：** `46a007e9e7`（TS 三组：modelRoute/shell 职责归位、STATE_LABEL 入 HomeChatTimeline、types/common.ts）、`52b7951eba`（Rust 四组：test_env_lock / time_fmt / store_util / knowledge_link_base / writing_knowledge / knowledge_roots 六个叶子模块 + TaskSaved/TaskDeleted 入 commands/tasks + ensure_project_exists 入 project_store）。
+- **验证（script，全部实际执行）：** `codegraph cycles` 0 组（exit 0）；`cargo check` 0 warning；`cargo test --lib` 1564/1564；`npm run build` 首屏 686 kB 不变；`node --test` 161/161；写作域验收脚本与改动前同基线（610: 44/50、601: 25/25、611: 28/28）。
+- **事故记录：** 拆 KnowledgeLink 时曾误覆盖既有 `knowledge_link.rs`（905 行命令域模块），同轮断言失败暴露后立即 `git checkout` 恢复，新叶子改名 `knowledge_link_base.rs`；最终全量测试通过，无内容丢失。
+
 ## 0.2.82：写作删除交互修复与编辑页删除入口（2026-12-13）
 
 - **改动（file fact）：** `7fd9a03e70` 删除确认框抽为 `renderDeleteConfirm()` 并补进书房视图分支（修复点删除无响应）；书架卡片 `.slice(0, 3)` 且预览读取同步 3 篇；卡片布局 `.wd-shelf-card-wrap > .wd-shelf-card { flex: 1; width: 100% }` 修正；编辑页「更多」菜单（双模式）新增「删除这篇稿件…」。
