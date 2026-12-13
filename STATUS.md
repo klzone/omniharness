@@ -1,5 +1,10 @@
 # 执行状态
 
+## 0.2.82：写作删除交互修复与编辑页删除入口（2026-12-13）
+
+- **改动（file fact）：** `7fd9a03e70` 删除确认框抽为 `renderDeleteConfirm()` 并补进书房视图分支（修复点删除无响应）；书架卡片 `.slice(0, 3)` 且预览读取同步 3 篇；卡片布局 `.wd-shelf-card-wrap > .wd-shelf-card { flex: 1; width: 100% }` 修正；编辑页「更多」菜单（双模式）新增「删除这篇稿件…」。
+- **验证（script，全部实际执行）：** `npm run build` 通过（首屏 686.03 kB 不变）；`node --test` 161/161；`verify_writing_editor_611.py` 28/28；`verify_writing_ui_610.py` 44/50 与 `verify_writing_094.py` 146/153，经 stash 对比确认失败集与本次改动无关（源于 WritingStudio 在途改动）。
+
 ## 0.2.81：前端/宿主结构优化四批 + 写作任务删除（2026-12-13）
 
 - **改动（file fact，7 commit）：** `6aeaf0556e`（ChatMessage 移入 sceneThreads 断环；三处 React.lazy）、`e7f4641e56`（types.ts 按域拆 `types/*.ts` + 桶文件）、`f29dd3460d`（api.ts 按域拆 `api/*.ts` + 桶文件，导出面 diff 为空）、`196573510b`（Rust `host_runtime.rs`：HostState/SharedHost/HostSnapshot 与引擎守卫等迁入）、`1afd62e7ed`（SettingsPanel 六子页拆 `settings/`；HomeChat 拆 Composer/Messages）、`38bbc3f404`（commands/* 改直接从 `crate::host_runtime` 导入，断 commands→lib.rs 图谱边；lib.rs 死 re-export 清理）、`1be06cd343`（写作任务删除：`writing_delete` 命令 + `shell.writingDelete` + 最近作品卡删除入口，移入 `work/.trash/写作/`）。
