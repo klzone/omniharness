@@ -817,6 +817,8 @@ pub fn run() {
             commands::writing::writing_status_transition,
             commands::writing::writing_records_query,
             commands::writing::writing_export,
+            commands::writing::writing_export_templates_list,
+            commands::writing::writing_export_templates_open,
             commands::writing::writing_archive,
             commands::writing::writing_delete,
             commands::writing::writing_knowledge_feedback,

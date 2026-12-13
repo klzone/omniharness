@@ -1161,6 +1161,23 @@ export interface WritingExportInput {
   mode?: WritingExportMode;
   /** 绝对路径；缺省时写入应用数据根 exports/写作/<writing_id>/。 */
   target_dir?: string | null;
+  /** 排版模板 ID（magazine-ailaiiqu / minimal-reading / formal-doc / custom:<name>）。 */
+  template?: string | null;
+  /** PDF 正文字号（pt，范围 11–18，缺省 14.5）。 */
+  font_size_pt?: number | null;
+}
+
+export interface WritingExportTemplateInfo {
+  id: string;
+  label: string;
+  description: string;
+  builtin: boolean;
+  path: string | null;
+}
+
+export interface WritingExportTemplateCatalog {
+  templates_dir: string;
+  items: WritingExportTemplateInfo[];
 }
 
 export interface WritingExportReceipt {

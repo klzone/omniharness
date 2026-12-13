@@ -1826,6 +1826,35 @@ pub(crate) fn writing_export(
     )
 }
 
+/// 列出可用的写作导出排版模板（3 套内置 + config/export-templates/*.html 自定义模板）。
+#[tauri::command(async)]
+pub(crate) fn writing_export_templates_list(
+    state: State<'_, SharedHost>,
+) -> Result<export_engine::ExportTemplateCatalog, String> {
+    let config_dir = {
+        let host = state.lock().unwrap();
+        host.paths.config.clone()
+    };
+    Ok(export_engine::list_export_templates(&config_dir))
+}
+
+/// 初始化并打开写作导出模板目录，方便用户直接放入/编辑自定义 HTML 模板。
+#[tauri::command(async)]
+pub(crate) fn writing_export_templates_open(
+    state: State<'_, SharedHost>,
+) -> Result<serde_json::Value, String> {
+    let config_dir = {
+        let host = state.lock().unwrap();
+        host.paths.config.clone()
+    };
+    let dir = export_engine::ensure_export_templates_dir(&config_dir)?;
+    crate::platform::open_target(&dir)?;
+    Ok(serde_json::json!({
+        "ok": true,
+        "opened": dir.to_string_lossy().to_string(),
+    }))
+}
+
 /// OD-WT-614：归档预览/执行入参。preview=true 只读清单，不写知识库。
 #[derive(Debug, Clone, serde::Deserialize)]
 #[serde(deny_unknown_fields)]

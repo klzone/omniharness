@@ -65,6 +65,138 @@ pub struct ExportRequest {
     pub mode: Option<String>,
     #[serde(default)]
     pub target_dir: Option<String>,
+    #[serde(default)]
+    pub template: Option<String>,
+    #[serde(default)]
+    pub font_size_pt: Option<f64>,
+}
+
+/// 导出排版模板描述（内置 + 用户自定义目录 config/export-templates/*.html）。
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct ExportTemplateInfo {
+    pub id: String,
+    pub label: String,
+    pub description: String,
+    pub builtin: bool,
+    pub path: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct ExportTemplateCatalog {
+    pub templates_dir: String,
+    pub items: Vec<ExportTemplateInfo>,
+}
+
+pub const TEMPLATE_MAGAZINE: &str = "magazine-ailaiiqu";
+pub const TEMPLATE_MINIMAL: &str = "minimal-reading";
+pub const TEMPLATE_FORMAL: &str = "formal-doc";
+const EXPORT_TEMPLATES_SUBDIR: &str = "export-templates";
+
+pub fn export_templates_dir(config_dir: &Path) -> PathBuf {
+    config_dir.join(EXPORT_TEMPLATES_SUBDIR)
+}
+
+pub fn ensure_export_templates_dir(config_dir: &Path) -> Result<PathBuf, String> {
+    let dir = export_templates_dir(config_dir);
+    fs::create_dir_all(&dir).map_err(|e| format!("创建导出模板目录失败：{e}"))?;
+    let readme = dir.join("README.txt");
+    if !readme.exists() {
+        let guide = "OmniDesk 自定义导出模板说明\n\n\
+1. 在本目录放入任意 .html 文件（不含 <script>，包含 {{title}} 与 {{content}} 占位符），\n\
+   写作台导出面板会自动识别并出现在「排版模板」下拉列表中。\n\
+2. 选定模板后，导出的「公众号 HTML」和「PDF」都会按该模板样式渲染。\n\
+3. 可直接复制 sample-custom.html 改名后调整字号、配色与边距。\n";
+        let _ = fs::write(&readme, guide);
+    }
+    let sample = dir.join("sample-custom.html");
+    if !sample.exists() {
+        let sample_html = "<!doctype html>\n<html lang=\"zh-CN\">\n<head>\n<meta charset=\"utf-8\"/>\n<title>{{title}}</title>\n<style>\n@page { size: 420pt 760pt; margin: 0; }\nbody { margin: 0; padding: 28pt 26pt; background: #fffdf9; color: #24211d; font-family: 'PingFang SC', 'Hiragino Sans GB', sans-serif; }\n.container { max-width: 660px; margin: 0 auto; }\n</style>\n</head>\n<body><div class=\"container\">{{content}}</div></body>\n</html>\n";
+        let _ = fs::write(&sample, sample_html);
+    }
+    Ok(dir)
+}
+
+pub fn list_export_templates(config_dir: &Path) -> ExportTemplateCatalog {
+    let dir = export_templates_dir(config_dir);
+    let mut items = vec![
+        ExportTemplateInfo {
+            id: TEMPLATE_MAGAZINE.to_string(),
+            label: "杂志卡片（Ai来i去）".to_string(),
+            description: "红边编号章节、暖金金句框、手机大字阅读，适合个人随笔与微信分享".to_string(),
+            builtin: true,
+            path: None,
+        },
+        ExportTemplateInfo {
+            id: TEMPLATE_MINIMAL.to_string(),
+            label: "极简阅读".to_string(),
+            description: "清爽黑白灰与宽留白，适合长文静心阅读".to_string(),
+            builtin: true,
+            path: None,
+        },
+        ExportTemplateInfo {
+            id: TEMPLATE_FORMAL.to_string(),
+            label: "正式公文".to_string(),
+            description: "庄重宋体标题与传统层次，适合汇报与正式文档".to_string(),
+            builtin: true,
+            path: None,
+        },
+    ];
+    if let Ok(entries) = fs::read_dir(&dir) {
+        let mut custom: Vec<ExportTemplateInfo> = Vec::new();
+        for entry in entries.flatten() {
+            let path = entry.path();
+            if !path.is_file() {
+                continue;
+            }
+            let ext = path
+                .extension()
+                .and_then(|v| v.to_str())
+                .map(|v| v.to_ascii_lowercase());
+            if ext.as_deref() != Some("html") {
+                continue;
+            }
+            let Some(stem) = path.file_stem().and_then(|v| v.to_str()) else {
+                continue;
+            };
+            if stem.starts_with('.') || stem.is_empty() {
+                continue;
+            }
+            custom.push(ExportTemplateInfo {
+                id: format!("custom:{stem}"),
+                label: format!("自定义 · {stem}"),
+                description: format!("来自导出模板目录：{stem}.html"),
+                builtin: false,
+                path: Some(path.to_string_lossy().to_string()),
+            });
+        }
+        custom.sort_by(|a, b| a.id.cmp(&b.id));
+        items.extend(custom);
+    }
+    ExportTemplateCatalog {
+        templates_dir: dir.to_string_lossy().to_string(),
+        items,
+    }
+}
+
+fn load_custom_template_shell(config_dir: &Path, stem: &str) -> Result<String, String> {
+    if stem.is_empty()
+        || stem.contains('/')
+        || stem.contains('\\')
+        || stem.contains("..")
+    {
+        return Err(format!("自定义模板名不合法：{stem}"));
+    }
+    let path = export_templates_dir(config_dir).join(format!("{stem}.html"));
+    if !path.is_file() {
+        return Err(format!("找不到自定义模板：{}", path.display()));
+    }
+    let meta = fs::metadata(&path).map_err(|e| format!("读取自定义模板失败：{e}"))?;
+    if meta.len() as usize > MAX_TEMPLATE_BYTES {
+        return Err(format!("自定义模板超过上限（{MAX_TEMPLATE_BYTES} 字节）。"));
+    }
+    let text = fs::read_to_string(&path).map_err(|e| format!("读取自定义模板失败：{e}"))?;
+    validate_html_template(&text)?;
+    Ok(text)
 }
 
 /// 一次导出的回执；路径与 manifest 的 export_receipts 同口径。
@@ -292,19 +424,38 @@ pub fn export_writing(
             notes: Vec::new(),
         },
         FORMAT_HTML => {
-            let template = load_html_template(config_dir)?;
+            let tpl_id = request
+                .template
+                .as_deref()
+                .map(str::trim)
+                .filter(|v| !v.is_empty())
+                .unwrap_or(TEMPLATE_MAGAZINE);
+            let html = if let Some(stem) = tpl_id.strip_prefix("custom:") {
+                let shell = load_custom_template_shell(config_dir, stem)?;
+                render_styled_html(&source.title, &text, &shell, TEMPLATE_MAGAZINE, request.font_size_pt)
+            } else {
+                let template = load_html_template(config_dir)?;
+                render_styled_html(&source.title, &text, &template, tpl_id, request.font_size_pt)
+            };
             Rendered {
-                bytes: render_wechat_html(&source.title, &text, &template).into_bytes(),
+                bytes: html.into_bytes(),
                 engine: "host-html".to_string(),
                 simplified: false,
-                notes: Vec::new(),
+                notes: vec![format!("模板：{tpl_id}")],
             }
         }
         FORMAT_DOCX => {
             let style = load_doc_style(config_dir, StyleKind::Gongwen)?;
             convert_docx(&source.title, &text, &style, tools, false)?
         }
-        FORMAT_PDF => convert_pdf(&source.title, &text, config_dir, tools)?,
+        FORMAT_PDF => convert_pdf(
+            &source.title,
+            &text,
+            config_dir,
+            tools,
+            request.template.as_deref(),
+            request.font_size_pt,
+        )?,
         _ => unreachable!(),
     };
 
@@ -989,36 +1140,73 @@ fn is_placeholder_section_heading(text: &str) -> bool {
 }
 
 pub fn render_wechat_html(title: &str, markdown: &str, template: &str) -> String {
+    render_styled_html(title, markdown, template, TEMPLATE_MAGAZINE, None)
+}
+
+pub fn render_styled_html(
+    title: &str,
+    markdown: &str,
+    template: &str,
+    theme_id: &str,
+    font_size_pt: Option<f64>,
+) -> String {
+    let body_px = font_size_pt
+        .map(|pt| (pt.clamp(11.0, 18.0) * 1.12).round())
+        .unwrap_or(16.0);
     let blocks = parse_blocks(markdown);
     let mut content = String::new();
     let mut chapter_idx = 0usize;
     for block in &blocks {
         match block.kind.as_str() {
-            "h1" => content.push_str(&format!(
-                "<h1 style=\"font-family:'Songti SC','STSong','PingFang SC',serif;font-size:24px;line-height:1.36;font-weight:700;text-align:center;margin:0 0 22px;padding-bottom:14px;border-bottom:1px solid #ece5da;color:#1c1916;\">{}</h1>\n",
-                render_inline_html(&block.text)
-            )),
+            "h1" => {
+                let style = match theme_id {
+                    TEMPLATE_MINIMAL => "font-size:24px;line-height:1.38;font-weight:700;text-align:left;margin:0 0 22px;padding-bottom:12px;border-bottom:1px solid #e4e4e7;color:#18181b;",
+                    TEMPLATE_FORMAL => "font-family:'Songti SC','STSong',serif;font-size:24px;line-height:1.4;font-weight:700;text-align:center;margin:0 0 24px;color:#111827;",
+                    _ => "font-family:'Songti SC','STSong','PingFang SC',serif;font-size:24px;line-height:1.36;font-weight:700;text-align:center;margin:0 0 22px;padding-bottom:14px;border-bottom:1px solid #ece5da;color:#1c1916;",
+                };
+                content.push_str(&format!(
+                    "<h1 style=\"{style}\">{}</h1>\n",
+                    render_inline_html(&block.text)
+                ));
+            }
             "h2" => {
                 if is_placeholder_section_heading(&block.text) {
                     continue;
                 }
                 chapter_idx += 1;
+                match theme_id {
+                    TEMPLATE_MINIMAL => content.push_str(&format!(
+                        "<h2 style=\"font-size:18px;line-height:1.5;font-weight:700;margin:28px 0 12px;padding-bottom:6px;border-bottom:1px solid #f4f4f5;color:#18181b;\">{}</h2>\n",
+                        render_inline_html(&block.text)
+                    )),
+                    TEMPLATE_FORMAL => content.push_str(&format!(
+                        "<h2 style=\"font-family:'Songti SC','STSong',serif;font-size:18px;line-height:1.55;font-weight:700;margin:24px 0 12px;color:#111827;\">{}</h2>\n",
+                        render_inline_html(&block.text)
+                    )),
+                    _ => content.push_str(&format!(
+                        "<h2 style=\"font-size:18px;line-height:1.5;font-weight:700;margin:28px 0 14px;padding:9px 13px;background:#fcf3f1;border-left:3.5px solid #b8382c;border-radius:0 8px 8px 0;color:#1c1916;\"><span style=\"color:#b8382c;margin-right:8px;font-family:'Songti SC',Georgia,serif;\">{:02}</span>{}</h2>\n",
+                        chapter_idx,
+                        render_inline_html(&block.text)
+                    )),
+                }
+            }
+            "quote" => {
+                let style = match theme_id {
+                    TEMPLATE_MINIMAL => "margin:18px 0;padding:12px 16px;background:#fafafa;border-left:3px solid #a1a1aa;color:#3f3f46;font-size:15px;line-height:1.8;",
+                    TEMPLATE_FORMAL => "margin:16px 0;padding:12px 16px;background:#f8fafc;border-left:3px solid #64748b;color:#334155;font-size:15px;line-height:1.8;",
+                    _ => "margin:18px 0;padding:14px 16px;background:#fbf6ec;border:1px solid #eadcc5;border-left:3px solid #b8382c;border-radius:8px;color:#563c20;font-family:'Songti SC','STSong','PingFang SC',serif;font-size:15.5px;font-weight:600;line-height:1.8;",
+                };
                 content.push_str(&format!(
-                    "<h2 style=\"font-size:18px;line-height:1.5;font-weight:700;margin:28px 0 14px;padding:9px 13px;background:#fcf3f1;border-left:3.5px solid #b8382c;border-radius:0 8px 8px 0;color:#1c1916;\"><span style=\"color:#b8382c;margin-right:8px;font-family:'Songti SC',Georgia,serif;\">{:02}</span>{}</h2>\n",
-                    chapter_idx,
+                    "<blockquote style=\"{style}\">{}</blockquote>\n",
                     render_inline_html(&block.text)
                 ));
             }
-            "quote" => content.push_str(&format!(
-                "<blockquote style=\"margin:18px 0;padding:14px 16px;background:#fbf6ec;border:1px solid #eadcc5;border-left:3px solid #b8382c;border-radius:8px;color:#563c20;font-family:'Songti SC','STSong','PingFang SC',serif;font-size:15.5px;font-weight:600;line-height:1.8;\">{}</blockquote>\n",
-                render_inline_html(&block.text)
-            )),
             "bullet" => content.push_str(&format!(
-                "<p style=\"margin:0 0 10px;padding-left:1.3em;text-indent:-1.3em;font-size:16px;line-height:1.85;color:#2b2824;\">• {}</p>\n",
+                "<p style=\"margin:0 0 10px;padding-left:1.3em;text-indent:-1.3em;font-size:{body_px}px;line-height:1.85;color:#2b2824;\">• {}</p>\n",
                 render_inline_html(&block.text)
             )),
             _ => content.push_str(&format!(
-                "<p style=\"margin:0 0 16px;font-size:16px;line-height:1.88;letter-spacing:0.02em;text-indent:2em;text-align:justify;color:#2b2824;\">{}</p>\n",
+                "<p style=\"margin:0 0 16px;font-size:{body_px}px;line-height:1.88;letter-spacing:0.02em;text-indent:2em;text-align:justify;color:#2b2824;\">{}</p>\n",
                 render_inline_html(&block.text)
             )),
         }
@@ -1274,7 +1462,23 @@ app.run()
 "#;
 
 #[cfg(all(target_os = "macos", not(test)))]
-fn render_magazine_pdf_html(title: &str, markdown: &str) -> String {
+fn render_magazine_pdf_html(
+    title: &str,
+    markdown: &str,
+    config_dir: &Path,
+    template_id: Option<&str>,
+    font_size_pt: Option<f64>,
+) -> String {
+    let tpl_id = template_id
+        .map(str::trim)
+        .filter(|v| !v.is_empty())
+        .unwrap_or(TEMPLATE_MAGAZINE);
+    if let Some(stem) = tpl_id.strip_prefix("custom:") {
+        if let Ok(shell) = load_custom_template_shell(config_dir, stem) {
+            return render_styled_html(title, markdown, &shell, TEMPLATE_MAGAZINE, font_size_pt);
+        }
+    }
+    let body_pt = font_size_pt.map(|v| v.clamp(11.0, 18.0)).unwrap_or(14.5);
     let blocks = parse_blocks(markdown);
     let mut body = String::new();
     let mut chapter_idx = 0usize;
@@ -1283,8 +1487,13 @@ fn render_magazine_pdf_html(title: &str, markdown: &str) -> String {
         match block.kind.as_str() {
             "h1" => {
                 saw_h1 = true;
+                let h1_style = match tpl_id {
+                    TEMPLATE_MINIMAL => "font-size:21pt;line-height:1.34;font-weight:700;margin:0;color:#18181b;text-align:left;",
+                    TEMPLATE_FORMAL => "font-family:'Songti SC','STSong',serif;font-size:21pt;line-height:1.36;font-weight:700;margin:0;color:#111827;text-align:center;",
+                    _ => "font-family:'Songti SC','STSong','PingFang SC',serif;font-size:22pt;line-height:1.3;font-weight:700;margin:0;color:#1a1714;text-align:center;",
+                };
                 body.push_str(&format!(
-                    "<header style=\"text-align:center;padding:4pt 0 14pt;margin-bottom:14pt;border-bottom:1pt solid #ece5da;\"><h1 style=\"font-family:'Songti SC','STSong','PingFang SC',serif;font-size:21pt;line-height:1.3;font-weight:700;margin:0;color:#1a1714;\">{}</h1></header>\n",
+                    "<header style=\"padding:4pt 0 14pt;margin-bottom:14pt;border-bottom:1pt solid #ece5da;\"><h1 style=\"{h1_style}\">{}</h1></header>\n",
                     render_inline_html(&block.text)
                 ));
             }
@@ -1293,22 +1502,39 @@ fn render_magazine_pdf_html(title: &str, markdown: &str) -> String {
                     continue;
                 }
                 chapter_idx += 1;
+                match tpl_id {
+                    TEMPLATE_MINIMAL => body.push_str(&format!(
+                        "<h2 style=\"font-size:15.5pt;line-height:1.4;font-weight:700;margin:18pt 0 10pt;padding-bottom:5pt;border-bottom:0.8pt solid #e4e4e7;color:#18181b;break-after:avoid;\">{}</h2>\n",
+                        render_inline_html(&block.text)
+                    )),
+                    TEMPLATE_FORMAL => body.push_str(&format!(
+                        "<h2 style=\"font-family:'Songti SC','STSong',serif;font-size:15.5pt;line-height:1.45;font-weight:700;margin:16pt 0 9pt;color:#111827;break-after:avoid;\">{}</h2>\n",
+                        render_inline_html(&block.text)
+                    )),
+                    _ => body.push_str(&format!(
+                        "<h2 style=\"font-size:15.5pt;line-height:1.38;font-weight:700;margin:18pt 0 10pt;padding:7pt 11pt;background:#fcf3f1;border-left:3.2pt solid #b8382c;border-radius:0 7pt 7pt 0;color:#1c1916;break-after:avoid;\"><span style=\"color:#b8382c;margin-right:7pt;font-family:'Songti SC',Georgia,serif;\">{:02}</span>{}</h2>\n",
+                        chapter_idx,
+                        render_inline_html(&block.text)
+                    )),
+                }
+            }
+            "quote" => {
+                let q_style = match tpl_id {
+                    TEMPLATE_MINIMAL => "margin:12pt 0;padding:10pt 13pt;background:#fafafa;border-left:2.6pt solid #a1a1aa;color:#3f3f46;font-size:13.5pt;line-height:1.7;break-inside:avoid;",
+                    TEMPLATE_FORMAL => "margin:12pt 0;padding:10pt 13pt;background:#f8fafc;border-left:2.6pt solid #64748b;color:#334155;font-size:13.5pt;line-height:1.7;break-inside:avoid;",
+                    _ => "margin:12pt 0;padding:11pt 14pt;background:#fbf6ec;border:0.8pt solid #eadcc5;border-left:3pt solid #b8382c;border-radius:8pt;color:#563c20;font-family:'Songti SC','STSong','PingFang SC',serif;font-size:14pt;font-weight:600;line-height:1.7;break-inside:avoid;",
+                };
                 body.push_str(&format!(
-                    "<h2 style=\"font-size:15.5pt;line-height:1.38;font-weight:700;margin:18pt 0 10pt;padding:7pt 11pt;background:#fcf3f1;border-left:3.2pt solid #b8382c;border-radius:0 7pt 7pt 0;color:#1c1916;break-after:avoid;\"><span style=\"color:#b8382c;margin-right:7pt;font-family:'Songti SC',Georgia,serif;\">{:02}</span>{}</h2>\n",
-                    chapter_idx,
+                    "<blockquote style=\"{q_style}\">{}</blockquote>\n",
                     render_inline_html(&block.text)
                 ));
             }
-            "quote" => body.push_str(&format!(
-                "<blockquote style=\"margin:12pt 0;padding:11pt 14pt;background:#fbf6ec;border:0.8pt solid #eadcc5;border-left:3pt solid #b8382c;border-radius:8pt;color:#563c20;font-family:'Songti SC','STSong','PingFang SC',serif;font-size:13.8pt;font-weight:600;line-height:1.7;break-inside:avoid;\">{}</blockquote>\n",
-                render_inline_html(&block.text)
-            )),
             "bullet" => body.push_str(&format!(
-                "<p style=\"margin:0 0 8pt;padding-left:1.3em;text-indent:-1.3em;font-size:13.8pt;line-height:1.72;color:#26231f;\">• {}</p>\n",
+                "<p style=\"margin:0 0 8pt;padding-left:1.3em;text-indent:-1.3em;font-size:{body_pt}pt;line-height:1.72;color:#26231f;\">• {}</p>\n",
                 render_inline_html(&block.text)
             )),
             _ => body.push_str(&format!(
-                "<p style=\"margin:0 0 11pt;font-size:14pt;line-height:1.74;text-indent:2em;text-align:justify;color:#26231f;\">{}</p>\n",
+                "<p style=\"margin:0 0 11pt;font-size:{body_pt}pt;line-height:1.74;text-indent:2em;text-align:justify;color:#26231f;\">{}</p>\n",
                 render_inline_html(&block.text)
             )),
         }
@@ -1317,12 +1543,12 @@ fn render_magazine_pdf_html(title: &str, markdown: &str) -> String {
         String::new()
     } else {
         format!(
-            "<header style=\"text-align:center;padding:4pt 0 14pt;margin-bottom:14pt;border-bottom:1pt solid #ece5da;\"><h1 style=\"font-family:'Songti SC','STSong','PingFang SC',serif;font-size:21pt;line-height:1.3;font-weight:700;margin:0;color:#1a1714;\">{}</h1></header>\n",
+            "<header style=\"text-align:center;padding:4pt 0 14pt;margin-bottom:14pt;border-bottom:1pt solid #ece5da;\"><h1 style=\"font-family:'Songti SC','STSong','PingFang SC',serif;font-size:22pt;line-height:1.3;font-weight:700;margin:0;color:#1a1714;\">{}</h1></header>\n",
             escape_html(title)
         )
     };
     format!(
-        "<!doctype html><html lang=\"zh-CN\"><head><meta charset=\"utf-8\"/><title>{}</title><style>@page{{size:420pt 760pt;margin:0;}}*{{box-sizing:border-box;}}html,body{{margin:0;padding:0;background:#fff;color:#26231f;font-family:'PingFang SC','Hiragino Sans GB','Noto Sans SC',sans-serif;-webkit-print-color-adjust:exact;print-color-adjust:exact;}}.wrap{{padding:22pt 24pt;}}</style></head><body><div class=\"wrap\">{}{}</div></body></html>",
+        "<!doctype html><html lang=\"zh-CN\"><head><meta charset=\"utf-8\"/><title>{}</title><style>@page{{size:420pt 760pt;margin:0;}}*{{box-sizing:border-box;}}html,body{{margin:0;padding:0;background:#fff;color:#26231f;font-family:'PingFang SC','Hiragino Sans GB','Noto Sans SC',sans-serif;-webkit-print-color-adjust:exact;print-color-adjust:exact;}}.wrap{{padding:28pt 26pt;}}</style></head><body><div class=\"wrap\">{}{}</div></body></html>",
         escape_html(title),
         header_fallback,
         body
@@ -1333,6 +1559,9 @@ fn render_magazine_pdf_html(title: &str, markdown: &str) -> String {
 fn try_render_macos_webkit_pdf(
     title: &str,
     markdown: &str,
+    config_dir: &Path,
+    template_id: Option<&str>,
+    font_size_pt: Option<f64>,
     timeout: Duration,
 ) -> Option<Rendered> {
     let swiftc = Path::new("/usr/bin/swiftc");
@@ -1364,7 +1593,7 @@ fn try_render_macos_webkit_pdf(
     let temp = temp_dir("webkit-pdf").ok()?;
     let html_path = temp.join("article.html");
     let pdf_path = temp.join("article.pdf");
-    let html = render_magazine_pdf_html(title, markdown);
+    let html = render_magazine_pdf_html(title, markdown, config_dir, template_id, font_size_pt);
     if fs::write(&html_path, html).is_err() {
         let _ = fs::remove_dir_all(&temp);
         return None;
@@ -1380,12 +1609,13 @@ fn try_render_macos_webkit_pdf(
         None,
     )
     .ok();
+    let tpl_label = template_id.unwrap_or(TEMPLATE_MAGAZINE);
     let result = match run {
         Some(out) if out.success => inspect_pdf_artifact(&pdf_path).ok().map(|bytes| Rendered {
             bytes,
             engine: "webkit-magazine-pdf".to_string(),
             simplified: false,
-            notes: vec!["杂志风手机阅读 PDF 版式（macOS 原生中文字体渲染）".to_string()],
+            notes: vec![format!("模板：{tpl_label}（macOS 原生中文字体渲染）")],
         }),
         _ => None,
     };
@@ -1393,14 +1623,24 @@ fn try_render_macos_webkit_pdf(
     result
 }
 
+#[allow(unused_variables)]
 fn convert_pdf(
     title: &str,
     markdown: &str,
     config_dir: &Path,
     tools: &ExportTools,
+    template_id: Option<&str>,
+    font_size_pt: Option<f64>,
 ) -> Result<Rendered, String> {
     #[cfg(all(target_os = "macos", not(test)))]
-    if let Some(rendered) = try_render_macos_webkit_pdf(title, markdown, tools.tool_timeout) {
+    if let Some(rendered) = try_render_macos_webkit_pdf(
+        title,
+        markdown,
+        config_dir,
+        template_id,
+        font_size_pt,
+        tools.tool_timeout,
+    ) {
         return Ok(rendered);
     }
 
@@ -2007,6 +2247,8 @@ mod tests {
             format: format.to_string(),
             mode: mode.map(|value| value.to_string()),
             target_dir: Some(dir.to_string()),
+            template: None,
+            font_size_pt: None,
         }
     }
 
@@ -2501,7 +2743,8 @@ mod tests {
             tool_timeout: Duration::from_secs(5),
             ..idle_tools()
         };
-        let error = convert_pdf("虚构标题", "虚构正文。", &fixture.config, &tools).unwrap_err();
+        let error =
+            convert_pdf("虚构标题", "虚构正文。", &fixture.config, &tools, None, None).unwrap_err();
         assert!(error.contains("soffice 预检失败"), "{error}");
         assert!(error.contains("未完成"), "{error}");
         assert!(error.contains("未找到 cupsfilter"), "{error}");
@@ -2539,7 +2782,8 @@ printf 'not-a-pdf' > \"$outdir/reading.pdf\""
             tool_timeout: Duration::from_secs(5),
             ..idle_tools()
         };
-        let error = convert_pdf("虚构标题", "虚构正文。", &fixture.config, &tools).unwrap_err();
+        let error =
+            convert_pdf("虚构标题", "虚构正文。", &fixture.config, &tools, None, None).unwrap_err();
         let soffice_path = soffice.to_string_lossy().to_string();
         assert!(error.contains("第 1 次转换"), "{error}");
         assert!(error.contains("第 2 次转换"), "{error}");
@@ -2586,7 +2830,8 @@ printf '%%PDF-1.7 retry-ok' > \"$outdir/reading.pdf\"",
             tool_timeout: Duration::from_secs(5),
             ..idle_tools()
         };
-        let rendered = convert_pdf("虚构标题", "虚构正文。", &fixture.config, &tools).unwrap();
+        let rendered =
+            convert_pdf("虚构标题", "虚构正文。", &fixture.config, &tools, None, None).unwrap();
         assert_eq!(rendered.engine, "soffice");
         assert!(rendered.bytes.starts_with(b"%PDF-"));
         assert!(rendered.notes.iter().any(|note| note.contains("重试")), "{:?}", rendered.notes);
@@ -2607,7 +2852,8 @@ printf '%%PDF-1.7 retry-ok' > \"$outdir/reading.pdf\"",
             tool_timeout: Duration::from_secs(5),
             ..idle_tools()
         };
-        let error = convert_pdf("虚构标题", "虚构正文。", &fixture.config, &tools).unwrap_err();
+        let error =
+            convert_pdf("虚构标题", "虚构正文。", &fixture.config, &tools, None, None).unwrap_err();
         assert!(error.contains("cupsfilter 打印流"), "{error}");
         assert!(error.contains("0 字节"), "{error}");
         assert!(error.contains("未写入回执"), "{error}");

@@ -202,6 +202,7 @@ import type {
   WritingDraftState,
   WritingExportInput,
   WritingExportOutcome,
+  WritingExportTemplateCatalog,
   WritingKnowledgeFeedbackInput,
   WritingKnowledgeFeedbackOutcome,
   WritingMaterial,
@@ -3081,6 +3082,18 @@ export async function collectModelEffortEvidence(input: {
    */
   writingExport(input: WritingExportInput): Promise<WritingExportOutcome> {
     return invoke<WritingExportOutcome>("writing_export", { request: input }).catch((e) => {
+      throw new Error(normalizeError(e));
+    });
+  },
+
+  writingExportTemplatesList(): Promise<WritingExportTemplateCatalog> {
+    return invoke<WritingExportTemplateCatalog>("writing_export_templates_list").catch((e) => {
+      throw new Error(normalizeError(e));
+    });
+  },
+
+  writingExportTemplatesOpen(): Promise<{ ok: boolean; opened: string }> {
+    return invoke<{ ok: boolean; opened: string }>("writing_export_templates_open").catch((e) => {
       throw new Error(normalizeError(e));
     });
   },

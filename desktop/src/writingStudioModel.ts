@@ -145,10 +145,15 @@ export function relativeTime(iso: string, now = Date.now()): string {
   return date.getMonth() + 1 + " 月 " + date.getDate() + " 日";
 }
 
-/** 快速起稿默认轻写作；含素材包或多章大纲的稿件默认严肃材料。 */
+/**
+ * 默认写作模式：
+ * - 「自由写作」始终默认轻写作（不再因添加素材或分章被强行切进公文严肃模式）；
+ * - 快速起稿默认轻写作；其余公文类型且含素材包或多章大纲时默认严肃材料。
+ */
 export function defaultWritingMode(
   task:
     | {
+        document_type?: string;
         quick_start?: boolean;
         selected_material_ids?: string[];
         selected_knowledge_ids?: string[];
@@ -158,6 +163,7 @@ export function defaultWritingMode(
   sectionCount: number,
 ): WritingMode {
   if (!task) return "light";
+  if (task.document_type === "自由写作") return "light";
   const packs =
     (task.selected_material_ids?.length ?? 0) + (task.selected_knowledge_ids?.length ?? 0);
   if (packs > 0) return "formal";

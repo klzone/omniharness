@@ -1,5 +1,7 @@
 // 设置子页：workspace（从 SettingsPanel.tsx 按页拆出；通过共享状态视图 s 访问父组件状态，行为不变）。
 
+import { useState } from "react";
+import { shell } from "../api";
 import { SOURCE_LABEL, CardHead } from "./settingsShared";
 import type { SettingsPageState } from "./pagesProps";
 
@@ -47,6 +49,23 @@ export function WorkspacePage({ s }: { s: SettingsPageState }) {
     chooseWorkingRoot,
     openArtifacts,
   } = s;
+  const [tplBusy, setTplBusy] = useState(false);
+  const [tplMessage, setTplMessage] = useState<string | null>(null);
+  const [tplError, setTplError] = useState<string | null>(null);
+
+  async function openExportTemplatesDir() {
+    setTplBusy(true);
+    setTplError(null);
+    try {
+      const res = await shell.writingExportTemplatesOpen();
+      setTplMessage(`已打开导出模板目录：${res.opened}`);
+    } catch (e) {
+      setTplError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setTplBusy(false);
+    }
+  }
+
   return (
     <>
       <section className="pane">
@@ -412,6 +431,31 @@ export function WorkspacePage({ s }: { s: SettingsPageState }) {
             <span className="mono"> .obsidian/</span>、<span className="mono">node_modules</span>{" "}
             等整棵跳过，符号链接不跟随。取消选择只清除设置，知识库内文件保持原样。
           </p>
+        </details>
+
+        <details className="tech">
+          <summary>写作导出与排版模板</summary>
+          <p className="hint">
+            写作定稿后导出 PDF 或公众号 HTML 时，可在导出面板切换内置模板（杂志卡片、极简阅读、正式公文）与字号。
+            放入本目录的任意 <span className="mono">.html</span> 模板（包含{" "}
+            <span className="mono">{"{{title}}"}</span> 与{" "}
+            <span className="mono">{"{{content}}"}</span> 占位符，不含脚本）会自动出现在模板列表中。
+          </p>
+          <div className="actions">
+            <button
+              className="ghost"
+              onClick={() => void openExportTemplatesDir()}
+              disabled={tplBusy}
+            >
+              {tplBusy ? "打开中…" : "打开导出模板目录"}
+            </button>
+          </div>
+          {tplMessage ? (
+            <p className="hint" role="status" aria-live="polite">
+              {tplMessage}
+            </p>
+          ) : null}
+          {tplError ? <div className="alert">{tplError}</div> : null}
         </details>
 
       </section>
