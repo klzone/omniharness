@@ -13,8 +13,12 @@ import {
   scheduler as schedulerApi,
   shell,
 } from "./api";
-import { PendingWritePanel } from "./shell/PendingWriteCard";
-import { EngineTechSlice } from "./shell/EngineTechSlice";
+import { ModelPage } from "./settings/model";
+import { WorkspacePage } from "./settings/workspace";
+import { SchedulePage } from "./settings/schedule";
+import { SecurityPage } from "./settings/security";
+import { ProfilePage } from "./settings/profile";
+import { DiagnosticsPage } from "./settings/diagnostics";
 import { refreshThreadCategories } from "./threadCategories";
 
 import type {
@@ -54,49 +58,28 @@ import type {
   ProfileRulesView,
   SensitiveBlockTerm,
   SensitiveDictEntry,
-  SensitiveDictType,
   SensitiveDictView,
   SchedulerConfig,
   SchedulerSnapshot,
   ThreadCategoryView,
 } from "./types";
 import {
-  MODEL_EFFORT_LEVELS,
-  SOURCE_LABEL,
   type SettingsTab,
   SETTINGS_NAV_GROUPS,
   SETTINGS_TABS,
   CATEGORY_LABEL,
-  API_CHOICES,
-  SENSITIVE_TYPE_CHOICES,
-  BLOCK_CATEGORY_CHOICES,
   type SensitiveEntryDraft,
-  WEEKDAY_CHOICES,
-  EFFORT_CHOICES,
-  PERMISSION_ITEMS,
-  PROBE_LABEL,
-  KEY_SOURCE_LABEL,
   probeGuidance,
   declaredEffortsFromRoutes,
   withProviderEffort,
-  CardHead,
   PROMPT_BUCKET_LABEL,
-  PROMPT_BUCKET_SOURCE,
   INJECTED_LABEL,
-  formatChars,
-  MetaRow,
   sceneLabel,
   type BindingScene,
   BINDING_SCENES,
   MAX_BINDINGS_PER_SCENE,
-  BINDING_SCENE_HINTS,
-  SkillScopeSummary,
-  SkillRow,
   blankSettings,
   blankProvider,
-  ASSET_GROUPS,
-  ASSET_STATUS,
-  shortPath,
 } from "./settings/settingsShared";
 
 export default function SettingsPanel({ profileEpoch = 0 }: { profileEpoch?: number }) {
@@ -2101,6 +2084,386 @@ export default function SettingsPanel({ profileEpoch = 0 }: { profileEpoch?: num
 
   const activeNav = SETTINGS_TABS.find((t) => t.key === tab) ?? SETTINGS_TABS[0];
 
+  const pageState = {
+    activeNav,
+    addCategory,
+    addModel,
+    addPlugin,
+    addProvider,
+    apiKey,
+    applyCleanup,
+    applyMigration,
+    applyProbeModels,
+    assets,
+    assetsBusy,
+    assetsError,
+    assetsNote,
+    autoInstall,
+    autoInstallBusy,
+    availabilityBusy,
+    availabilityDraft,
+    availabilityError,
+    availabilityNote,
+    bindingBusy,
+    bindingDraft,
+    bindingError,
+    bindingNote,
+    blocked,
+    bundles,
+    busy,
+    cancelRename,
+    caps,
+    capsBusy,
+    capsError,
+    capsNote,
+    catBusy,
+    catDrafts,
+    catError,
+    catInit,
+    catNote,
+    categories,
+    cfg,
+    changeAutoInstall,
+    changePermission,
+    channelError,
+    channelView,
+    chooseArtifactRoot,
+    chooseLibraryRoot,
+    chooseWorkingRoot,
+    cleanupBusy,
+    cleanupConfirmed,
+    cleanupError,
+    cleanupPreview,
+    cleanupReport,
+    clearVault,
+    current,
+    customProfiles,
+    decl,
+    declBusy,
+    declError,
+    declNote,
+    declStandard,
+    declText,
+    diagBusy,
+    diagContextWindow,
+    diagEffortText,
+    diagEfforts,
+    diagEndpointSource,
+    diagError,
+    diagExtraNotes,
+    diagInjected,
+    diagMeta,
+    diagMetaBusy,
+    diagMetaError,
+    diagModelEntry,
+    diagModelId,
+    diagProfileEntry,
+    diagProfileSource,
+    diagProvider,
+    diagProviderId,
+    diagRouteSource,
+    diagRoutes,
+    diagSentBuckets,
+    diagWindowSource,
+    dictBlocklist,
+    dictBusy,
+    dictEntries,
+    dictError,
+    dictNote,
+    editing,
+    error,
+    eventsView,
+    exportProfile,
+    exportingProfile,
+    facts,
+    factsError,
+    factsLoading,
+    fillStarterDecl,
+    form,
+    heartbeatStatus,
+    importBusy,
+    importConflict,
+    importNameDraft,
+    importProfile,
+    info,
+    infoError,
+    initCategoryFolders,
+    input,
+    installMissingPlugins,
+    installPlugin,
+    installReceipts,
+    installing,
+    integrityView,
+    isCustomAssetProfile,
+    keyOk,
+    keyStatus,
+    libraryBusy,
+    libraryError,
+    libraryInfo,
+    libraryInput,
+    libraryMessage,
+    librarySaveError,
+    loadChannel,
+    loadHandoffDiagnostics,
+    message,
+    migrateReceipt,
+    migrationBusy,
+    migrationConfirmed,
+    migrationError,
+    migrationPreview,
+    migrationReport,
+    missingPluginCount,
+    modelBusy,
+    modelError,
+    modelNote,
+    newCatFolder,
+    newCatLabel,
+    openArtifacts,
+    openDecl,
+    openSkillSource,
+    openSkillsDir,
+    parked,
+    patchAvailabilityDraft,
+    patchScheduler,
+    pendingKey,
+    permissionBusy,
+    permissionNote,
+    pickImportFile,
+    pickVaultDirectory,
+    pluginAddError,
+    pluginAddReceipt,
+    pluginAdding,
+    pluginDraft,
+    previewCleanup,
+    previewMigration,
+    probe,
+    probeAdvice,
+    probeBusy,
+    probeConnection,
+    probeError,
+    readyCount,
+    reclaimOwner,
+    refresh,
+    refreshAdmission,
+    refreshAssets,
+    refreshAutoInstall,
+    refreshAvailability,
+    refreshCaps,
+    refreshCategories,
+    refreshDecl,
+    refreshDiagMeta,
+    refreshLibrary,
+    refreshModel,
+    refreshRules,
+    refreshScheduler,
+    refreshSensitiveDict,
+    refreshVault,
+    refreshWorking,
+    removeCategory,
+    removeModel,
+    removeProfile,
+    removeProvider,
+    removeReceipt,
+    removingProfile,
+    renameBusy,
+    renameDraft,
+    renameReceipt,
+    renamingProfile,
+    repairAssets,
+    repairReceipt,
+    repairing,
+    restoreFromTrash,
+    restoreReceipt,
+    restoreRules,
+    restoringTrash,
+    revokeAll,
+    rules,
+    rulesBusy,
+    rulesError,
+    rulesNote,
+    rulesText,
+    saveArtifactRoot,
+    saveAvailability,
+    saveBindings,
+    saveCategory,
+    saveDecl,
+    saveLibraryRoot,
+    saveModel,
+    saveRename,
+    saveRules,
+    saveSensitiveDict,
+    saveWorkingRoot,
+    savedOverlay,
+    scaffoldSkill,
+    scanVault,
+    sched,
+    schedBusy,
+    schedError,
+    schedNote,
+    sensitiveDict,
+    skillOnDemand,
+    skillPreinjected,
+    skillSourceBusy,
+    skillSourceName,
+    startRename,
+    stopEngine,
+    tab,
+    toggleBinding,
+    togglePlugin,
+    trash,
+    updateCurrent,
+    updateModel,
+    vaultAria,
+    vaultBusy,
+    vaultError,
+    vaultMessage,
+    vaultScan,
+    vaultSkipped,
+    vaultStatus,
+    view,
+    workingBusy,
+    workingError,
+    workingInfo,
+    workingInput,
+    workingMessage,
+    workingSaveError,
+    setTab,
+    setInfo,
+    setEventsView,
+    setIntegrityView,
+    setDiagBusy,
+    setDiagError,
+    setInfoError,
+    setInput,
+    setBusy,
+    setMessage,
+    setError,
+    setLibraryInfo,
+    setLibraryError,
+    setLibraryInput,
+    setLibraryBusy,
+    setLibraryMessage,
+    setLibrarySaveError,
+    setWorkingInfo,
+    setWorkingError,
+    setWorkingInput,
+    setWorkingBusy,
+    setWorkingMessage,
+    setWorkingSaveError,
+    setMigrationPreview,
+    setMigrationReport,
+    setMigrationError,
+    setMigrationBusy,
+    setMigrationConfirmed,
+    setCleanupPreview,
+    setCleanupReport,
+    setCleanupError,
+    setCleanupBusy,
+    setCleanupConfirmed,
+    setAvailabilityDraft,
+    setAvailabilityBusy,
+    setAvailabilityNote,
+    setAvailabilityError,
+    setVaultStatus,
+    setVaultScan,
+    setVaultBusy,
+    setVaultMessage,
+    setVaultError,
+    setFacts,
+    setFactsError,
+    setFactsLoading,
+    setPermissionBusy,
+    setPermissionNote,
+    setBlocked,
+    setView,
+    setForm,
+    setEditing,
+    setApiKey,
+    setModelBusy,
+    setModelNote,
+    setModelError,
+    setProbe,
+    setProbeBusy,
+    setProbeError,
+    setDecl,
+    setDeclText,
+    setDeclBusy,
+    setDeclNote,
+    setDeclError,
+    setDeclStandard,
+    setRules,
+    setRulesText,
+    setRulesBusy,
+    setRulesNote,
+    setRulesError,
+    setSensitiveDict,
+    setDictEntries,
+    setDictBlocklist,
+    setDictBusy,
+    setDictNote,
+    setDictError,
+    setBindingDraft,
+    setBindingBusy,
+    setBindingNote,
+    setBindingError,
+    setSkillSourceName,
+    setSkillSourceBusy,
+    setCaps,
+    setCapsBusy,
+    setCapsNote,
+    setCapsError,
+    setDiagMeta,
+    setDiagRoutes,
+    setDiagMetaBusy,
+    setDiagMetaError,
+    setAssets,
+    setAssetsBusy,
+    setAssetsError,
+    setAssetsNote,
+    setInstalling,
+    setInstallReceipts,
+    setPluginDraft,
+    setPluginAdding,
+    setPluginAddReceipt,
+    setPluginAddError,
+    setRepairing,
+    setRepairReceipt,
+    setCustomProfiles,
+    setRemovingProfile,
+    setRemoveReceipt,
+    setRenamingProfile,
+    setRenameDraft,
+    setRenameBusy,
+    setRenameReceipt,
+    setTrash,
+    setRestoringTrash,
+    setRestoreReceipt,
+    setExportingProfile,
+    setBundles,
+    setMigrateReceipt,
+    setImportBusy,
+    setImportConflict,
+    setImportNameDraft,
+    setParked,
+    setAutoInstall,
+    setAutoInstallBusy,
+    setCategories,
+    setCatDrafts,
+    setCatBusy,
+    setCatNote,
+    setCatError,
+    setCatInit,
+    setNewCatLabel,
+    setNewCatFolder,
+    setSched,
+    setSchedError,
+    setSchedBusy,
+    setSchedNote,
+    setPendingKey,
+    setChannelView,
+    setChannelError,
+  };
+
   return (
     <div className="settings-v2 settings-surface">
       <div className="settings-shell">
@@ -2142,3435 +2505,22 @@ export default function SettingsPanel({ profileEpoch = 0 }: { profileEpoch?: num
 
           {/* ============ 1. 模型与对话 ============ */}
           <div className="settings-page" hidden={tab !== "model"}>
-      <section className="pane">
-        <CardHead
-          title="模型与端点"
-          status={
-            facts
-              ? facts.provider +
-                " / " +
-                facts.model +
-                " · " +
-                (CATEGORY_LABEL[facts.category] ?? facts.category)
-              : factsLoading
-                ? "正在读取端点信息…"
-                : factsError
-                  ? "端点信息读取失败"
-                  : "尚未配置端点"
-          }
-        >
-          <button
-            className="ghost"
-            onClick={() => void refreshAdmission()}
-            disabled={permissionBusy || factsLoading}
-          >
-            刷新端点信息
-          </button>
-        </CardHead>
-
-        {!facts && !factsError && !view?.settings ? (
-          <div className="alert">
-            还没有配置模型端点。在下面填入服务商地址、模型名与密钥，保存后即可使用。
+            <ModelPage s={pageState} />
           </div>
-        ) : null}
-
-        {modelError ? <div className="alert">模型配置：{modelError}</div> : null}
-        {view && !view.ok ? (
-          <div className="alert">
-            配置文件读取失败，下面显示的是无法加载的状态：{view.error}
-            <br />
-            原文件未被修改（{view.config_path}）。重新填写并保存才会覆盖它。
-          </div>
-        ) : null}
-
-        <div className="provider-split">
-          <div className="provider-list" data-testid="provider-list">
-            <div className="provider-list-head">
-              <span>提供商</span>
-              <button className="ghost small" onClick={addProvider} disabled={modelBusy}>
-                新增
-              </button>
-            </div>
-            {form.providers.length === 0 ? (
-              <p className="hint">还没有提供商。点“新增”建一个。</p>
-            ) : null}
-            {form.providers.map((p, index) => (
-              <button
-                key={index}
-                className={"provider-item" + (index === editing ? " active" : "")}
-                onClick={() => {
-                  setEditing(index);
-                  setApiKey("");
-                  setProbe(null);
-                  setProbeError(null);
-                }}
-              >
-                <span className="name">{p.display_name.trim() || p.provider || "未命名"}</span>
-                <span className="sub mono">{p.provider || "缺标识"}</span>
-                <span className="sub">
-                  {keyOk(p.api_key_ref) ? "密钥已配置" : "密钥未配置"}
-                  {form.default.provider === p.provider ? " · 默认" : ""}
-                </span>
-              </button>
-            ))}
-          </div>
-
-          <div className="provider-editor">
-            {!current ? (
-              <p className="hint">选择左侧的提供商来编辑，或点“新增”。</p>
-            ) : (
-              <>
-                <div className="field">
-                  <label className="field-label">服务商标识（provider，也是配置里的键名）</label>
-                  <input
-                    className="text-input"
-                    value={current.provider}
-                    spellCheck={false}
-                    placeholder="例如 deepseek"
-                    onChange={(e) => updateCurrent({ provider: e.target.value })}
-                  />
-                </div>
-
-                <div className="field">
-                  <label className="field-label">显示名称（你自己看的名字）</label>
-                  <input
-                    className="text-input"
-                    value={current.display_name}
-                    spellCheck={false}
-                    placeholder="例如 DeepSeek 官方"
-                    onChange={(e) => updateCurrent({ display_name: e.target.value })}
-                  />
-                </div>
-
-                <div className="field">
-                  <label className="field-label">接口地址（base_url，必须是 http/https 绝对地址）</label>
-                  <input
-                    className="text-input mono"
-                    value={current.base_url}
-                    spellCheck={false}
-                    placeholder="https://api.example.com/v1"
-                    onChange={(e) => updateCurrent({ base_url: e.target.value })}
-                  />
-                  <p className="hint">
-                    不接受把密钥写进地址（user:pass@ 或 URL 查询串）；密钥请填在下面的输入框。
-                    Agent Plan 套餐用 https://ark.cn-beijing.volces.com/api/plan/v3；普通按量方舟用 /api/v3，两者不要混用。
-                  </p>
-                </div>
-
-                <div className="field">
-                  <label className="field-label">接口协议</label>
-                  <select
-                    className="text-input"
-                    value={current.api}
-                    onChange={(e) => updateCurrent({ api: e.target.value })}
-                  >
-                    {API_CHOICES.map((c) => (
-                      <option key={c.value} value={c.value}>
-                        {c.label}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-
-                <div className="field">
-                  <label className="field-label">思考等级（可选）</label>
-                  <select
-                    className="text-input"
-                    value={current.reasoning_effort ?? "default"}
-                    onChange={(e) => updateCurrent({ reasoning_effort: e.target.value })}
-                  >
-                    {EFFORT_CHOICES.map((c) => (
-                      <option key={c.value} value={c.value}>
-                        {c.label}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-
-                <div className="field">
-                  <label className="field-label">思考模式（支持 thinking 参数的端点）</label>
-                  <select
-                    className="text-input"
-                    value={current.thinking_mode ?? "auto"}
-                    onChange={(e) => updateCurrent({ thinking_mode: e.target.value })}
-                  >
-                    <option value="auto">跟随模型默认</option>
-                    <option value="disabled">关闭思考（请求带 thinking: disabled）</option>
-                  </select>
-                  <p className="hint">
-                    关闭后该提供商的模型会写入 compat.thinkingFormat=deepseek，请求带 thinking: disabled；
-                    火山方舟 deepseek 实测支持。普通聊天会更快，规划类任务请保留默认。
-                  </p>
-                </div>
-
-                <div className="field">
-                  <label className="field-label">模型（id 发给端点；名称只影响显示）</label>
-                  <div className="model-list">
-                    {current.models.map((m, index) => {
-                      const efforts = m.reasoningEfforts ?? {};
-                      const toggleEffort = (level: string) => {
-                        const next: Record<string, string> = { ...efforts };
-                        if (next[level]) delete next[level];
-                        else next[level] = level === "off" ? "none" : level;
-                        updateModel(index, {
-                          reasoningEfforts:
-                            Object.keys(next).length > 0 ? next : null,
-                        });
-                      };
-                      return (
-                      <>
-                      <div className="model-row" key={index}>
-                        <input
-                          className="text-input mono"
-                          value={m.id}
-                          spellCheck={false}
-                          placeholder="模型 id，例如 deepseek-v4.1-flash"
-                          onChange={(e) => updateModel(index, { id: e.target.value })}
-                        />
-                        <input
-                          className="text-input"
-                          value={m.name}
-                          spellCheck={false}
-                          placeholder="显示名称（可留空）"
-                          onChange={(e) => updateModel(index, { name: e.target.value })}
-                        />
-                        <input
-                          className="text-input mono"
-                          type="number"
-                          min={1}
-                          value={m.contextWindow ?? ""}
-                          placeholder="上下文窗口"
-                          data-hover-hint="上下文窗口（token）。只写配置声明，端点是否真支持需另行核实。"
-                          onChange={(e) => {
-                            const raw = e.target.value.trim();
-                            const parsed = raw === "" ? null : Number(raw);
-                            updateModel(index, {
-                              contextWindow:
-                                parsed !== null && Number.isFinite(parsed) && parsed > 0
-                                  ? Math.floor(parsed)
-                                  : null,
-                            });
-                          }}
-                        />
-                        <button
-                          className="ghost small"
-                          onClick={() => removeModel(index)}
-                          disabled={current.models.length <= 1}
-                          data-hover-hint={current.models.length <= 1 ? "至少保留一个模型" : "删除这个模型"}
-                        >
-                          删除
-                        </button>
-                      </div>
-                      <div className="model-efforts" key={index + "-efforts"}>
-                        <span className="field-label">思考档位</span>
-                        {MODEL_EFFORT_LEVELS.map((lv) => {
-                          const on = Object.prototype.hasOwnProperty.call(efforts, lv.key);
-                          return (
-                            <button
-                              key={lv.key}
-                              className={"ghost small" + (on ? " effort-on" : "")}
-                              data-testid={"model-effort-" + lv.key}
-                              data-hover-hint={
-                                on
-                                  ? "已声明给 DSH（off 取值 none，其余同名）；再点一次取消"
-                                  : "声明该档位；模型不支持时真实调用会报错，取消即可"
-                              }
-                              onClick={() => toggleEffort(lv.key)}
-                            >
-                              {on ? "✓ " + lv.label : lv.label}
-                            </button>
-                          );
-                        })}
-                      </div>
-                      </>
-                      );
-                    })}
-                  </div>
-                  <div className="actions">
-                    <button className="ghost small" onClick={addModel}>
-                      添加模型
-                    </button>
-                    {probe && probe.ok && probe.models.length > 0 ? (
-                      <button
-                        className="ghost small"
-                        onClick={() => applyProbeModels()}
-                        data-hover-hint="用端点返回的模型列表替换当前列表，并保留同名模型已填的窗口值"
-                      >
-                        用端点返回的 {probe.models.length} 个模型覆盖列表
-                      </button>
-                    ) : null}
-                  </div>
-                  <p className="hint">
-                    模型 id 必须是套餐支持的标识：Agent Plan 实测可用 deepseek-v4.1-flash、deepseek-v4.1-flash-economy、
-                    deepseek-v4-pro、kimi-k2.8-preview；普通方舟则填接入点 ID（ep-…）或自己的模型名，glm 不在 Agent Plan 里。
-                  </p>
-                  <p className="hint">
-                    上下文窗口写成 1048576 即 1M。这是给 DSH 的容量声明，不会让端点凭空变长；
-                    端点实际不支持时会报错，请按服务商真实能力填写。
-                  </p>
-                </div>
-
-                <div className="field">
-                  <label className="field-label">凭据名（DSH 配置里的 apiKeyEnv，非机密）</label>
-                  <input
-                    className="text-input mono"
-                    value={current.api_key_ref}
-                    spellCheck={false}
-                    placeholder="例如 DEEPSEEK_API_KEY"
-                    onChange={(e) => updateCurrent({ api_key_ref: e.target.value })}
-                  />
-                  <p className="hint">
-                    DSH 的模型配置只存这个引用名，真正的密钥由 DSH 凭据服务保管。每个提供商必须用不同的引用名。
-                  </p>
-                </div>
-
-                <div className="field">
-                  <label className="field-label">API Key（只写不读；保存后输入框立即清空）</label>
-                  <input
-                    className="text-input mono"
-                    type="password"
-                    autoComplete="off"
-                    value={apiKey}
-                    spellCheck={false}
-                    placeholder={keyStatus?.configured ? "已配置（留空表示不改动现有密钥）" : "尚未配置"}
-                    onChange={(e) => setApiKey(e.target.value)}
-                  />
-                  <div className="status-row">
-                    <span className="k">凭据状态</span>
-                    <span className="v">
-                      {keyStatus
-                        ? keyStatus.configured
-                          ? "已配置" +
-                            (keyStatus.source ? "（来源：" + keyStatus.source + "）" : "") +
-                            (keyStatus.writable ? "，可在此改写" : "，当前来源不可写")
-                          : "尚未配置"
-                        : view?.key_error
-                          ? "无法读取凭据状态（不影响其它设置）"
-                          : view
-                            ? "尚未配置"
-                            : "读取中…"}
-                    </span>
-                  </div>
-                </div>
-
-                <div className="field">
-                  <label className="field-label">设为默认路由</label>
-                  <div className="type-row">
-                    <select
-                      className="text-input"
-                      value={form.default.model}
-                      onChange={(e) => {
-                        if (e.target.value) {
-                          setForm({ ...form, default: { provider: current.provider, model: e.target.value } });
-                        }
-                      }}
-                    >
-                      <option value="">选一个模型作为默认…</option>
-                      {form.default.provider === current.provider
-                        ? null
-                        : <option value="">（当前默认在其它提供商）</option>}
-                      {current.models
-                        .filter((m) => m.id.trim().length > 0)
-                        .map((m) => (
-                          <option key={m.id} value={m.id}>
-                            {m.name.trim() || m.id}
-                          </option>
-                        ))}
-                    </select>
-                    <button
-                      className="ghost"
-                      onClick={() =>
-                        setForm({
-                          ...form,
-                          default: {
-                            provider: current.provider,
-                            model: form.default.provider === current.provider ? form.default.model : "",
-                          },
-                        })
-                      }
-                      disabled={form.default.provider === current.provider}
-                    >
-                      设为默认
-                    </button>
-                  </div>
-                  <p className="hint">
-                    默认路由指 {form.default.provider || "（未设置）"} / {form.default.model || "（未设置）"}。
-                  </p>
-                </div>
-
-                <div className="actions">
-                  <button className="ghost" onClick={removeProvider} disabled={modelBusy}>
-                    删除这个提供商
-                  </button>
-                </div>
-                <p className="hint">
-                  删除只移除这里的配置，不会删掉 DSH 凭据服务里已保存的密钥。
-                  {form.providers.length <= 1 ? " 删掉最后一个提供商后就没有可用路由了。" : ""}
-                </p>
-              </>
-            )}
-          </div>
-        </div>
-        <div className="actions">
-          <button className="primary" onClick={() => void saveModel()} disabled={modelBusy}>
-            {modelBusy ? "保存中…" : "保存模型配置"}
-          </button>
-          <button
-            className="ghost"
-            onClick={() => void probeConnection()}
-            disabled={probeBusy || modelBusy || !current || current.base_url.trim().length === 0}
-            data-hover-hint="用当前填写的地址与协议，让 DSH 实际请求一次端点"
-          >
-            {probeBusy ? "测试中…" : "测试连接"}
-          </button>
-          <button className="ghost" onClick={() => void refreshModel()} disabled={modelBusy}>
-            重新读取
-          </button>
-        </div>
-        {probeError ? <div className="alert">测试没有完成：{probeError}</div> : null}
-        {probe ? (
-          <div className={probe.ok ? "status-card" : "alert"}>
-            <div className="status-row">
-              <span className="k">{probe.ok ? "连接结果" : "连接失败"}</span>
-              <span className="v">
-                {/* 成功时 message 本身已经是「连接成功…」，不再重复前缀。 */}
-                {probe.ok
-                  ? probe.message
-                  : (PROBE_LABEL[probe.classification] ?? probe.classification) + " —— " + probe.message}
-              </span>
-            </div>
-            {probeAdvice ? (
-              <div className="status-row">
-                <span className="k">下一步</span>
-                <span className="v">{probeAdvice.text}</span>
-              </div>
-            ) : null}
-            <div className="status-row">
-              <span className="k">说明</span>
-              <span className="v">{probe.note}没有保存任何设置。</span>
-            </div>
-            <div className="status-row">
-              <span className="k">本次密钥</span>
-              <span className="v">
-                {KEY_SOURCE_LABEL[probe.key_source ?? "none"] ?? "未知来源"}
-                {probe.provider_route ? `（路由 ${probe.provider_route}）` : ""}
-              </span>
-            </div>
-            {probe.route_mismatch ? (
-              <div className="status-row">
-                <span className="k">注意</span>
-                <span className="v">
-                  表单里的地址或协议与该提供商的已保存路由不一致，因此没有沿用它的已存密钥。
-                </span>
-              </div>
-            ) : null}
-            {probe.builtin_catalog ? (
-              <div className="status-row">
-                <span className="k">注意</span>
-                <span className="v">
-                  该提供商名命中 DSH 内置目录，返回的是内置模型表，未发起真实网络请求；这不能作为连通性证明。
-                </span>
-              </div>
-            ) : null}
-          </div>
-        ) : null}
-        {modelNote ? <p className="hint">{modelNote}</p> : null}
-        <p className="hint">
-          保存会写入两个<strong>非机密</strong>文件（模型配置与 DSH 补丁），并停掉当前引擎；
-          下次任务按新路由启动。密钥只交给 DSH 凭据服务，不进入这两个文件、日志或界面回显。
-        </p>
-        {view ? (
-          <div className="status-card">
-            <div className="status-row">
-              <span className="k">模型配置</span>
-              <span className="v mono">{view.config_path}</span>
-            </div>
-            <div className="status-row">
-              <span className="k">DSH 补丁</span>
-              <span className="v mono">
-                {view.overlay_path}
-                {savedOverlay ? "（已存在）" : "（尚未写入）"}
-              </span>
-            </div>
-          </div>
-        ) : null}
-
-        {factsError ? (
-          <div className="alert">
-            无法读取端点：{factsError}
-            {facts ? "（下面仍是上一次读到的结果，可点「刷新端点信息」重试）" : ""}
-          </div>
-        ) : null}
-        {facts && !facts.configurable ? (
-          <div className="alert">
-            当前端点位置无法确认，宿主会一律拒绝此类端点。请改成明确的 http/https 地址后保存。
-          </div>
-        ) : null}
-        {facts ? (
-          <div className="status-card">
-            <div className="status-row">
-              <span className="k">当前路由</span>
-              <span className="v mono">
-                {facts.provider} / {facts.model}
-              </span>
-            </div>
-            <div className="status-row">
-              <span className="k">端点</span>
-              <span className="v mono">{facts.endpoint ?? "无法解析"}</span>
-            </div>
-            <div className="status-row">
-              <span className="k">类别</span>
-              <span className="v">
-                {CATEGORY_LABEL[facts.category] ?? facts.category}
-                {facts.leaves_device === true
-                  ? "（内容会发往本机以外的地址）"
-                  : facts.leaves_device === false
-                    ? "（仅本机回环）"
-                    : "（是否离开本机/组织无法确认）"}
-              </span>
-            </div>
-            <div className="status-row">
-              <span className="k">判定依据</span>
-              <span className="v">{facts.category_reason}</span>
-            </div>
-            <div className="status-row">
-              <span className="k">当前判定</span>
-              <span className="v">{facts.allowed ? "允许提交" : "拒绝提交"}</span>
-            </div>
-          </div>
-        ) : null}
-      </section>
-
-      <section className="pane">
-        <CardHead
-          title="对话分类"
-          status={categories ? `${categories.length} 类（本机持久化）` : "读取中…"}
-        >
-          <button className="ghost" onClick={() => void refreshCategories()} disabled={catBusy}>
-            重新读取
-          </button>
-          <button className="primary" onClick={() => void initCategoryFolders()} disabled={catBusy}>
-            初始化目录骨架
-          </button>
-        </CardHead>
-        <p className="hint">
-          首页输入框左边的胶囊就是这里的分类。选一个只改变这段本机对话归到哪一类，
-          不改模型、不改路由，也不移动任何已有文件。声明里隐藏了某个场景时，对应的内置分类不再出现。
-          <strong>这份分类表属于当前 Profile：</strong>切到基础标准只剩「未分类」，
-          切回专业 Profile 时你的改名与新增分类会原样恢复（切走时自动回存到该 Profile）。
-        </p>
-
-        {catError ? <div className="alert">分类设置：{catError}</div> : null}
-        {catNote ? <p className="hint">{catNote}</p> : null}
-        {catInit ? (
-          <div className="status-card">
-            {catInit.items.map((it) => (
-              <div className="status-row" key={it.key}>
-                <span className="k mono">{it.key}</span>
-                <span className="v">
-                  {it.path} · {it.created ? "本次新建" : "已存在，未改动"}
-                </span>
-              </div>
-            ))}
-          </div>
-        ) : null}
-
-        <div data-testid="thread-categories">
-          {categories === null ? (
-            <p className="hint">还没读到分类设置。</p>
-          ) : (
-            categories.map((c) => {
-              const draft = catDrafts[c.key] ?? { label: c.label, folder: "", vault: "" };
-              return (
-                <div key={c.key} className="status-card" style={{ marginBottom: 10 }}>
-                  <div className="status-row">
-                    <span className="k mono">
-                      {c.key}
-                      {c.builtin ? "" : " · 自定义"}
-                    </span>
-                    <span className="v">
-                      {c.resolved_dir
-                        ? "归档到 " + c.resolved_dir
-                        : c.resolve_error
-                          ? "目录不可用：" + c.resolve_error
-                          : "没设归档目录（不影响归类）"}
-                    </span>
-                  </div>
-                  <div className="field">
-                    <label className="field-label">显示名（只改名字，不改内部键与已有文件）</label>
-                    <input
-                      className="text-input"
-                      value={draft.label}
-                      maxLength={24}
-                      onChange={(e) =>
-                        setCatDrafts((prev) => ({
-                          ...prev,
-                          [c.key]: { ...draft, label: e.target.value },
-                        }))
-                      }
-                    />
-                  </div>
-                  <div className="field">
-                    <label className="field-label">
-                      成果根下的子文件夹（留空表示不映射；相对路径，不能写 .. 或绝对路径）
-                    </label>
-                    <input
-                      className="text-input"
-                      value={draft.folder}
-                      placeholder="例如 工作记录"
-                      onChange={(e) =>
-                        setCatDrafts((prev) => ({
-                          ...prev,
-                          [c.key]: { ...draft, folder: e.target.value },
-                        }))
-                      }
-                    />
-                  </div>
-                  <div className="field">
-                    <label className="field-label">
-                      Obsidian vault 绝对路径（可选；与左边二选一，填了以 vault 为准）
-                    </label>
-                    <input
-                      className="text-input"
-                      value={draft.vault}
-                      placeholder="/home/你/某个/vault"
-                      onChange={(e) =>
-                        setCatDrafts((prev) => ({
-                          ...prev,
-                          [c.key]: { ...draft, vault: e.target.value },
-                        }))
-                      }
-                    />
-                  </div>
-                  <div className="actions">
-                    <button
-                      className="primary"
-                      onClick={() => void saveCategory(c.key)}
-                      disabled={catBusy}
-                    >
-                      保存这一行
-                    </button>
-                    {c.builtin ? null : (
-                      <button
-                        className="ghost"
-                        onClick={() => void removeCategory(c.key, c.label)}
-                        disabled={catBusy}
-                      >
-                        删除这个自定义分类
-                      </button>
-                    )}
-                  </div>
-                </div>
-              );
-            })
-          )}
-        </div>
-
-        <div className="status-card">
-          <p className="hint">
-            新增分类只进归类下拉与归档映射，不会自动出现在 Dock；三个业务场景入口仍由下面的声明决定。
-          </p>
-          <div className="field">
-            <label className="field-label">新分类名（1–24 字）</label>
-            <input
-              className="text-input"
-              value={newCatLabel}
-              maxLength={24}
-              onChange={(e) => setNewCatLabel(e.target.value)}
-              placeholder="例如 学习笔记"
-            />
-          </div>
-          <div className="field">
-            <label className="field-label">归档子文件夹（可选，留空以后在分类行里补）</label>
-            <input
-              className="text-input"
-              value={newCatFolder}
-              onChange={(e) => setNewCatFolder(e.target.value)}
-              placeholder="例如 学习笔记"
-            />
-          </div>
-          <div className="actions">
-            <button className="primary" onClick={() => void addCategory()} disabled={catBusy}>
-              新增分类
-            </button>
-          </div>
-        </div>
-        <p className="hint">
-          目录规则：成果子文件夹只能落在成果根内，vault 用绝对路径且不能是应用数据目录；
-          越界会被拒绝并在这里显示原因。「初始化目录骨架」只建缺失目录，已有目录与文件原样保留。
-        </p>
-
-        <CardHead
-          title="入口声明"
-          status="决定 Dock 显示哪些场景"
-        />
-        <p className="hint">
-          声明只管界面显示哪些入口、叫什么名字，不影响分类标签本身与内部场景键。
-        </p>
-      </section>
-
-          </div>
-
-          {/* ============ 2. 存储与知识库 ============ */}
           <div className="settings-page" hidden={tab !== "workspace"}>
-      <section className="pane">
-        <CardHead
-          title="存储目录"
-          status={info?.artifact_root ?? (infoError ? "目录不可用" : "读取中…")}
-        >
-          <button className="ghost" onClick={() => void openArtifacts()}>
-            打开目录
-          </button>
-          <button className="ghost" onClick={() => void refresh()}>
-            刷新状态
-          </button>
-        </CardHead>
-        <p className="hint">
-          成果是 OmniDesk 自己生成的文稿，保存在仓库之外的本地目录里，可以直接用 Obsidian 打开。
-          这里改的是<strong>之后新建成果</strong>的保存位置。
-        </p>
-
-
-        <details className="tech" open>
-          <summary>成果目录</summary>
-          <p className="hint">
-            这里只影响<strong>之后新建的成果</strong>保存到哪。已有文件不会移动、覆盖或删除。
-            模型或定时任务发起的写入一律先登记为待确认记录，只有你确认后才落盘。
-          </p>
-          {infoError ? <div className="alert">当前成果目录不可用：{infoError}</div> : null}
-          {info ? (
-            <div className="status-card">
-              <div className="status-row">
-                <span className="k">当前生效</span>
-                <span className="v mono">{info.artifact_root ?? "不可用"}</span>
-              </div>
-              <div className="status-row">
-                <span className="k">来源</span>
-                <span className="v">
-                  {info.source ? SOURCE_LABEL[info.source] ?? info.source : "未知"}
-                </span>
-              </div>
-              {info.configured_root ? (
-                <div className="status-row">
-                  <span className="k">已保存的选择</span>
-                  <span className="v mono">{info.configured_root}</span>
-                </div>
-              ) : null}
-            </div>
-          ) : null}
-          {info?.source === "env_override" ? (
-            <div className="alert">
-              当前是开发/测试隔离实例：成果目录被环境变量覆盖为
-              {info.env_override ?? "（未知）"}，此处保存的选择要等隔离变量取消后才会生效。
-            </div>
-          ) : null}
-          <div className="field">
-            <label className="field-label">改为新的绝对路径（例如 /home/you/Documents/OmniDesk）</label>
-            <input
-              className="text-input"
-              value={input}
-              onChange={(e) => setInput(e.target.value)}
-              placeholder="/home/you/Documents/OmniDesk"
-            />
-            <p className="hint">
-              会被拒绝：仓库内、原版 DSH / agent / Codex 的私有目录、应用自身数据目录、非绝对路径，
-              以及指向这些位置的软链接。保存前会在目标目录做一次写入探针并立即清理。
-            </p>
+            <WorkspacePage s={pageState} />
           </div>
-          <div className="actions">
-            <button
-              className="primary"
-              onClick={() => void saveArtifactRoot()}
-              disabled={busy || input.trim().length === 0}
-            >
-              {busy ? "校验并保存中…" : "校验并保存"}
-            </button>
-            <button className="ghost" onClick={() => void chooseArtifactRoot()} disabled={busy}>
-              选择目录…
-            </button>
-            <button className="ghost" onClick={() => void openArtifacts()}>
-              打开当前目录
-            </button>
-            <button className="ghost" onClick={() => void refresh()}>
-              刷新状态
-            </button>
-          </div>
-          {message ? <p className="hint">{message}</p> : null}
-          {error ? <div className="alert">{error}</div> : null}
-          <div className="status-card">
-            <div className="status-row">
-              <span className="k">作为 Obsidian vault</span>
-              <span className="v">
-                在 Obsidian 里选「打开文件夹作为 vault」，指向上面「当前生效」的目录即可。
-                新成果带标准 frontmatter（scenario / title / created / tags），Dataview 可直接查；
-                已有成果保持原样，不会补写或迁移。
-              </span>
-            </div>
-            <div className="status-row">
-              <span className="k">边界</span>
-              <span className="v">
-                OmniDesk 只写自己生成的成果文件，不读取也不改动你在该 vault 里的其他笔记。
-                你在 Obsidian 端的整理、改名、删除，OmniDesk 不感知、不干预。
-                Obsidian 本体不由 OmniDesk 安装、检测或启动。
-              </span>
-            </div>
-          </div>
-          <p className="hint">
-            「含下级目录」是按场景分别设置的开关，在各场景页的成果档案栏里切换，默认只看最外层。
-          </p>
-        </details>
-
-        <details className="tech">
-          <summary>库根（工作记录、周报与 @ 引用）</summary>
-          <p className="hint">
-            库根是工作记录、周报与 <code>@</code> 引用的共同根，默认
-            <span className="mono"> {libraryInfo?.default_root ?? "~/OmniDesk/库"}</span>。
-            这里改的是<strong>之后的 @ 引用</strong>指向哪里；技能文件仍写入数据根的
-            <span className="mono"> 库/</span> 目录。知识库使用下方单独的
-            <strong>「知识库（只读）」</strong>根，与本库根互不影响。
-          </p>
-          {libraryError ? <div className="alert">当前库根不可用：{libraryError}</div> : null}
-          {libraryInfo && libraryInfo.resolved ? (
-            <div
-              className="status-card"
-              role="group"
-              aria-label={`库根状态：当前生效 ${libraryInfo.library_root ?? "不可用"}；来源 ${
-                libraryInfo.source
-                  ? SOURCE_LABEL[libraryInfo.source] ?? libraryInfo.source
-                  : "未知"
-              }；已保存的选择 ${libraryInfo.configured_root ?? "未设置（使用默认）"}`}
-            >
-              <div className="status-row">
-                <span className="k">当前生效</span>
-                <span className="v mono">{libraryInfo.library_root ?? "不可用"}</span>
-              </div>
-              <div className="status-row">
-                <span className="k">来源</span>
-                <span className="v">
-                  {libraryInfo.source
-                    ? SOURCE_LABEL[libraryInfo.source] ?? libraryInfo.source
-                    : "未知"}
-                </span>
-              </div>
-              <div className="status-row">
-                <span className="k">已保存的选择</span>
-                <span className="v mono">{libraryInfo.configured_root ?? "未设置（使用默认）"}</span>
-              </div>
-            </div>
-          ) : null}
-          {libraryInfo?.source === "env_override" ? (
-            <div className="alert">
-              库根被环境变量 OMNIDESK_KNOWLEDGE_ROOT 覆盖为
-              {libraryInfo.env_override ?? "（未知）"}，此处保存的选择要等该变量取消后才会生效。
-            </div>
-          ) : null}
-          <div className="field">
-            <label className="field-label">改为新的绝对路径（例如 /home/you/OmniDesk/库）</label>
-            <input
-              className="text-input"
-              value={libraryInput}
-              onChange={(e) => setLibraryInput(e.target.value)}
-              placeholder="/home/you/OmniDesk/库"
-              aria-label="库根绝对路径"
-            />
-            <p className="hint">
-              会被拒绝：仓库内、原版 DSH / agent / Codex 的私有目录、应用自身数据目录、非绝对路径，
-              以及指向这些位置的软链接。保存前会在目标目录做一次写入探针并立即清理。
-              旧路径下的文件不迁移、不覆盖、不删除。
-            </p>
-          </div>
-          <div className="actions">
-            <button
-              className="primary"
-              onClick={() => void saveLibraryRoot()}
-              disabled={libraryBusy || libraryInput.trim().length === 0}
-            >
-              {libraryBusy ? "校验并保存中…" : "校验并保存"}
-            </button>
-            <button className="ghost" onClick={() => void chooseLibraryRoot()} disabled={libraryBusy}>
-              选择目录…
-            </button>
-            <button className="ghost" onClick={() => void refreshLibrary()}>
-              刷新状态
-            </button>
-          </div>
-          {libraryMessage ? (
-            <p className="hint" role="status" aria-live="polite">
-              {libraryMessage}
-            </p>
-          ) : null}
-          {librarySaveError ? <div className="alert">{librarySaveError}</div> : null}
-          <p className="hint">
-            环境变量 <span className="mono">OMNIDESK_KNOWLEDGE_ROOT</span> 优先级高于这里的设置，
-            用于开发/测试隔离；取消该变量后，这里的保存选择才会生效。
-          </p>
-        </details>
-
-        <details className="tech">
-          <summary>工作记录临时层</summary>
-          <p className="hint">
-            工作记录、任务与回收目录都放在默认
-            <span className="mono"> {workingInfo?.default_root ?? "~/OmniDesk/work"}</span>。
-            这里改的是之后新建记录与任务的位置；既有文件不迁移、不覆盖、不删除。
-          </p>
-          {workingError ? (
-            <div className="alert">当前工作记录目录不可用：{workingError}</div>
-          ) : null}
-          {workingInfo && workingInfo.resolved ? (
-            <div
-              className="status-card"
-              role="group"
-              aria-label={"工作记录根状态：当前生效 " + (workingInfo.working_root ?? "不可用")}
-            >
-              <div className="status-row">
-                <span className="k">当前生效</span>
-                <span className="v mono">{workingInfo.working_root ?? "不可用"}</span>
-              </div>
-              <div className="status-row">
-                <span className="k">来源</span>
-                <span className="v">
-                  {workingInfo.source
-                    ? SOURCE_LABEL[workingInfo.source] ?? workingInfo.source
-                    : "未知"}
-                </span>
-              </div>
-              <div className="status-row">
-                <span className="k">已保存的选择</span>
-                <span className="v mono">
-                  {workingInfo.configured_root ?? "未设置（使用默认）"}
-                </span>
-              </div>
-            </div>
-          ) : null}
-          {workingInfo?.source === "env_override" ? (
-            <div className="alert">
-              工作记录根被环境变量 OMNIDESK_WORK_ROOT 覆盖为
-              {workingInfo.env_override ?? "（未知）"}，此处保存的选择要等该变量取消后才会生效。
-            </div>
-          ) : null}
-          <div className="field">
-            <label className="field-label">
-              改为新的绝对路径（例如 /home/you/OmniDesk/work）
-            </label>
-            <input
-              className="text-input"
-              value={workingInput}
-              onChange={(e) => setWorkingInput(e.target.value)}
-              placeholder="/home/you/OmniDesk/work"
-              aria-label="工作记录根绝对路径"
-            />
-            <p className="hint">
-              会被拒绝：仓库内、原版 DSH / agent / Codex 的私有目录、应用自身数据目录、
-              非绝对路径，以及指向这些位置的软链接。保存前会在目标目录做一次写入探针并立即清理。
-            </p>
-          </div>
-          <div className="actions">
-            <button
-              className="primary"
-              onClick={() => void saveWorkingRoot()}
-              disabled={workingBusy || workingInput.trim().length === 0}
-            >
-              {workingBusy ? "校验并保存中…" : "校验并保存"}
-            </button>
-            <button className="ghost" onClick={() => void chooseWorkingRoot()} disabled={workingBusy}>
-              选择目录…
-            </button>
-            <button className="ghost" onClick={() => void refreshWorking()}>
-              刷新状态
-            </button>
-          </div>
-          {workingMessage ? (
-            <p className="hint" role="status" aria-live="polite">
-              {workingMessage}
-            </p>
-          ) : null}
-          {workingSaveError ? <div className="alert">{workingSaveError}</div> : null}
-        </details>
-
-        <details className="tech">
-          <summary>知识库（只读）</summary>
-          <p className="hint">
-            这里选一个<strong>已有的</strong> Obsidian 或 Markdown 目录作为知识库。OmniDesk
-            只列出文件和读取笔记正文，不写入、不移动、不删除，也不改动
-            <span className="mono"> .obsidian/</span> 配置。知识库根独立于上面的库根，
-            两边互不迁移、互不覆盖。
-          </p>
-          <div
-            className="status-card"
-            role="group"
-            aria-label={vaultAria}
-          >
-            <div className="status-row">
-              <span className="k">当前知识库</span>
-              <span className="v mono">
-                {vaultStatus?.configured ? vaultStatus.root ?? "不可用" : "未设置"}
-              </span>
-            </div>
-            <div className="status-row">
-              <span className="k">目录状态</span>
-              <span className="v">
-                {vaultStatus === null
-                  ? "读取中…"
-                  : !vaultStatus.configured
-                    ? "尚未选择目录"
-                    : vaultStatus.error
-                      ? `不可用：${vaultStatus.error}`
-                      : vaultStatus.is_dir
-                        ? "可读取"
-                        : "不是目录"}
-              </span>
-            </div>
-            {vaultScan ? (
-              <>
-                <div className="status-row">
-                  <span className="k">扫描结果</span>
-                  <span className="v">
-                    {vaultScan.stats.files} 个文件（笔记 {vaultScan.stats.notes}、附件{" "}
-                    {vaultScan.stats.attachments}），共{" "}
-                    {(vaultScan.stats.total_bytes / 1024).toFixed(1)} KiB
-                  </span>
-                </div>
-                <div className="status-row">
-                  <span className="k">跳过 / 错误</span>
-                  <span className="v">
-                    跳过 {vaultSkipped}{" "}
-                    项，错误 {vaultScan.stats.errors} 项
-                    {vaultScan.stats.truncated ? "（达到扫描上限，结果不完整）" : ""}
-                  </span>
-                </div>
-              </>
-            ) : null}
-          </div>
-          <div className="actions">
-            <button
-              className="primary"
-              onClick={() => void pickVaultDirectory()}
-              disabled={vaultBusy}
-            >
-              {vaultBusy ? "处理中…" : "选择知识库目录"}
-            </button>
-            <button
-              className="ghost"
-              onClick={() => void scanVault()}
-              disabled={vaultBusy || !vaultStatus?.configured || !!vaultStatus?.error}
-            >
-              扫描刷新
-            </button>
-            <button
-              className="ghost"
-              onClick={() => void clearVault()}
-              disabled={vaultBusy || !vaultStatus?.configured}
-            >
-              取消选择
-            </button>
-          </div>
-          {vaultMessage ? (
-            <p className="hint" role="status" aria-live="polite">
-              {vaultMessage}
-            </p>
-          ) : null}
-          {vaultError ? <div className="alert">{vaultError}</div> : null}
-          <p className="hint">
-            只支持 <span className="mono">.md</span> / <span className="mono">.markdown</span> /{" "}
-            <span className="mono">.txt</span> 正文；其他文件只列名称和大小。隐藏目录、
-            <span className="mono"> .obsidian/</span>、<span className="mono">node_modules</span>{" "}
-            等整棵跳过，符号链接不跟随。取消选择只清除设置，知识库内文件保持原样。
-          </p>
-        </details>
-
-      </section>
-          </div>
-
-          {/* ============ 3. 工作时间与提醒 ============ */}
           <div className="settings-page" hidden={tab !== "schedule"}>
-            <section className="pane">
-              <CardHead
-                title="工作时间配置（排期用）"
-                status={availabilityDraft ? `${availabilityDraft.workdays.length} 个工作日` : "读取中…"}
-              />
-          <p className="hint">
-            排期只使用这里配置的可用时间；从未保存过时按默认工作日的
-            <span className="mono"> 09:00–12:00 / 14:00–18:00 </span>
-            计算。改动只影响之后生成的建议，已确认的安排不会移动。
-          </p>
-          {availabilityDraft ? (
-            <>
-              <div className="field">
-                <label className="field-label">工作日</label>
-                <div className="actions">
-                  {WEEKDAY_CHOICES.map((day) => {
-                    const active = availabilityDraft.workdays.includes(day.value);
-                    return (
-                      <button
-                        key={day.value}
-                        type="button"
-                        className={active ? "primary" : "ghost"}
-                        aria-pressed={active}
-                        disabled={availabilityBusy}
-                        onClick={() =>
-                          patchAvailabilityDraft((draft) => ({
-                            ...draft,
-                            workdays: active
-                              ? draft.workdays.filter((value) => value !== day.value)
-                              : [...draft.workdays, day.value].sort((a, b) => a - b),
-                          }))
-                        }
-                      >
-                        {day.label}
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
-
-              <div className="field">
-                <label className="field-label">每日工作时段</label>
-                {availabilityDraft.daily_windows.map((window, index) => (
-                  <div className="actions" key={"availability-window-" + String(index)}>
-                    <input
-                      className="text-input"
-                      type="time"
-                      style={{ width: "8rem" }}
-                      value={window.start}
-                      aria-label={"每日时段 " + String(index + 1) + " 开始"}
-                      disabled={availabilityBusy}
-                      onChange={(e) =>
-                        patchAvailabilityDraft((draft) => ({
-                          ...draft,
-                          daily_windows: draft.daily_windows.map((item, itemIndex) =>
-                            itemIndex === index ? { ...item, start: e.target.value } : item,
-                          ),
-                        }))
-                      }
-                    />
-                    <span>–</span>
-                    <input
-                      className="text-input"
-                      type="time"
-                      style={{ width: "8rem" }}
-                      value={window.end}
-                      aria-label={"每日时段 " + String(index + 1) + " 结束"}
-                      disabled={availabilityBusy}
-                      onChange={(e) =>
-                        patchAvailabilityDraft((draft) => ({
-                          ...draft,
-                          daily_windows: draft.daily_windows.map((item, itemIndex) =>
-                            itemIndex === index ? { ...item, end: e.target.value } : item,
-                          ),
-                        }))
-                      }
-                    />
-                    <button
-                      className="ghost"
-                      type="button"
-                      disabled={availabilityBusy}
-                      onClick={() =>
-                        patchAvailabilityDraft((draft) => ({
-                          ...draft,
-                          daily_windows: draft.daily_windows.filter(
-                            (_item, itemIndex) => itemIndex !== index,
-                          ),
-                        }))
-                      }
-                    >
-                      移除
-                    </button>
-                  </div>
-                ))}
-                <div className="actions">
-                  <button
-                    className="ghost"
-                    type="button"
-                    disabled={availabilityBusy}
-                    onClick={() =>
-                      patchAvailabilityDraft((draft) => ({
-                        ...draft,
-                        daily_windows: [...draft.daily_windows, { start: "09:00", end: "10:00" }],
-                      }))
-                    }
-                  >
-                    添加时段
-                  </button>
-                </div>
-              </div>
-
-              <div className="field">
-                <label className="field-label">休息时段（可选）</label>
-                {availabilityDraft.breaks.map((window, index) => (
-                  <div className="actions" key={"availability-break-" + String(index)}>
-                    <input
-                      className="text-input"
-                      type="time"
-                      style={{ width: "8rem" }}
-                      value={window.start}
-                      aria-label={"休息时段 " + String(index + 1) + " 开始"}
-                      disabled={availabilityBusy}
-                      onChange={(e) =>
-                        patchAvailabilityDraft((draft) => ({
-                          ...draft,
-                          breaks: draft.breaks.map((item, itemIndex) =>
-                            itemIndex === index ? { ...item, start: e.target.value } : item,
-                          ),
-                        }))
-                      }
-                    />
-                    <span>–</span>
-                    <input
-                      className="text-input"
-                      type="time"
-                      style={{ width: "8rem" }}
-                      value={window.end}
-                      aria-label={"休息时段 " + String(index + 1) + " 结束"}
-                      disabled={availabilityBusy}
-                      onChange={(e) =>
-                        patchAvailabilityDraft((draft) => ({
-                          ...draft,
-                          breaks: draft.breaks.map((item, itemIndex) =>
-                            itemIndex === index ? { ...item, end: e.target.value } : item,
-                          ),
-                        }))
-                      }
-                    />
-                    <button
-                      className="ghost"
-                      type="button"
-                      disabled={availabilityBusy}
-                      onClick={() =>
-                        patchAvailabilityDraft((draft) => ({
-                          ...draft,
-                          breaks: draft.breaks.filter((_item, itemIndex) => itemIndex !== index),
-                        }))
-                      }
-                    >
-                      移除
-                    </button>
-                  </div>
-                ))}
-                <div className="actions">
-                  <button
-                    className="ghost"
-                    type="button"
-                    disabled={availabilityBusy}
-                    onClick={() =>
-                      patchAvailabilityDraft((draft) => ({
-                        ...draft,
-                        breaks: [...draft.breaks, { start: "12:00", end: "13:00" }],
-                      }))
-                    }
-                  >
-                    添加休息
-                  </button>
-                </div>
-              </div>
-
-              <div className="field">
-                <label className="field-label">不可用日期</label>
-                {availabilityDraft.unavailable.map((block, index) => (
-                  <div className="actions" key={"availability-unavailable-" + String(index)}>
-                    <input
-                      className="text-input"
-                      type="date"
-                      style={{ width: "10rem" }}
-                      value={block.date}
-                      aria-label={"不可用日期 " + String(index + 1)}
-                      disabled={availabilityBusy}
-                      onChange={(e) =>
-                        patchAvailabilityDraft((draft) => ({
-                          ...draft,
-                          unavailable: draft.unavailable.map((item, itemIndex) =>
-                            itemIndex === index ? { ...item, date: e.target.value } : item,
-                          ),
-                        }))
-                      }
-                    />
-                    <input
-                      className="text-input"
-                      type="time"
-                      style={{ width: "7rem" }}
-                      value={block.start}
-                      aria-label={"不可用时段 " + String(index + 1) + " 开始"}
-                      disabled={availabilityBusy}
-                      onChange={(e) =>
-                        patchAvailabilityDraft((draft) => ({
-                          ...draft,
-                          unavailable: draft.unavailable.map((item, itemIndex) =>
-                            itemIndex === index ? { ...item, start: e.target.value } : item,
-                          ),
-                        }))
-                      }
-                    />
-                    <span>–</span>
-                    <input
-                      className="text-input"
-                      type="time"
-                      style={{ width: "7rem" }}
-                      value={block.end}
-                      aria-label={"不可用时段 " + String(index + 1) + " 结束"}
-                      disabled={availabilityBusy}
-                      onChange={(e) =>
-                        patchAvailabilityDraft((draft) => ({
-                          ...draft,
-                          unavailable: draft.unavailable.map((item, itemIndex) =>
-                            itemIndex === index ? { ...item, end: e.target.value } : item,
-                          ),
-                        }))
-                      }
-                    />
-                    <input
-                      className="text-input"
-                      type="text"
-                      style={{ width: "auto", flex: "1 1 12rem" }}
-                      value={block.reason}
-                      placeholder="原因（例如休假）"
-                      aria-label={"不可用原因 " + String(index + 1)}
-                      disabled={availabilityBusy}
-                      onChange={(e) =>
-                        patchAvailabilityDraft((draft) => ({
-                          ...draft,
-                          unavailable: draft.unavailable.map((item, itemIndex) =>
-                            itemIndex === index ? { ...item, reason: e.target.value } : item,
-                          ),
-                        }))
-                      }
-                    />
-                    <button
-                      className="ghost"
-                      type="button"
-                      disabled={availabilityBusy}
-                      onClick={() =>
-                        patchAvailabilityDraft((draft) => ({
-                          ...draft,
-                          unavailable: draft.unavailable.filter(
-                            (_item, itemIndex) => itemIndex !== index,
-                          ),
-                        }))
-                      }
-                    >
-                      移除
-                    </button>
-                  </div>
-                ))}
-                <div className="actions">
-                  <button
-                    className="ghost"
-                    type="button"
-                    disabled={availabilityBusy}
-                    onClick={() =>
-                      patchAvailabilityDraft((draft) => ({
-                        ...draft,
-                        unavailable: [
-                          ...draft.unavailable,
-                          { date: "", start: "09:00", end: "18:00", reason: "" },
-                        ],
-                      }))
-                    }
-                  >
-                    添加不可用日期
-                  </button>
-                </div>
-              </div>
-
-              <div className="field">
-                <label className="field-label">每日容量（小时，最多 12）</label>
-                <input
-                  className="text-input"
-                  type="number"
-                  min={0.5}
-                  max={12}
-                  step={0.5}
-                  value={availabilityDraft.daily_capacity_hours}
-                  aria-label="每日容量小时"
-                  disabled={availabilityBusy}
-                  onChange={(e) => {
-                    const hours = Number(e.target.value);
-                    if (Number.isFinite(hours)) {
-                      patchAvailabilityDraft((draft) => ({
-                        ...draft,
-                        daily_capacity_hours: hours,
-                      }));
-                    }
-                  }}
-                />
-              </div>
-
-              <div className="field">
-                <label className="field-label">时区</label>
-                <input
-                  className="text-input"
-                  value={availabilityDraft.timezone}
-                  aria-label="时区名"
-                  disabled={availabilityBusy}
-                  onChange={(e) =>
-                    patchAvailabilityDraft((draft) => ({ ...draft, timezone: e.target.value }))
-                  }
-                />
-                <p className="hint">时段按本地时间解释；这里只保存系统时区名，不做换算。</p>
-              </div>
-
-              <div className="actions">
-                <button
-                  className="primary"
-                  type="button"
-                  onClick={() => void saveAvailability()}
-                  disabled={availabilityBusy}
-                >
-                  {availabilityBusy ? "保存中…" : "保存工作时间"}
-                </button>
-                <button
-                  className="ghost"
-                  type="button"
-                  onClick={() => void refreshAvailability()}
-                  disabled={availabilityBusy}
-                >
-                  重新读取
-                </button>
-              </div>
-            </>
-          ) : (
-            <p className="hint">读取中…</p>
-          )}
-          {availabilityNote ? (
-            <p className="hint" role="status" aria-live="polite">
-              {availabilityNote}
-            </p>
-          ) : null}
-          {availabilityError ? <div className="alert">{availabilityError}</div> : null}
-
-            </section>
-      <section className="pane">
-        <CardHead title="提醒" status={cfg ? `心跳 ${heartbeatStatus ?? "—"}` : "读取中…"} />
-        <p className="hint">
-          心跳只在应用运行期间触发，关掉应用就不会执行；改动会影响之后的运行行为。
-        </p>
-
-        <details className="tech" open>
-          <summary>心跳与规则提醒</summary>
-          <p className="hint">
-            心跳只在<strong>应用运行期间</strong>触发：关掉应用就不会执行，错过的时间点会在下次打开时补跑一次。
-            它只做本地规则扫描（逾期 / 超期）来刷新场景页的规则提醒，不调模型、不写文件、不花 token。
-            OD-ARCH-092 起自动复盘已从界面移除：工作记录现在是「随手记直接落盘，明确说整理成周报才生成」，
-            不再需要另一条定时调用模型的路径。
-          </p>
-          {schedError ? <div className="alert">无法读取调度配置：{schedError}</div> : null}
-          {cfg ? (
-            <>
-              <label className="check">
-                <input
-                  type="checkbox"
-                  checked={cfg.heartbeat_enabled}
-                  disabled={schedBusy}
-                  onChange={(e) =>
-                    void patchScheduler({ heartbeat_enabled: e.target.checked })
-                  }
-                />
-                <span>
-                  <strong>启用心跳扫描</strong>
-                  <br />
-                  到点刷新公告栏的规则提醒（拖延 / 超期）。纯本地计算，不花 token、不写文件。
-                </span>
-              </label>
-
-              <div className="field">
-                <label className="field-label">心跳间隔（5–1440 分钟）</label>
-                <input
-                  className="text-input"
-                  type="number"
-                  min={5}
-                  max={1440}
-                  value={cfg.heartbeat_minutes}
-                  disabled={schedBusy}
-                  onChange={(e) => {
-                    const minutes = Number(e.target.value);
-                    if (Number.isInteger(minutes) && minutes >= 5 && minutes <= 1440) {
-                      void patchScheduler({ heartbeat_minutes: minutes });
-                    }
-                  }}
-                />
-              </div>
-
-              <div className="status-card">
-                <div className="status-row">
-                  <span className="k">心跳</span>
-                  <span className="v mono">{heartbeatStatus ?? "—"}</span>
-                </div>
-                <div className="status-row">
-                  <span className="k">下次判定</span>
-                  <span className="v">{sched?.hint ?? "—"}</span>
-                </div>
-                <div className="status-row">
-                  <span className="k">上次心跳</span>
-                  <span className="v mono">
-                    {cfg.last_heartbeat_at > 0
-                      ? new Date(cfg.last_heartbeat_at * 1000).toLocaleString()
-                      : "从未执行"}
-                  </span>
-                </div>
-              </div>
-            </>
-          ) : null}
-          {schedNote ? <p className="hint">{schedNote}</p> : null}
-        </details>
-      </section>
-
+            <SchedulePage s={pageState} />
           </div>
-
-          {/* ============ 4. 权限与安全 ============ */}
           <div className="settings-page" hidden={tab !== "security"}>
-      <section className="pane">
-        <CardHead
-          title="模型权限"
-          status={
-            facts
-              ? facts.allowed
-                ? "可以使用（已开启至少一类）"
-                : "暂不能使用（三类都关着）"
-              : "默认关闭"
-          }
-        >
-          <button className="ghost" onClick={() => void revokeAll()} disabled={permissionBusy}>
-            全部关闭
-          </button>
-        </CardHead>
-        <p className="hint">
-          这里只是“总开关”：哪一类没勾上，用这类模型的对话就发不出去。开关只管能不能用，
-          不代表已经获得授权。地址只能告诉你模型在哪，<strong>不能</strong>证明它归谁所有；
-          授权和数据去向需要你自己确认。
-          位置不明的模型永远不会被放行。
-        </p>
-
-        {blocked ? (
-          <div className="alert">
-            权限变更未完成：未能确认旧引擎已停止（{blocked}）。为避免旧引擎继续按变更前的权限处理新输入，
-            已<strong>暂停所有新的对话提交</strong>。
-            <div className="actions">
-              <button className="ghost" onClick={() => void stopEngine()} disabled={permissionBusy}>
-                停止引擎，恢复使用
-              </button>
-              <button
-                className="ghost"
-                onClick={() => void refreshAdmission()}
-                disabled={permissionBusy}
-              >
-                刷新状态
-              </button>
-            </div>
+            <SecurityPage s={pageState} />
           </div>
-        ) : null}
-
-        {facts?.configurable
-          ? PERMISSION_ITEMS.map((item) => (
-              <label className="check" key={item.key}>
-                <input
-                  type="checkbox"
-                  checked={facts.permissions[item.key]}
-                  disabled={permissionBusy}
-                  onChange={(e) => void changePermission(item.key, e.target.checked)}
-                />
-                <span>
-                  <strong>{item.title}</strong>
-                  <br />
-                  {item.detail}
-                </span>
-              </label>
-            ))
-          : null}
-
-        {permissionNote ? <p className="hint">{permissionNote}</p> : null}
-        <p className="hint">
-          勾选只表示“允许这类模型做普通任务”。案件材料、案件线索和其他禁入内容，无论开关怎么设都不能处理；
-          这里写了什么也不等于你已获得授权，更不代表内容已经脱敏。
-        </p>
-      </section>
-
-      <section className="pane">
-        <CardHead
-          title="红线与写作规则"
-          status={
-            rules
-              ? rules.error
-                ? "文件损坏，提交会被拒绝"
-                : rules.loaded
-                  ? "已加载 · " + String(rules.rules?.profile ?? "")
-                  : "未加载（纯净底座）"
-              : rulesError
-                ? "读取失败"
-                : "读取中…"
-          }
-        >
-          <button className="ghost" onClick={() => void refreshRules()} disabled={rulesBusy}>
-            重新读取
-          </button>
-          <button
-            className="ghost"
-            onClick={() => void restoreRules()}
-            disabled={rulesBusy || !rules?.default_available || Boolean(rules?.default_blocked_reason)}
-            data-testid="rules-restore-default"
-            data-hover-hint={
-              rules?.default_blocked_reason ?? "写入出厂行业规则包（会先备份现有文件）"
-            }
-          >
-            恢复默认规则包
-          </button>
-        </CardHead>
-        <p className="hint">
-          这里放的是<strong>行业规则</strong>：算不能说的词、写作必须遵守的规矩、各场景的默认思考档，
-          以及身份证号和手机号是拦下还是脱敏后放行。OmniDesk 本体不含任何行业内容——
-          没有这份文件时就是一个干净底座。保存后下一轮提交立即生效，不用重启；旧文件会先备份。
-        </p>
-        {rules?.default_blocked_reason ? (
-          <p className="hint" data-testid="rules-default-blocked">
-            {rules.default_blocked_reason}
-          </p>
-        ) : null}
-        {rules?.migration_warning ? (
-          <p className="hint" data-testid="rules-migration-warning">
-            {rules.migration_warning}
-          </p>
-        ) : null}
-        {rulesError ? <div className="alert">规则资产：{rulesError}</div> : null}
-        {/* OD-ARCH-088：旧版（v1）规则包没有场景 Skill 绑定。只提示、不改写文件；
-            是否启用出厂绑定由用户显式点「恢复默认规则包」决定。 */}
-        {rules?.loaded &&
-        rules.rules &&
-        Object.keys(rules.rules.skill_bindings ?? {}).length === 0 ? (
-          <p
-            className="hint"
-            role="note"
-            aria-label="当前规则包是旧版，未声明场景 Skill 绑定，因此场景技能不会预注入。模型仍可按需自行加载技能——这不代表技能不可用。"
-            data-testid="rules-skill-bindings-missing"
-          >
-            当前规则包是旧版，未声明场景 Skill 绑定，因此场景技能不会预注入。
-            模型仍可按需自行加载技能——这不等于技能不可用。
-            出厂规则包包含场景 Skill 绑定；需要启用时点上方「恢复默认规则包」（会先备份现有文件）。
-          </p>
-        ) : null}
-        {rules ? (
-          <div className="status-card">
-            <div className="status-row">
-              <span className="k">文件</span>
-              <span className="v mono">{rules.path}</span>
-            </div>
-            <div className="status-row">
-              <span className="k">指纹</span>
-              <span className="v mono">
-                {rules.content_sha256 ? rules.content_sha256.slice(0, 16) + "…" : "—"}
-              </span>
-            </div>
-            <div className="status-row">
-              <span className="k">红线词</span>
-              <span className="v">
-                {rules.rules ? String(rules.rules.global.redline_keywords.length) + " 个" : "—"}
-              </span>
-            </div>
-            <div className="status-row">
-              <span className="k">写作铁律</span>
-              <span className="v">
-                {rules.rules ? String(rules.rules.global.writing_rules.length) + " 条" : "—"}
-              </span>
-            </div>
-            <div className="status-row">
-              <span className="k">隐私处理</span>
-              <span className="v">
-                {rules.rules
-                  ? "身份证：" +
-                    (rules.rules.global.privacy.id_card === "mask" ? "自动脱敏" : "拒绝") +
-                    " / 手机号：" +
-                    (rules.rules.global.privacy.phone === "mask" ? "自动脱敏" : "拒绝")
-                  : "—"}
-              </span>
-            </div>
-            <div className="status-row">
-              <span className="k">场景</span>
-              <span className="v">
-                {rules.rules && Object.keys(rules.rules.scenes).length > 0
-                  ? Object.entries(rules.rules.scenes)
-                      .map(([key, scene]) => key + "（" + scene.thinking + "）")
-                      .join(" / ")
-                  : "—"}
-              </span>
-            </div>
-            <div className="status-row">
-              <span className="k">Skill 绑定</span>
-              <span className="v">
-                {rules.rules?.skill_bindings && Object.keys(rules.rules.skill_bindings).length > 0
-                  ? Object.entries(rules.rules.skill_bindings)
-                      .map(([key, b]) => key + "（" + (b.skills.join(", ") || "无") + "）")
-                      .join(" / ")
-                  : "—"}
-              </span>
-            </div>
-            <div className="status-row">
-              <span className="k">Agent</span>
-              <span className="v">
-                {rules.rules?.agents && Object.keys(rules.rules.agents).length > 0
-                  ? Object.entries(rules.rules.agents)
-                      .map(([key, agent]) => agent.label || key)
-                      .join(" / ")
-                  : "—"}
-              </span>
-            </div>
-          </div>
-        ) : null}
-
-
-        <div className="field">
-          <label className="field-label">规则内容（JSON）</label>
-          <textarea
-            className="text-input mono"
-            rows={18}
-            spellCheck={false}
-            value={rulesText}
-            onChange={(e) => setRulesText(e.target.value)}
-            placeholder={"当前没有规则文件。点上方「恢复默认规则包」可写入一套出厂规则。"}
-          />
-        </div>
-        <div className="actions">
-          <button
-            className="primary"
-            onClick={() => void saveRules()}
-            disabled={
-              rulesBusy ||
-              rulesText.trim().length === 0 ||
-              Boolean(rules?.default_blocked_reason)
-            }
-            data-hover-hint={
-              rules?.default_blocked_reason ??
-              "校验通过后写入当前 Profile 的 rules.json，旧文件先备份"
-            }
-            data-testid="rules-save"
-          >
-            {rulesBusy ? "校验并保存中…" : "校验并保存"}
-          </button>
-        </div>
-        {rulesNote ? <p className="hint">{rulesNote}</p> : null}
-
-        {/* ===== 出站敏感词典与阻断词（OD-MASK-160e）=====
-            与规则包分开：这是应用级文件，不随 Profile 切换；保存后下一轮提交生效。 */}
-        <div className="binding-block sensitive-dict" data-testid="sensitive-dict-editor">
-          <div className="binding-head">
-            <span className="binding-title">敏感词典与阻断词</span>
-            <span className="sub">
-              {sensitiveDict
-                ? `${dictEntries.length} 个实体 · ${dictBlocklist.length} 个阻断词`
-                : "读取中…"}
-            </span>
-          </div>
-          <p className="hint">
-            出站时实体换成自然掩码（人名「林**」、机构「芭某公司」），回程按会话映射还原；
-            阻断词命中则整条拒绝，不触达模型。
-          </p>
-          {sensitiveDict?.error ? (
-            <div className="alert">敏感词典：{sensitiveDict.error}</div>
-          ) : null}
-
-          <div className="dict-group">
-            <div className="binding-row-main">
-              <span className="binding-scene">敏感实体</span>
-              <span className="sub">同一会话同一实体复用同一掩码</span>
-            </div>
-            <div className="binding-rows">
-              {dictEntries.map((entry, index) => (
-                <div
-                  className="binding-row dict-row"
-                  key={`entry-${index}`}
-                  data-testid={`sensitive-dict-entry-${index}`}
-                >
-                  <select
-                    className="text-input"
-                    value={entry.type}
-                    aria-label="实体类型"
-                    disabled={dictBusy}
-                    onChange={(e) =>
-                      setDictEntries((prev) =>
-                        prev.map((item, at) =>
-                          at === index
-                            ? { ...item, type: e.target.value as SensitiveDictType }
-                            : item,
-                        ),
-                      )
-                    }
-                  >
-                    {SENSITIVE_TYPE_CHOICES.map((choice) => (
-                      <option key={choice.value} value={choice.value}>
-                        {choice.label}
-                      </option>
-                    ))}
-                  </select>
-                  <input
-                    className="text-input"
-                    value={entry.value}
-                    placeholder="原文，如 芭莎公司"
-                    spellCheck={false}
-                    disabled={dictBusy}
-                    data-testid={`sensitive-dict-value-${index}`}
-                    onChange={(e) =>
-                      setDictEntries((prev) =>
-                        prev.map((item, at) =>
-                          at === index ? { ...item, value: e.target.value } : item,
-                        ),
-                      )
-                    }
-                  />
-                  <input
-                    className="text-input"
-                    value={entry.aliases}
-                    placeholder="别名，逗号分隔"
-                    spellCheck={false}
-                    disabled={dictBusy}
-                    data-testid={`sensitive-dict-aliases-${index}`}
-                    onChange={(e) =>
-                      setDictEntries((prev) =>
-                        prev.map((item, at) =>
-                          at === index ? { ...item, aliases: e.target.value } : item,
-                        ),
-                      )
-                    }
-                  />
-                  <button
-                    type="button"
-                    className="ghost"
-                    disabled={dictBusy}
-                    aria-label="移除实体"
-                    onClick={() =>
-                      setDictEntries((prev) => prev.filter((_item, at) => at !== index))
-                    }
-                  >
-                    移除
-                  </button>
-                </div>
-              ))}
-            </div>
-            <div className="actions">
-              <button
-                type="button"
-                className="ghost"
-                disabled={dictBusy}
-                data-testid="sensitive-dict-add-entry"
-                onClick={() =>
-                  setDictEntries((prev) => [
-                    ...prev,
-                    { type: "PERSON", value: "", aliases: "" },
-                  ])
-                }
-              >
-                添加实体
-              </button>
-            </div>
-          </div>
-
-          <div className="dict-group">
-            <div className="binding-row-main">
-              <span className="binding-scene">阻断词</span>
-              <span className="sub">命中即拒绝整条提交，不回显命中词</span>
-            </div>
-            <div className="binding-rows">
-              {dictBlocklist.map((term, index) => (
-                <div
-                  className="binding-row dict-row dict-row-block"
-                  key={`block-${index}`}
-                  data-testid={`sensitive-block-${index}`}
-                >
-                  <input
-                    className="text-input"
-                    value={term.term}
-                    placeholder="阻断词（只放自己维护的词）"
-                    spellCheck={false}
-                    disabled={dictBusy}
-                    onChange={(e) =>
-                      setDictBlocklist((prev) =>
-                        prev.map((item, at) =>
-                          at === index ? { ...item, term: e.target.value } : item,
-                        ),
-                      )
-                    }
-                  />
-                  <select
-                    className="text-input"
-                    value={term.category}
-                    aria-label="阻断类别"
-                    disabled={dictBusy}
-                    onChange={(e) =>
-                      setDictBlocklist((prev) =>
-                        prev.map((item, at) =>
-                          at === index
-                            ? {
-                                ...item,
-                                category: e.target.value as SensitiveBlockTerm["category"],
-                              }
-                            : item,
-                        ),
-                      )
-                    }
-                  >
-                    {BLOCK_CATEGORY_CHOICES.map((choice) => (
-                      <option key={choice.value} value={choice.value}>
-                        {choice.label}
-                      </option>
-                    ))}
-                  </select>
-                  <button
-                    type="button"
-                    className="ghost"
-                    disabled={dictBusy}
-                    aria-label="移除阻断词"
-                    onClick={() =>
-                      setDictBlocklist((prev) => prev.filter((_item, at) => at !== index))
-                    }
-                  >
-                    移除
-                  </button>
-                </div>
-              ))}
-            </div>
-            <div className="actions">
-              <button
-                type="button"
-                className="ghost"
-                disabled={dictBusy}
-                data-testid="sensitive-dict-add-block"
-                onClick={() =>
-                  setDictBlocklist((prev) => [...prev, { term: "", category: "custom" }])
-                }
-              >
-                添加阻断词
-              </button>
-            </div>
-          </div>
-
-          <div className="actions">
-            <button
-              className="primary"
-              onClick={() => void saveSensitiveDict()}
-              disabled={dictBusy}
-              data-testid="sensitive-dict-save"
-              data-hover-hint="校验通过后原子写回；旧文件先备份"
-            >
-              {dictBusy ? "保存中…" : "保存词典"}
-            </button>
-            <button
-              type="button"
-              className="ghost"
-              onClick={() => void refreshSensitiveDict()}
-              disabled={dictBusy}
-            >
-              重新读取
-            </button>
-          </div>
-          {dictNote ? <p className="hint">{dictNote}</p> : null}
-          {dictError ? <div className="alert">{dictError}</div> : null}
-        </div>
-      </section>
-
-            <section className="pane">
-              <CardHead title="待确认写入" status="24 小时有效" />
-              <p className="hint">
-                待确认写入记录含模型建议写入的正文，确认后才落盘，24 小时后自动失效。
-              </p>
-          <div className="actions">
-            <button className="ghost" onClick={() => setPendingKey((n) => n + 1)}>
-              刷新待确认写入
-            </button>
-          </div>
-          <div className="pending-list">
-            <PendingWritePanel refreshKey={pendingKey} />
-          </div>
-
-            </section>
-          </div>
-
-          {/* ============ 5. 方案与能力 ============ */}
           <div className="settings-page" hidden={tab !== "profile"}>
-      <section className="pane">
-        <CardHead
-          title="场景声明"
-          status={
-            decl
-              ? decl.decl.display_name + " · " + String(decl.decl.scenes.length) + " 个入口"
-              : declError
-                ? "声明未能载入"
-                : "该 Profile 没有场景声明（标准模式）"
-          }
-        >
-          <button className="ghost" onClick={() => void openDecl()} disabled={declBusy}>
-            在系统编辑器打开
-          </button>
-          <button className="ghost" onClick={() => void refreshDecl()} disabled={declBusy}>
-            重新读取
-          </button>
-          <button
-            className="ghost"
-            onClick={() => void fillStarterDecl()}
-            disabled={declBusy}
-            data-hover-hint="把一份五个标准入口的最小声明灌进编辑框；只改编辑框，点「校验并保存」才会落文件。已有声明会被覆盖（旧文件先备份）。"
-            data-testid="profile-decl-starter"
-          >
-            {declBusy ? "读取中…" : "填入起步模板"}
-          </button>
-        </CardHead>
-        <p className="hint">
-          这份声明决定左侧 Dock 显示哪些业务场景，以及工作台叫什么名字。它只影响界面入口，
-          不改插件、路由或权限。保存前会先校验；校验不过不会写文件，旧文件在写入前自动备份。
-          <strong>保存后工作台入口立刻更新，不需要重启；在应用外部手改文件则需回来重新保存或切换 Profile。</strong>
-          声明随 Profile 挂载：基础标准下没有这份文件是正常的（只有平台固有入口），
-          这里保存一份即属于当前 Profile。
-        </p>
-        {declStandard ? (
-          <p className="hint" data-testid="profile-decl-standard-hint">
-            当前是基础标准（干净底座），不挂业务场景，保存会被拒绝。要挂载工作台，
-            先到顶栏切到一个 Profile；这里的模板可以先看、先改。
-          </p>
-        ) : null}
-        {declError ? <div className="alert">场景声明：{declError}</div> : null}
-        {decl ? (
-          <div className="status-card">
-            <div className="status-row">
-              <span className="k">文件</span>
-              <span className="v mono">{decl.path}</span>
-            </div>
-            <div className="status-row">
-              <span className="k">载入指纹</span>
-              <span className="v mono">{decl.content_sha256.slice(0, 16)}…</span>
-            </div>
-            <div className="status-row">
-              <span className="k">当前入口</span>
-              <span className="v">{decl.decl.scenes.map((s) => s.label).join(" / ")}</span>
-            </div>
+            <ProfilePage s={pageState} />
           </div>
-        ) : declError ? null : (
-          <p className="hint">
-            当前 Profile 没有场景声明，Dock 只显示平台固有入口（首页 / 知识库）。
-            需要业务场景时，在下方填入声明并保存，或先在顶栏切到带场景的 Profile。
-          </p>
-        )}
-        <div className="field">
-          <label className="field-label">声明内容（YAML）</label>
-          <textarea
-            className="text-input mono"
-            rows={14}
-            spellCheck={false}
-            value={declText}
-            onChange={(e) => setDeclText(e.target.value)}
-            placeholder={"当前 Profile 没有场景声明。填入 omnidesk.profile-decl.v1 内容并保存即可为这个 Profile 挂载业务场景。"}
-          />
-        </div>
-        <div className="actions">
-          <button
-            className="primary"
-            onClick={() => void saveDecl()}
-            disabled={declBusy || declText.trim().length === 0 || declStandard === true}
-            data-testid="profile-decl-save"
-            data-hover-hint={
-              declStandard
-                ? "基础标准是干净底座，不挂业务场景。先在顶栏切到一个 Profile 再保存。"
-                : "校验通过后写入当前 Profile，工作台入口立刻更新"
-            }
-          >
-            {declBusy ? "校验并保存中…" : "校验并保存"}
-          </button>
-        </div>
-        {declNote ? <p className="hint">{declNote}</p> : null}
-      </section>
-
-            <section className="pane">
-              <CardHead
-                title="场景 Skill 绑定"
-                status={declStandard ? "基础标准（只读）" : "按场景预注入"}
-              />
-              {declStandard ? (
-                <p className="hint">
-                  当前为基础标准 Profile，不绑定专属场景 Skill；切换到自定义 Profile 后可按场景勾选预注入 Skill。
-                </p>
-              ) : null}
-        {/* ===== 场景 Skill 绑定（OD-ARCH-129）=====
-            这是「切过去就是专属工作台」的实际配置面：勾哪个场景绑哪些 Skill，
-            保存时由宿主整表替换 skill_bindings，其余规则内容不动。 */}
-        {!declStandard ? (
-          <div className="binding-block" data-testid="skill-binding-editor">
-            <div className="binding-head">
-              <span className="binding-title">场景 Skill 绑定</span>
-              <span className="sub">
-                勾选即预注入；不勾表示该场景只靠模型按需加载。每场景最多{" "}
-                {MAX_BINDINGS_PER_SCENE} 个。
-              </span>
-            </div>
-            {(rules?.allowed_skills ?? []).length === 0 ? (
-              <p className="hint">当前实例还没有可绑定的 Skill。</p>
-            ) : null}
-            <div className="binding-rows">
-              {BINDING_SCENES.map((scene) => {
-                const picked = bindingDraft[scene] ?? [];
-                return (
-                  <div className="binding-row" key={scene} data-testid={`binding-row-${scene}`}>
-                    <div className="binding-row-main">
-                      <span className="binding-scene">{sceneLabel(scene)}</span>
-                      <span className="sub">{BINDING_SCENE_HINTS[scene]}</span>
-                    </div>
-                    <div className="binding-chips">
-                      {(rules?.allowed_skills ?? []).map((skill) => {
-                        const on = picked.includes(skill);
-                        const full = !on && picked.length >= MAX_BINDINGS_PER_SCENE;
-                        return (
-                          <button
-                            key={skill}
-                            type="button"
-                            className={"binding-chip" + (on ? " on" : "")}
-                            aria-pressed={on}
-                            disabled={bindingBusy || full}
-                            data-testid={`binding-chip-${scene}-${skill}`}
-                            data-hover-hint={
-                              full
-                                ? `「${sceneLabel(scene)}」已绑满 ${MAX_BINDINGS_PER_SCENE} 个`
-                                : on
-                                  ? `取消 ${skill}`
-                                  : `在「${sceneLabel(scene)}」里预注入 ${skill}`
-                            }
-                            onClick={() => toggleBinding(scene, skill)}
-                          >
-                            {skill}
-                          </button>
-                        );
-                      })}
-                    </div>
-                  </div>
-                );
-              })}
-            </div>
-            <div className="actions">
-              <button
-                className="primary"
-                onClick={() => void saveBindings()}
-                disabled={bindingBusy || Boolean(rules?.default_blocked_reason)}
-                data-hover-hint="保存整张绑定表；只改 skill_bindings，其它规则内容原样保留"
-                data-testid="skill-binding-save"
-              >
-                {bindingBusy ? "保存中…" : "保存绑定"}
-              </button>
-            </div>
-            {/* OD-ARCH-131：这个 Profile 自己的 Skill 源。放在绑定区底部：
-                先把正文放进目录，再回到上面的勾选片绑定，顺序与装配一致。 */}
-            <div className="binding-source" data-testid="skill-source-block">
-              <div className="binding-row-main">
-                <span className="binding-scene">Profile 自带 Skill</span>
-                <span className="sub">
-                  {(rules?.local_skills ?? []).length > 0
-                    ? `已有 ${(rules?.local_skills ?? []).length} 个：${(rules?.local_skills ?? []).join("、")}`
-                    : "还没有。放进这个目录的 Skill 优先于仓库与内置副本。"}
-                </span>
-              </div>
-              <div className="binding-source-actions">
-                <button
-                  type="button"
-                  className="ghost"
-                  onClick={() => void openSkillSource()}
-                  disabled={skillSourceBusy}
-                  data-testid="skill-source-open"
-                  data-hover-hint="打开当前 Profile 的 Skill 目录（首次打开时才创建）"
-                >
-                  打开目录
-                </button>
-                <input
-                  className="text-input"
-                  value={skillSourceName}
-                  onChange={(e) => setSkillSourceName(e.target.value)}
-                  placeholder="新 Skill 名，如 office-note"
-                  spellCheck={false}
-                  disabled={skillSourceBusy}
-                  data-testid="skill-source-name"
-                  data-hover-hint="只允许小写字母、数字、连字符、下划线"
-                />
-                <button
-                  type="button"
-                  className="ghost"
-                  onClick={() => void scaffoldSkill()}
-                  disabled={skillSourceBusy || skillSourceName.trim().length === 0}
-                  data-testid="skill-source-scaffold"
-                  data-hover-hint="生成一份带 frontmatter 的 SKILL.md 模板；已存在时不覆盖"
-                >
-                  生成模板
-                </button>
-              </div>
-            </div>
-            {bindingError ? (
-              <p className="hint" role="alert" data-testid="skill-binding-error">
-                {bindingError}
-              </p>
-            ) : null}
-            {bindingNote ? (
-              <p className="hint" role="status" data-testid="skill-binding-note">
-                {bindingNote}
-              </p>
-            ) : null}
-          </div>
-        ) : null}
-
-            </section>
-      <section className="pane">
-        <CardHead
-          title="能力管理"
-          status={
-            caps
-              ? `${caps.skills.length} 个 Skill · ${caps.plugins.filter((p) => p.enabled).length} 个启用的插件`
-              : capsError
-                ? "读取失败"
-                : "读取中…"
-          }
-        >
-          <button className="ghost" onClick={() => void refreshCaps()} disabled={capsBusy}>
-            重新读取
-          </button>
-          <button className="ghost" onClick={() => void openSkillsDir()}>
-            打开 Skill 目录
-          </button>
-        </CardHead>
-        <p className="hint">
-          Skill 是“怎么做事”的说明文件，平时可以直接编辑，改完重启应用生效；新增 Skill
-          不在这里做，随 OmniDesk 整体升级发布。插件清单随 OmniDesk 版本固定，
-          这里只能查看和启停现有插件，新增插件同样走整体升级。插件开关只决定下次启动要不要加载它，
-          改完要<strong>重启应用</strong>才算数。
-        </p>
-        {capsError ? <div className="alert">能力清单：{capsError}</div> : null}
-        {capsNote ? <p className="hint">{capsNote}</p> : null}
-        {caps?.notes.length ? (
-          <div className="alert">{caps.notes.join("；")}</div>
-        ) : null}
-        {caps?.missing_bindings.length ? (
-          <div className="alert" data-testid="skill-missing-bindings">
-            这些绑定找不到对应的 SKILL.md，因此注入不到内容：
-            {caps.missing_bindings
-              .map((m) => sceneLabel(m.scene) + " → " + m.skill)
-              .join("；")}
-            。把 Skill 放回目录，或从规则包的 skill_bindings 里去掉这一项。
-          </div>
-        ) : null}
-
-        <div className="provider-split">
-          <div className="provider-list" data-testid="skill-list">
-            <div className="provider-list-head">
-              <span>Skill（只读）</span>
-              <span className="sub">{caps ? caps.skills.length : "—"}</span>
-            </div>
-            {caps && caps.skills.length === 0 ? (
-              <p className="hint">这个实例还没有 Skill。目录：{caps.skills_dir}</p>
-            ) : null}
-            {caps ? <SkillScopeSummary caps={caps} /> : null}
-            {caps?.skills.filter((s) => s.bindings.some((b) => b.effective)).length ? (
-              <div className="skill-group" data-testid="skill-group-preinjected">
-                <div className="skill-group-head">
-                  <span>本 Profile 预注入</span>
-                  <span className="sub">
-                    {caps.skills.filter((s) => s.bindings.some((b) => b.effective)).length}
-                  </span>
-                </div>
-                {caps.skills
-                  .filter((s) => s.bindings.some((b) => b.effective))
-                  .map((s) => (
-                    <SkillRow key={s.path} skill={s} />
-                  ))}
-              </div>
-            ) : null}
-            {caps ? (
-              <div className="skill-group" data-testid="skill-group-ondemand">
-                <div className="skill-group-head">
-                  <span>可被模型按需加载</span>
-                  <span className="sub">
-                    {caps.skills.filter((s) => !s.bindings.some((b) => b.effective)).length}
-                  </span>
-                </div>
-                {caps.skills.filter((s) => !s.bindings.some((b) => b.effective)).length === 0 ? (
-                  <p className="hint">没有未绑定的 Skill：磁盘上的 Skill 都在上面对应的场景里。</p>
-                ) : null}
-                {caps.skills
-                  .filter((s) => !s.bindings.some((b) => b.effective))
-                  .map((s) => (
-                    <SkillRow key={s.path} skill={s} />
-                  ))}
-              </div>
-            ) : null}
-          </div>
-
-          <div className="provider-editor">
-            <div className="provider-list" data-testid="plugin-list">
-              <div className="provider-list-head">
-                <span>插件</span>
-                <span className="sub">
-                  {caps ? "配置：" + caps.manifest_path.split("/").slice(-3).join("/") : "—"}
-                </span>
-              </div>
-              {caps?.plugins.map((p) => (
-                <label className="check" key={p.name}>
-                  <input
-                    type="checkbox"
-                    checked={p.enabled}
-                    disabled={capsBusy || (!p.installed && !p.enabled)}
-                    onChange={(e) => void togglePlugin(p.name, e.target.checked)}
-                  />
-                  <span>
-                    <strong>{p.name}</strong>
-                    {p.version ? <span className="sub"> · {p.version}</span> : null}
-                    {p.builtin ? <span className="sub"> · 平台自带</span> : null}
-                    {!p.installed ? (
-                      <span className="sub"> · 未安装，暂不能启用</span>
-                    ) : null}
-                    <br />
-                    <span className="sub">
-                      {p.enabled ? "下次启动会加载" : "已停用（依赖记录还留着）"}
-                    </span>
-                  </span>
-                </label>
-              ))}
-            </div>
-
-            <div className="provider-list">
-              <div className="provider-list-head">
-                <span>新增插件与 Skill</span>
-                <span className="sub">随版本升级</span>
-              </div>
-              <p className="hint" style={{ padding: "8px 12px" }}>
-                这个版本内置的插件和 Skill 已经定好，界面不提供在线安装或新增入口。
-                需要新能力时，通过升级整个 OmniDesk 版本获得，升级前会先在你的机器上验收。
-              </p>
-            </div>
-          </div>
-        </div>
-      </section>
-
-      <section className="pane">
-        <CardHead
-          title="Profile 资产"
-          status={
-            assets
-              ? assets.standard
-                ? "基础标准 · 不安装任何资产"
-                : `${assets.label} · 就绪 ${readyCount}/${assets.items.length}`
-              : assetsError
-                ? "读取失败"
-                : "读取中…"
-          }
-        >
-          <button className="ghost" onClick={() => void refreshAssets()} disabled={assetsBusy}>
-            重新读取
-          </button>
-          {assets && !assets.standard ? (
-            <button
-              className="ghost"
-              disabled={assetsBusy || repairing}
-              onClick={() => void repairAssets()}
-              data-hover-hint="按出厂内容补齐缺失项；被改过的文件会先备份成 .bak-<时间戳> 再写回。插件不在这里装。"
-              data-testid="profile-asset-repair"
-            >
-              {repairing ? "修复中…" : "修复缺失 / 恢复出厂内容"}
-            </button>
-          ) : null}
-        </CardHead>
-        <p className="hint">
-          OmniDesk 本身是干净底座，专属能力由 Profile 带来。切换 Profile 时会自动补齐它需要的
-          配置、场景声明、规则与 Skill；插件在开启自动补齐时由后台联网安装（切换不等安装），
-          关掉后就只提示缺哪些、由你点「安装」。
-          打开页面只判定、不改文件；缺项或想还原改动时，点「修复缺失 / 恢复出厂内容」。
-        </p>
-        {assetsError ? <div className="alert">Profile 资产：{assetsError}</div> : null}
-        {assetsNote ? <p className="hint">{assetsNote}</p> : null}
-        {repairReceipt ? (
-          <div
-            className={"asset-receipt " + (repairReceipt.ok ? "ok" : "bad")}
-            data-testid="profile-asset-repair-receipt"
-          >
-            <p>
-              {repairReceipt.note} 本次补写 / 更新 {repairReceipt.changed} 项
-              {repairReceipt.remaining > 0
-                ? `，仍有 ${repairReceipt.remaining} 项未就位`
-                : "，清单已无缺项"}
-              。
-            </p>
-          </div>
-        ) : null}
-        {assets?.repo_missing ? <div className="alert">{assets.repo_missing}</div> : null}
-        {assets?.summary_note ? <p className="hint">{assets.summary_note}</p> : null}
-        {assets && !assets.standard ? (
-          <div
-            className="status-card"
-            data-testid="profile-auto-install-pref"
-          >
-            <label className="check">
-              <input
-                type="checkbox"
-                checked={autoInstall ?? true}
-                disabled={autoInstallBusy || autoInstall === null}
-                onChange={(e) => void changeAutoInstall(e.target.checked)}
-              />
-              <span>
-                <strong>切换或启动 Profile 时自动补齐缺失插件</strong>
-                <br />
-                {autoInstallBusy
-                  ? "正在保存…"
-                  : autoInstall === false
-                    ? "关：只提示缺哪些插件，由你点按钮安装。"
-                    : "开：切换后或冷启动时先在后台联网装齐，切换与启动本身都不等安装。"}
-                <span className="sub">
-                  {" "}
-                  基础标准永远不安装任何插件。
-                </span>
-              </span>
-            </label>
-          </div>
-        ) : null}
-        {assets && !assets.standard && missingPluginCount > 0 ? (
-          <div className="status-card" data-testid="profile-plugin-missing">
-            <div className="status-row">
-              <span className="k">缺失插件</span>
-              <span className="v">
-                有 {missingPluginCount} 个插件本地没装到。点右边会联网、通过 DSH 官方插件通道
-                逐个装到「{assets.label}」。
-              </span>
-            </div>
-            <button
-              className="ghost"
-              disabled={installing !== null}
-              onClick={() => void installMissingPlugins()}
-              data-testid="profile-plugin-install-missing"
-            >
-              {installing ? "安装中…" : `一键安装缺失插件（${missingPluginCount}）`}
-            </button>
-          </div>
-        ) : null}
-
-        {assets?.standard ? (
-          <div className="status-card" data-testid="profile-assets-standard">
-            <div className="status-row">
-              <span className="k">当前 Profile</span>
-              <span className="v mono">{assets.profile}（基础标准）</span>
-            </div>
-            <div className="status-row">
-              <span className="k">资产</span>
-              <span className="v">
-                不写入任何文件，也不创建 Profile 目录；Skill 仍可被模型按需加载。
-              </span>
-            </div>
-          </div>
-        ) : null}
-
-        {assets && !assets.standard && assets.items.length === 0 ? (
-          <p className="hint">
-            这个 Profile 没有出厂资产清单，也没有声明 Skill 绑定或额外插件：保持现状，不写入任何文件。
-          </p>
-        ) : null}
-
-        {assets && !assets.standard ? (
-          <div className="asset-groups" data-testid="profile-asset-groups">
-            {ASSET_GROUPS.map((group) => {
-              const rows = assets.items.filter((i) => group.kinds.includes(i.kind));
-              if (rows.length === 0) return null;
-              return (
-                <div className="provider-list" key={group.title}>
-                  <div className="provider-list-head">
-                    <span>{group.title}</span>
-                    <span className="sub">{rows.length}</span>
-                  </div>
-                  {rows.map((item) => {
-                    const badge = ASSET_STATUS[item.status] ?? {
-                      label: item.status,
-                      tone: "neutral" as const,
-                    };
-                    const receipt = installReceipts[item.key.replace(/^plugin:/, "")];
-                    return (
-                      <div className="asset-row" key={item.key} data-testid={"profile-asset-" + item.key}>
-                        <div className="asset-row-main">
-                          <div className="asset-row-title">
-                            <span className="name" data-hover-hint={item.path}>
-                              {item.label}
-                            </span>
-                            <span
-                              className={"asset-badge " + badge.tone}
-                              data-hover-hint={item.detail}
-                              data-testid={"profile-asset-status-" + item.key}
-                            >
-                              {badge.label}
-                            </span>
-                          </div>
-                          <p className="sub" data-hover-hint={item.detail}>
-                            {item.detail}
-                            {item.path ? " · " + shortPath(item.path) : ""}
-                          </p>
-                          {receipt ? (
-                            <div
-                              className={"asset-receipt " + (receipt.ok ? "ok" : "bad")}
-                              data-testid={"profile-asset-receipt-" + item.key}
-                            >
-                              <p>{receipt.note}</p>
-                              <p className="mono">{receipt.command}</p>
-                              {receipt.exit_code !== null ? (
-                                <p className="mono">退出码 {receipt.exit_code}</p>
-                              ) : null}
-                              {receipt.stdout.trim() ? (
-                                <pre className="mono">{receipt.stdout.trim()}</pre>
-                              ) : null}
-                              {receipt.stderr.trim() ? (
-                                <pre className="mono">{receipt.stderr.trim()}</pre>
-                              ) : null}
-                            </div>
-                          ) : null}
-                        </div>
-                        {item.kind === "plugin" ? (
-                          <button
-                            className="ghost"
-                            disabled={
-                              installing !== null ||
-                              item.status === "ready" ||
-                              item.status === "unchanged"
-                            }
-                            onClick={() =>
-                              void installPlugin(
-                                assets.profile,
-                                item.key.replace(/^plugin:/, ""),
-                              )
-                            }
-                            data-hover-hint={
-                              item.status === "ready"
-                                ? "本地已就绪，无需安装"
-                                : "会联网，通过 DSH 官方插件通道装到当前 Profile"
-                            }
-                            data-testid={"profile-asset-install-" + item.key}
-                          >
-                            {installing === item.key.replace(/^plugin:/, "")
-                              ? "安装中…"
-                              : item.status === "ready"
-                                ? "已就绪"
-                                : "安装"}
-                          </button>
-                        ) : null}
-                      </div>
-                    );
-                  })}
-                </div>
-              );
-            })}
-          </div>
-        ) : null}
-
-        {/* 自建 Profile 的插件入口（OD-ARCH-128）：登记表与装配同源，装成功才登记。 */}
-        {assets && !assets.standard && isCustomAssetProfile ? (
-          <div className="provider-list" data-testid="profile-plugin-declare">
-            <div className="provider-list-head">
-              <span>声明插件</span>
-              <span className="sub">装成功才写进这个 Profile 的清单</span>
-            </div>
-            <div className="asset-row">
-              <div className="asset-row-main">
-                <input
-                  className="text-input asset-row-input mono"
-                  value={pluginDraft}
-                  maxLength={214}
-                  spellCheck={false}
-                  placeholder="@scope/plugin 或 plugin-name，可带 @1.2.3"
-                  aria-label="要声明并安装的插件包名"
-                  onChange={(e) => setPluginDraft(e.target.value)}
-                  // 聚焦即全选：上一次被拒的写法不会被接着往后拼。
-                  onFocus={(e) => e.currentTarget.select()}
-                  onKeyDown={(e) => {
-                    if (e.key === "Enter") void addPlugin();
-                  }}
-                  data-testid="profile-plugin-input"
-                />
-                <p className="sub">
-                  本地已就绪就只登记、不联网；缺件才走 DSH 插件通道安装。
-                  基础标准与出厂 Profile 不接受这里改动。
-                </p>
-                {pluginAddReceipt ? (
-                  <div
-                    className={"asset-receipt " + (pluginAddReceipt.ok ? "ok" : "bad")}
-                    role="status"
-                    aria-label={pluginAddReceipt.note}
-                    data-testid="profile-plugin-receipt"
-                  >
-                    <p>{pluginAddReceipt.note}</p>
-                  </div>
-                ) : null}
-                {pluginAddError ? (
-                  <div
-                    className="asset-receipt bad"
-                    role="alert"
-                    aria-label={pluginAddError}
-                    data-testid="profile-plugin-error"
-                  >
-                    <p>{pluginAddError}</p>
-                  </div>
-                ) : null}
-              </div>
-              <div className="asset-row-actions">
-                <button
-                  className="primary"
-                  disabled={pluginAdding || pluginDraft.trim().length === 0}
-                  onClick={() => void addPlugin()}
-                  data-hover-hint="先探测本地，缺件才联网安装；装不上不会写进清单"
-                  data-testid="profile-plugin-add"
-                >
-                  {pluginAdding ? "处理中…" : "安装并登记"}
-                </button>
-              </div>
-            </div>
-          </div>
-        ) : null}
-
-        {assets?.notes.length ? (
-          <div className="asset-notes">
-            {assets.notes.map((n) => (
-              <p className="hint" key={n}>
-                {n}
-              </p>
-            ))}
-          </div>
-        ) : null}
-
-        {parked.length ? (
-          <div className="provider-list" data-testid="profile-parked-skills">
-            <div className="provider-list-head">
-              <span>已停放</span>
-              <span className="sub">{parked.length}</span>
-            </div>
-            {parked.map((p) => (
-              <div className="asset-row" key={p.name} data-testid={"profile-parked-" + p.name}>
-                <div className="asset-row-main">
-                  <div className="asset-row-title">
-                    <span className="name">{p.name}</span>
-                    <span className="asset-badge neutral" data-hover-hint={p.path}>
-                      停放中
-                    </span>
-                  </div>
-                  <p className="sub">
-                    不属于当前 Profile，切回需要它的 Profile 会自动归位。
-                  </p>
-                </div>
-              </div>
-            ))}
-          </div>
-        ) : null}
-
-        {/* 自建 Profile 管理：新建入口在顶栏，这里负责列出、移除、改名与迁移 */}
-        <div className="provider-list" data-testid="profile-custom-list">
-          <div className="provider-list-head">
-            <span>自建 Profile</span>
-            <span className="asset-row-actions">
-              <span className="sub">{customProfiles.length}</span>
-              <button
-                className="ghost"
-                disabled={importBusy}
-                onClick={() => void pickImportFile()}
-                data-hover-hint="从 .omniprofile.json 迁移包装回一套工作台；插件按清单自动补装"
-                data-testid="profile-import-open"
-              >
-                {importBusy ? "导入中…" : "导入"}
-              </button>
-            </span>
-          </div>
-          {customProfiles.length === 0 ? (
-            <p className="hint">还没有自建 Profile。可以从顶栏新建，也可以导入迁移包。</p>
-          ) : null}
-            {customProfiles.map((p) => {
-              const inUse = assets?.profile === p.name;
-              const renaming = renamingProfile === p.name;
-              return (
-                <div className="asset-row" key={p.name} data-testid={"profile-custom-" + p.name}>
-                  <div className="asset-row-main">
-                    <div className="asset-row-title">
-                      {renaming ? (
-                        <input
-                          className="text-input asset-row-input"
-                          value={renameDraft}
-                          maxLength={32}
-                          autoFocus
-                          onChange={(e) => setRenameDraft(e.target.value)}
-                          onKeyDown={(e) => {
-                            if (e.key === "Enter") void saveRename(p.name);
-                            if (e.key === "Escape") cancelRename();
-                          }}
-                          aria-label="新的显示名"
-                          data-testid={"profile-rename-input-" + p.name}
-                        />
-                      ) : (
-                        <span className="name">{p.label}</span>
-                      )}
-                      <span className="asset-badge info" data-hover-hint={p.origin}>
-                        {p.origin === "standard" ? "基础起手" : "复制 " + p.origin.slice(5)}
-                      </span>
-                      {inUse ? <span className="asset-badge ok">当前</span> : null}
-                    </div>
-                    <p className="sub mono">{p.name}</p>
-                  </div>
-                  {renaming ? (
-                    <div className="asset-row-actions">
-                      <button
-                        className="ghost"
-                        onClick={cancelRename}
-                        data-testid={"profile-rename-cancel-" + p.name}
-                      >
-                        取消
-                      </button>
-                      <button
-                        className="primary"
-                        disabled={renameBusy || renameDraft.trim().length === 0}
-                        data-hover-hint="只改显示名，目录名、Skill 与插件绑定都不动"
-                        onClick={() => void saveRename(p.name)}
-                        data-testid={"profile-rename-save-" + p.name}
-                      >
-                        {renameBusy ? "保存中…" : "保存"}
-                      </button>
-                    </div>
-                  ) : (
-                    <div className="asset-row-actions">
-                      <button
-                        className="ghost"
-                        disabled={exportingProfile !== null || removingProfile !== null}
-                        data-hover-hint="导出成单文件迁移包；不含插件本体，在新机器导入后按清单补装"
-                        onClick={() => void exportProfile(p)}
-                        data-testid={"profile-custom-export-" + p.name}
-                      >
-                        {exportingProfile === p.name ? "导出中…" : "导出"}
-                      </button>
-                      <button
-                        className="ghost"
-                        disabled={renameBusy || removingProfile !== null}
-                        data-hover-hint="改这个工作台的显示名"
-                        onClick={() => startRename(p)}
-                        data-testid={"profile-custom-rename-" + p.name}
-                      >
-                        改名
-                      </button>
-                      <button
-                        className="ghost"
-                        disabled={removingProfile !== null || inUse}
-                        data-hover-hint={
-                          inUse
-                            ? "这是当前 Profile，先切到别的再移除"
-                            : "移入回收站，可在下方一键恢复"
-                        }
-                        onClick={() => void removeProfile(p.name)}
-                        data-testid={"profile-custom-remove-" + p.name}
-                      >
-                        {removingProfile === p.name ? "移除中…" : "移除"}
-                      </button>
-                    </div>
-                  )}
-                </div>
-              );
-            })}
-          {importConflict ? (
-            <div className="asset-row" data-testid="profile-import-conflict">
-              <div className="asset-row-main">
-                <div className="asset-row-title">
-                  <span className="name">这个包的名字已被占用</span>
-                  <span className="asset-badge warn" data-hover-hint={importConflict.note}>
-                    需改名
-                  </span>
-                </div>
-                <p className="sub">{importConflict.note}</p>
-              </div>
-              <div className="asset-row-actions">
-                <input
-                  className="text-input asset-row-input"
-                  value={importNameDraft}
-                  maxLength={48}
-                  autoFocus
-                  onChange={(e) => setImportNameDraft(e.target.value)}
-                  onKeyDown={(e) => {
-                    if (e.key === "Enter" && importNameDraft.trim()) {
-                      void importProfile(importConflict.path, importNameDraft.trim());
-                    }
-                    if (e.key === "Escape") setImportConflict(null);
-                  }}
-                  aria-label="导入用的新标识"
-                  data-testid="profile-import-name"
-                />
-                <button
-                  className="ghost"
-                  onClick={() => setImportConflict(null)}
-                  data-testid="profile-import-cancel"
-                >
-                  取消
-                </button>
-                <button
-                  className="primary"
-                  disabled={importBusy || importNameDraft.trim().length === 0}
-                  data-hover-hint="用这个标识新建一套工作台；已有同名工作台不会被覆盖"
-                  onClick={() =>
-                    void importProfile(importConflict.path, importNameDraft.trim())
-                  }
-                  data-testid="profile-import-confirm"
-                >
-                  {importBusy ? "导入中…" : "导入"}
-                </button>
-              </div>
-            </div>
-          ) : null}
-        </div>
-        {renameReceipt ? <p className="hint">{renameReceipt}</p> : null}
-        {removeReceipt ? <p className="hint">{removeReceipt}</p> : null}
-        {migrateReceipt ? (
-          <p className="hint" data-testid="profile-migrate-receipt">
-            {migrateReceipt}
-          </p>
-        ) : null}
-
-        {/* 迁移包（OD-ARCH-127）：导出落在数据根的 exports/ 里，这里直接列出来一键导入。 */}
-        <div className="provider-list" data-testid="profile-bundle-list">
-          <div className="provider-list-head">
-            <span>迁移包</span>
-            <span className="asset-row-actions">
-              <span className="sub">{bundles.length}</span>
-              <button
-                className="ghost"
-                onClick={() =>
-                  void shell
-                    .profileExportOpen()
-                    .catch((e) =>
-                      setAssetsError(e instanceof Error ? e.message : String(e)),
-                    )
-                }
-                data-hover-hint="在系统文件管理器里打开导出目录，方便拷到别的机器"
-                data-testid="profile-export-open"
-              >
-                打开目录
-              </button>
-            </span>
-          </div>
-          {bundles.length === 0 ? (
-            <p className="hint">
-              还没有导出过。点任意一台工作台行尾的「导出」，包会落在这里。
-            </p>
-          ) : (
-            bundles.map((b) => (
-              <div className="asset-row" key={b.file} data-testid={"profile-bundle-" + b.profile}>
-                <div className="asset-row-main">
-                  <div className="asset-row-title">
-                    <span className="name">{b.label}</span>
-                    <span className="asset-badge neutral" data-hover-hint={b.path}>
-                      {(b.bytes / 1024).toFixed(1)} KB
-                    </span>
-                  </div>
-                  <p className="sub mono">
-                    {b.profile}
-                    {b.exported_at > 0
-                      ? " · 导出于 " + new Date(b.exported_at * 1000).toLocaleString()
-                      : ""}
-                  </p>
-                </div>
-                <button
-                  className="ghost"
-                  disabled={importBusy}
-                  data-hover-hint="校验后装入这个工作台；同名不会覆盖，会让你改个标识"
-                  onClick={() => void importProfile(b.path, null)}
-                  data-testid={"profile-bundle-import-" + b.profile}
-                >
-                  导入这套
-                </button>
-              </div>
-            ))
-          )}
-        </div>
-
-        {/* 回收站（OD-ARCH-125）：移除是移入而不是删除，这里给回软件内的恢复通道。 */}
-        {trash.length ? (
-          <div className="provider-list" data-testid="profile-trash-list">
-            <div className="provider-list-head">
-              <span>回收站</span>
-              <span className="sub">{trash.length}</span>
-            </div>
-            {trash.map((t) => (
-              <div className="asset-row" key={t.id} data-testid={"profile-trash-" + t.id}>
-                <div className="asset-row-main">
-                  <div className="asset-row-title">
-                    <span className="name">{t.label}</span>
-                    <span
-                      className={t.has_meta ? "asset-badge neutral" : "asset-badge warn"}
-                      data-hover-hint={t.note}
-                    >
-                      {t.has_meta ? "可恢复" : "无元数据"}
-                    </span>
-                  </div>
-                  <p className="sub mono">
-                    {t.name}
-                    {t.trashed_at > 0
-                      ? " · 移除于 " + new Date(t.trashed_at * 1000).toLocaleString()
-                      : ""}
-                  </p>
-                </div>
-                <button
-                  className="ghost"
-                  disabled={restoringTrash !== null}
-                  data-hover-hint="把配置与资产目录搬回原位，并重新登记为可选 Profile"
-                  onClick={() => void restoreFromTrash(t.id)}
-                  data-testid={"profile-trash-restore-" + t.id}
-                >
-                  {restoringTrash === t.id ? "恢复中…" : "恢复"}
-                </button>
-              </div>
-            ))}
-          </div>
-        ) : null}
-        {restoreReceipt ? <p className="hint">{restoreReceipt}</p> : null}
-      </section>
-
-          </div>
-
-          {/* ============ 6. 诊断与维护 ============ */}
           <div className="settings-page" hidden={tab !== "diagnostics"}>
-      <section className="pane">
-        <CardHead title="引擎诊断">
-          <button className="ghost" onClick={() => void stopEngine()} disabled={permissionBusy}>
-            停止引擎释放内存
-          </button>
-        </CardHead>
-        <p className="hint">
-          这里只读取引擎状态，不能发起任务，也不会把任何文本送给模型。诊断信息用于排查
-          "任务没跑起来"这类问题；日常使用不需要打开。停止引擎只在你点击上方按钮时发生，
-          不会自动执行。
-        </p>
-        <p className="hint">
-          如果启动时提示「另一个 OmniDesk 实例正在使用同一数据根」，说明上一个实例的
-          引擎登记还在。确认那个窗口确实已经关闭、不再使用后，可以点下面按钮接管：
-          宿主会先按登记核验进程身份，核验通过才回收，避免误杀真正在用的实例。
-        </p>
-        <div className="actions">
-          <button className="ghost" onClick={() => void reclaimOwner()} disabled={permissionBusy}>
-            接管数据根（回收上一个实例的引擎）
-          </button>
-        </div>
-        {permissionNote ? <p className="hint">{permissionNote}</p> : null}
-        {/* OD-ARCH-075：当前运行通道是启动参数决定的只读事实，界面不提供切换。 */}
-        <details className="tech" open>
-          <summary>当前通道与能力差异</summary>
-          {channelView ? (
-            <>
-              <p>
-                当前通道：
-                <strong className="mono">{channelView.channel}</strong>
-                {"（由启动参数 OMNIDESK_ENGINE_CHANNEL 决定，界面不能切换）"}
-              </p>
-              <ul className="hint">
-                <li>
-                  <strong>Web API</strong>：支持在界面里逐条审批工具调用，也支持取消；取消后引擎会回报任务
-                  是否真的终止。
-                </li>
-                <li>
-                  <strong>ACP</strong>：当前不支持在界面里审批工具调用；发出取消只是请求，不代表底层已经确认
-                  停止，任务可能仍在运行。
-                </li>
-              </ul>
-              {channelError ? (
-                <div className="alert">引擎配置读取有误：{channelError}</div>
-              ) : null}
-            </>
-          ) : channelError ? (
-            <div className="alert">
-              读不到当前通道：{channelError}
-              <div className="actions">
-                <button className="ghost" onClick={loadChannel}>
-                  重新读取
-                </button>
-              </div>
-            </div>
-          ) : (
-            <p className="hint">正在读取…</p>
-          )}
-        </details>
-        <EngineTechSlice embedded />
-      </section>
-
-      <section className="pane">
-        <CardHead
-          title="配置解释"
-          status={
-            diagMeta
-              ? diagMeta.session
-                ? "只读 · 最近会话已解析"
-                : "只读 · 尚无会话"
-              : diagMetaBusy
-                ? "正在读取…"
-                : diagMetaError
-                  ? "读取失败"
-                  : "尚未读取"
-          }
-        >
-          <button className="ghost" onClick={() => void refreshDiagMeta()} disabled={diagMetaBusy}>
-            {diagMetaBusy ? "读取中…" : "重新读取"}
-          </button>
-        </CardHead>
-        <p className="hint">
-          这里只回答“这条行为从哪来、提示词有多大”。只显示模型路由、字符数与来源；
-          提示词原文、对话内容和密钥不会出现在这里。字符数按段落统计，不含段间空行，
-          也不换算 token。
-        </p>
-        {diagMetaError ? <div className="alert">配置解释：{diagMetaError}</div> : null}
-        {diagExtraNotes.length ? <p className="hint">{diagExtraNotes.join("；")}</p> : null}
-
-        <div className="provider-split">
-          <div className="provider-list">
-            <div className="provider-list-head">
-              <span>生效路由</span>
-              <span className="sub">{diagRouteSource}</span>
-            </div>
-            <ul className="record-list">
-              <MetaRow
-                label="提供商"
-                value={diagProviderId ?? "未读取"}
-                source={diagRouteSource}
-              />
-              <MetaRow
-                label="模型"
-                value={diagModelId ?? "未读取"}
-                source={diagRouteSource}
-              />
-              <MetaRow
-                label="接口"
-                value={diagProvider?.api ?? diagMeta?.route?.provider_api ?? "未读取"}
-                source={diagEndpointSource}
-              />
-              <MetaRow
-                label="地址"
-                value={
-                  diagProvider?.baseURL ?? diagMeta?.route?.provider_base_url ?? "未读取"
-                }
-                source={diagEndpointSource}
-              />
-              <MetaRow
-                label="思考档位"
-                value={diagMeta?.route?.reasoning_effort ?? "跟随模型默认"}
-                source={diagRouteSource}
-              />
-              <MetaRow label="声明档位" value={diagEffortText} source={diagProfileSource} />
-              <MetaRow
-                label="上下文窗口"
-                value={
-                  diagContextWindow
-                    ? diagContextWindow.toLocaleString("zh-CN") + " tokens"
-                    : "未声明"
-                }
-                source={diagWindowSource}
-              />
-            </ul>
-          </div>
-
-          <div className="provider-list">
-            <div className="provider-list-head">
-              <span>提示词与上下文</span>
-              <span className="sub">
-                {diagMeta?.session ? "最近一次会话" : "尚无会话"}
-              </span>
-            </div>
-            {diagMeta?.session ? (
-              <ul className="record-list">
-                <MetaRow
-                  label="系统提示词"
-                  value={
-                    formatChars(diagMeta.session.system_prompt.chars) +
-                    " · " +
-                    diagMeta.session.system_prompt.segments +
-                    " 段"
-                  }
-                  source="会话 system 段"
-                />
-                {diagSentBuckets.map(([key, value]) => (
-                  <MetaRow
-                    key={key}
-                    label={PROMPT_BUCKET_LABEL[key] ?? key}
-                    value={formatChars(value)}
-                    source={PROMPT_BUCKET_SOURCE[key] ?? "会话 system 段"}
-                  />
-                ))}
-                {diagInjected
-                  .filter(([, value]) => value > 0)
-                  .map(([key, value]) => (
-                    <MetaRow
-                      key={key}
-                      label={INJECTED_LABEL[key] ?? key}
-                      value={formatChars(value)}
-                      source="会话注入（只计数）"
-                    />
-                  ))}
-                <MetaRow
-                  label="会话计数"
-                  value={
-                    "工具 " +
-                    diagMeta.session.tool_calls +
-                    " 次 · 审批 " +
-                    diagMeta.session.approvals +
-                    " 次 · 重试 " +
-                    diagMeta.session.retries +
-                    " 次 · 模型往返 " +
-                    diagMeta.session.assistant_attempts +
-                    " 次"
-                  }
-                  source="会话事件（只计数）"
-                />
-                <MetaRow
-                  label="压缩"
-                  value={diagMeta.session.compactions + " 次 compact 事件"}
-                  source="会话事件（只计数）"
-                />
-              </ul>
-            ) : (
-              <p className="hint">
-                还没有可解析的会话。先跑一次任务；没有会话文件时不估算提示词大小。
-              </p>
-            )}
-          </div>
-        </div>
-
-        <div className="provider-split">
-          <div className="provider-list">
-            <div className="provider-list-head">
-              <span>工具面（预设声明）</span>
-              <span className="sub">
-                {diagMeta?.preset ? diagMeta.preset.plugins.length + " 个工具插件" : "未读到"}
-              </span>
-            </div>
-            {diagMeta?.preset ? (
-              <>
-                <p className="hint">
-                  {diagMeta.preset.label || diagMeta.preset.id}（{diagMeta.preset.id}）·
-                  来源 {diagMeta.preset.source}
-                </p>
-                {diagMeta.preset.plugins.map((plugin) => (
-                  <div className="provider-item" key={plugin.id}>
-                    <span className="name">{plugin.id}</span>
-                    <span className="sub">{plugin.name}</span>
-                  </div>
-                ))}
-                <p className="hint">
-                  只列 Profile 默认 preset 的声明，未判断平台与子工具开关；周报动作会切到
-                  work-review-core（无 shell/PTC）。实际可见工具以右侧最近会话为准。
-                </p>
-              </>
-            ) : (
-              <p className="hint">没有读到当前 Profile 的工具预设声明。</p>
-            )}
-          </div>
-
-          <div className="provider-list">
-            <div className="provider-list-head">
-              <span>最近会话实际调用</span>
-              <span className="sub">
-                {diagMeta?.session ? diagMeta.session.tool_names.length + " 种" : "—"}
-              </span>
-            </div>
-            {diagMeta?.session && diagMeta.session.tool_names.length ? (
-              <p className="hint">{diagMeta.session.tool_names.join(" · ")}</p>
-            ) : (
-              <p className="hint">
-                {diagMeta?.session ? "最近一次会话没有工具调用。" : "尚无会话可统计。"}
-              </p>
-            )}
-          </div>
-        </div>
-
-        <div className="provider-list">
-          <div className="provider-list-head">
-            <span>Skill 概况</span>
-            <span className="sub">{caps ? caps.skills.length + " 个" : "未读取"}</span>
-          </div>
-          {caps ? (
-            <ul className="record-list">
-              <MetaRow
-                label="全局 Skill 目录"
-                value={caps.skills.length + " 个"}
-                source={caps.skills_dir}
-              />
-              <MetaRow
-                label="本 Profile 预注入"
-                value={(skillPreinjected ?? 0) + " 个"}
-                source="Profile 规则包 skill_bindings"
-              />
-              <MetaRow
-                label="按需可读"
-                value={(skillOnDemand ?? 0) + " 个"}
-                source="全局目录（未被预注入）"
-              />
-              <MetaRow
-                label="缺失绑定"
-                value={caps.missing_bindings.length + " 个"}
-                source="Profile 规则包"
-              />
-            </ul>
-          ) : (
-            <p className="hint">能力清单未读取；打开「方案与能力」或点上方「重新读取」。</p>
-          )}
-        </div>
-      </section>
-
-            <section className="pane">
-              <CardHead title="数据维护" status="清理与迁移" />
-              <p className="hint">
-                所有清理与迁移均先预览、后确认，旧内容移入回收目录或保留备份，不静默删除。
-              </p>
-        <details className="tech">
-          <summary>临时层清理</summary>
-          <p className="hint">
-            只圈定两类：已归档报告覆盖期内的记录，以及完成/取消超过
-            {cleanupPreview ? " " + cleanupPreview.retention_days : " 90"} 天的任务。
-            草稿、被未完成任务引用的记录、还有待审核候选的记录永不入选。清理只移到
-            work/.trash/，不直接删除。
-          </p>
-          <div className="actions">
-            <button
-              className="ghost"
-              onClick={() => void previewCleanup()}
-              disabled={cleanupBusy}
-            >
-              {cleanupBusy ? "读取中…" : "预览可清理内容"}
-            </button>
-          </div>
-          {cleanupPreview ? (
-            <>
-              <div className="status-card">
-                <div className="status-row">
-                  <span className="k">保留期</span>
-                  <span className="v">{cleanupPreview.retention_days} 天</span>
-                </div>
-                <div className="status-row">
-                  <span className="k">记录</span>
-                  <span className="v">{cleanupPreview.records.length} 条</span>
-                </div>
-                <div className="status-row">
-                  <span className="k">任务</span>
-                  <span className="v">{cleanupPreview.tasks.length} 个</span>
-                </div>
-                <div className="status-row">
-                  <span className="k">已归档周期</span>
-                  <span className="v mono">
-                    {cleanupPreview.archived_periods.join("、") || "无"}
-                  </span>
-                </div>
-              </div>
-              {[...cleanupPreview.records, ...cleanupPreview.tasks]
-                .slice(0, 6)
-                .map((item) => (
-                  <p className="hint" key={item.kind + ":" + item.id}>
-                    {item.kind === "record" ? "记录" : "任务"} · {item.title} · {item.date}
-                    · {item.reason}
-                  </p>
-                ))}
-              {cleanupPreview.warnings.length > 0 ? (
-                <p className="hint">{cleanupPreview.warnings.join("；")}</p>
-              ) : null}
-              <label className="check">
-                <input
-                  type="checkbox"
-                  checked={cleanupConfirmed}
-                  onChange={(e) => setCleanupConfirmed(e.target.checked)}
-                />
-                <span>我已确认：这些内容只会移到回收目录，不会直接删除。</span>
-              </label>
-              <div className="actions">
-                <button
-                  className="primary"
-                  onClick={() => void applyCleanup()}
-                  disabled={
-                    cleanupBusy ||
-                    !cleanupConfirmed ||
-                    cleanupPreview.records.length + cleanupPreview.tasks.length === 0
-                  }
-                >
-                  {cleanupBusy ? "执行中…" : "执行清理"}
-                </button>
-              </div>
-            </>
-          ) : null}
-          {cleanupReport ? (
-            <p className="hint" role="status" aria-live="polite">
-              已移动 {cleanupReport.moved.length} 项
-              {cleanupReport.failures.length > 0
-                ? "；失败 " + cleanupReport.failures.length + " 项：" + cleanupReport.failures.join("；")
-                : "。"}
-            </p>
-          ) : null}
-          {cleanupError ? <div className="alert">{cleanupError}</div> : null}
-        </details>
-
-        <details className="tech">
-          <summary>迁移旧周文件（一次性）</summary>
-          <p className="hint">
-            把库根「工作记录」下的周文件拆成一条条记录，原文件按字节不动地移入工作记录临时层的
-            「周文件存档」。任一步失败会整体回滚；成功后重跑是空操作。
-          </p>
-          <div className="actions">
-            <button
-              className="ghost"
-              onClick={() => void previewMigration()}
-              disabled={migrationBusy}
-            >
-              {migrationBusy ? "读取中…" : "预览待迁移内容"}
-            </button>
-          </div>
-          {migrationPreview ? (
-            <>
-              <div className="status-card">
-                <div className="status-row">
-                  <span className="k">周文件</span>
-                  <span className="v">{migrationPreview.weeks.length} 个</span>
-                </div>
-                <div className="status-row">
-                  <span className="k">记录条数</span>
-                  <span className="v">{migrationPreview.entry_count} 条</span>
-                </div>
-                <div className="status-row">
-                  <span className="k">存档目录</span>
-                  <span className="v mono">{migrationPreview.archive_dir}</span>
-                </div>
-              </div>
-              {migrationPreview.weeks.length > 0 ? (
-                <ul className="hint">
-                  {migrationPreview.weeks.map((plan) => (
-                    <li key={plan.week}>
-                      <span className="mono">{plan.week}</span> · {plan.entries.length} 条
-                    </li>
-                  ))}
-                </ul>
-              ) : (
-                <p className="hint">没有可迁移的周文件。</p>
-              )}
-              {migrationPreview.skipped.length > 0 ? (
-                <p className="hint">
-                  跳过 {migrationPreview.skipped.length} 个非周文件（例如
-                  {migrationPreview.skipped.slice(0, 3).join("、")}
-                  {migrationPreview.skipped.length > 3 ? "…" : ""}）。
-                </p>
-              ) : null}
-              <label className="check">
-                <input
-                  type="checkbox"
-                  checked={migrationConfirmed}
-                  onChange={(e) => setMigrationConfirmed(e.target.checked)}
-                />
-                <span>
-                  我已确认：会新建 {migrationPreview.entry_count} 条记录，并把
-                  {migrationPreview.weeks.length} 个周文件移入存档。
-                </span>
-              </label>
-              <div className="actions">
-                <button
-                  className="primary"
-                  onClick={() => void applyMigration()}
-                  disabled={
-                    migrationBusy ||
-                    !migrationConfirmed ||
-                    migrationPreview.entry_count === 0
-                  }
-                >
-                  {migrationBusy ? "执行中…" : "执行迁移"}
-                </button>
-              </div>
-            </>
-          ) : null}
-          {migrationReport ? (
-            <p className="hint" role="status" aria-live="polite">
-              已新建 {migrationReport.records_created} 条记录，归档{" "}
-              {migrationReport.weeks_archived} 个周文件。
-            </p>
-          ) : null}
-          {migrationError ? <div className="alert">{migrationError}</div> : null}
-        </details>
-
-            </section>
-      <section className="pane">
-        <CardHead title="数据路径与体检" status="只读" />
-        <p className="hint">
-          以下路径都在仓库之外。应用自身数据、成果文件与使用日志分开存放。
-        </p>
-
-        <details className="tech" open>
-          <summary>数据与日志</summary>
-          <p className="hint">
-            以下路径都在仓库之外。应用自身数据、成果文件与使用日志分开存放；
-            待确认写入记录含待写正文，24 小时后自动失效。
-          </p>
-          {info ? (
-            <div className="status-card">
-              <div className="status-row">
-                <span className="k">应用数据根</span>
-                <span className="v mono">{info.app_data_root}</span>
-              </div>
-              <div className="status-row">
-                <span className="k">设置文件</span>
-                <span className="v mono">{info.settings_path}</span>
-              </div>
-              <div className="status-row">
-                <span className="k">使用日志</span>
-                <span className="v mono">{info.usage_log}</span>
-              </div>
-              <div className="status-row">
-                <span className="k">调度配置</span>
-                <span className="v mono">
-                  {info.app_data_root.replace(/\/$/, "")}/config/scheduler.v1.json
-                </span>
-              </div>
-              <div className="status-row">
-                <span className="k">待确认写入</span>
-                <span className="v mono">
-                  {info.app_data_root.replace(/\/$/, "")}/engine-state/pending-writes/
-                </span>
-              </div>
-            </div>
-          ) : null}
-
-        </details>
-
-        {/* OD-HAR-221/222：交接事件与引用体检（只读，按需刷新） */}
-        <details className="tech">
-          <summary>交接与体检</summary>
-          <p className="hint">
-            事件表记录候选生成、确认与拒绝；引用体检检查任务、记录、素材与排期之间
-            是否有指向不存在实体的引用。两者都只读，不修复、不改数据。
-          </p>
-          {diagError ? <p className="hint">读取失败：{diagError}</p> : null}
-          {eventsView ? (
-            <div className="status-card">
-              <div className="status-row">
-                <span className="k">最近事件</span>
-                <span className="v">
-                  {eventsView.items.length} 条
-                  {eventsView.skipped_invalid > 0
-                    ? "（跳过 " + eventsView.skipped_invalid + " 行损坏）"
-                    : ""}
-                </span>
-              </div>
-              {eventsView.items
-                .slice(-5)
-                .reverse()
-                .map((row) => (
-                  <div className="status-row" key={row.seq}>
-                    <span className="k mono">#{row.seq}</span>
-                    <span className="v mono">
-                      {row.type} · {row.entity.kind}:{row.entity.id}
-                    </span>
-                  </div>
-                ))}
-            </div>
-          ) : null}
-          {integrityView ? (
-            <div className="status-card">
-              <div className="status-row">
-                <span className="k">引用体检</span>
-                <span className="v">
-                  检查 {integrityView.checked} 个实体，悬空引用 {integrityView.issue_count} 处
-                  {integrityView.truncated ? "（列表已截断）" : ""}
-                </span>
-              </div>
-              {integrityView.issues.slice(0, 5).map((issue) => (
-                <div className="status-row" key={issue.entity + issue.id + issue.field + issue.target}>
-                  <span className="k mono">{issue.entity}</span>
-                  <span className="v mono">
-                    {issue.id} · {issue.field} → {issue.target}
-                  </span>
-                </div>
-              ))}
-            </div>
-          ) : null}
-          <div className="actions">
-            <button className="ghost" onClick={() => void loadHandoffDiagnostics()} disabled={diagBusy}>
-              {diagBusy ? "读取中…" : "刷新事件与体检"}
-            </button>
-          </div>
-        </details>
-      </section>
+            <DiagnosticsPage s={pageState} />
 
           </div>
         </div>

@@ -24,8 +24,6 @@ import {
 } from "../sceneThreads";
 import {
   ATTACHMENT_MAX_FILES,
-  activeMentionQuery,
-  applyMentionPick,
   attachmentScanText,
   checkAttachments,
   composeWithAttachments,
@@ -47,7 +45,9 @@ import {
   type KnowledgeCitation,
 } from "../knowledgeRetrieval";
 import { contextToPayload, knowledgeContextStore } from "../knowledgeContextStore";
-import { requestKnowledgeFocus } from "../knowledgeNavigation";
+// removed: requestKnowledgeFocus // "../knowledgeNavigation";
+import { HomeChatComposer } from "./HomeChatComposer";
+import { HomeChatMessages } from "./HomeChatMessages";
 import { ContextIndicator } from "./ContextIndicator";
 import { currentEngineSubmitDecision } from "../engineAdmission";
 import {
@@ -90,15 +90,9 @@ import {
 } from "../types";
 
 import {
-  TimelineView,
   enabledCategories,
-  ArtifactLinks,
-  AssistantText,
   maskNoticeFromReceipt,
   formatRecordReviewLines,
-  TipButton,
-  elapsedText,
-  durationText,
 } from "./HomeChatTimeline";
 const WRITING_ACTIVE_KEY = "omnidesk.writing.active.v1";
 const WRITING_PENDING_SOURCE_KEY = "omnidesk.writing.pending-source.v1";
@@ -120,12 +114,12 @@ function homeThreadSourceText(thread: SceneThread): string {
   return ("来源：对话《" + thread.title + "》\n对话主题：" + thread.title + "\n\n" + lines.join("\n\n")).slice(0, 6000);
 }
 import { Icon } from "../components/Icon";
-import { BrandMark } from "../components/BrandMark";
-import { CategoryPicker } from "./CategoryPicker";
-import { ModelPicker } from "./ModelPicker";
-import { TurnRail } from "./TurnRail";
+// removed: BrandMark // "../components/BrandMark";
+// removed: CategoryPicker // "./CategoryPicker";
+// removed: ModelPicker // "./ModelPicker";
+// removed: TurnRail // "./TurnRail";
 import { MarkdownText } from "./MarkdownText";
-import { QuestionCard } from "./QuestionCard";
+// removed: QuestionCard // "./QuestionCard";
 import { ConfirmDialog } from "./ConfirmDialog";
 import { StatusToast, type StatusToastMessage, type StatusToastTone } from "./StatusToast";
 import {
@@ -226,7 +220,7 @@ function isNearBottom(el: HTMLElement): boolean {
   return el.scrollHeight - el.scrollTop - el.clientHeight < 48;
 }
 
-const STATE_LABEL: Record<TaskState, string> = {
+export const STATE_LABEL: Record<TaskState, string> = {
   queued: "排队中",
   starting: "启动中",
   running: "生成中",
@@ -4152,590 +4146,90 @@ export function HomeChat({
       </div>
 
       {/* 对话流（=对话历史）与右侧轮次索引条 */}
-      <div className="relative flex min-h-0 flex-col" style={{ flexGrow: empty ? 0 : 1, flexBasis: 0 }}>
-      <div
-        ref={scrollRef}
-        className="chat-scroll min-h-0 flex-1 overflow-y-auto pr-5 pb-3 space-y-3.5 flex flex-col" style={{ paddingBottom: searchQuery.trim() ? "35vh" : undefined }}
-      >
-        {messages.map((m, mi) =>
-            m.role === "user" ? (
-              <div
-                key={m.id}
-                id={`chat-message-${m.id}`}
-                ref={(el) => {
-                  turnAnchors.current[m.id] = el;
-                }}
-                className="flex flex-col items-end max-w-[80%] ml-auto"
-              >
-                <div className="flex items-start space-x-3">
-                  {/* 问句按 Markdown 渲染（OD-ARCH-081 S3）：用户自己贴的列表/代码也能成型；
-                      remark-breaks 保留单换行，纯文本问句观感与之前一致。 */}
-                  <div className="neu-msg-user rounded-[12px] px-4 py-2.5 text-[14.5px] leading-relaxed text-on-surface min-w-0">
-                    <MarkdownText text={m.text} highlightQuery={searchQuery} />
-                  </div>
-                  <div
-                    className="w-7 h-7 rounded-full plate-soft-inset flex items-center justify-center flex-shrink-0"
-                    aria-hidden="true"
-                  >
-                    <BrandMark className="w-[16px] h-[16px]" />
-                  </div>
-                </div>
-                {/* 问句 tips：只保留实际可用的「复制」。撤回/修改需要引擎能删轮，
-                    当前适配器没有该接口，按用户要求先去掉，不做假动作。 */}
-                <div className="mt-1 flex items-center gap-0.5 pr-10" data-testid="user-message-tips">
-                  <TipButton icon="copy" label="复制" onClick={() => void copyText(m.id, m.text)} />
-                  {tipNote?.id === m.id ? (
-                    <span className="ml-1.5 text-[10.5px] text-outline">{tipNote.text}</span>
-                  ) : null}
-                </div>
-              </div>
-            ) : (
-              <div
-                key={m.id}
-                id={`chat-message-${m.id}`}
-                className="flex items-start space-x-3 max-w-[80%]"
-              >
-                <div
-                  className="w-7 h-7 rounded-full plate-soft-inset text-primary flex items-center justify-center flex-shrink-0"
-                  aria-hidden="true"
-                >
-                  <span className="font-headline-md text-[11px] font-semibold">
-                    {m.local ? "L" : m.executed ? "E" : modelInitial}
-                  </span>
-                </div>
-                <div className="neu-msg-assistant rounded-2xl rounded-tl-sm p-4 text-[15px] text-on-surface space-y-2.5 min-w-0">
-                  <div className="flex items-center space-x-2 text-primary font-medium">
-                    <Icon name="shield-check" className="w-[15px] h-[15px]" />
-                    <span>
-                      {m.local
-                        ? "工作台本地处理 · 未调用模型"
-                        : m.executed
-                          ? "工作台已执行 · 模型判定"
-                          : "模型输出 · 未复核"}
-                      {m.state ? " · " + STATE_LABEL[m.state] : ""}
-                      {m.taskId && (pendingApprovals[m.taskId] ?? 0) > 0 ? " · 等待审批中" : ""}
-                      {m.taskId && activeTaskId === m.taskId && elapsed > 0 ? ` · 已等待 ${elapsed}s` : ""}
-                      {m.taskId && ttfb[m.taskId] !== undefined
-                        ? ` · 首字 ${ttfb[m.taskId].toFixed(1)}s`
-                        : ""}
-                      {m.stopReason ? " · stop=" + m.stopReason : ""}
-                    </span>
-                  </div>
-
-                  {m.taskId && (approvals[m.taskId] ?? []).length > 0 ? (
-                    <div className="space-y-2">
-                      {(approvals[m.taskId] ?? []).map((a) => (
-                        <div
-                          key={a.approvalId}
-                          className="rounded-lg bg-surface-container px-3 py-2.5 space-y-2 text-[12px] leading-relaxed"
-                          data-testid="approval-card"
-                        >
-                          <div className="flex items-start space-x-2">
-                            <Icon name="shield-check" className="w-4 h-4 text-primary flex-shrink-0 mt-0.5" />
-                            <div className="min-w-0 flex-1">
-                              <p className="text-on-surface font-medium">
-                                这一步需要你确认：{a.toolName || "未知工具"}
-                              </p>
-                              <p className="text-on-surface-variant">
-                                {a.reason || "引擎没有给出原因。"}
-                              </p>
-                              {a.callId ? (
-                                <p className="text-[10.5px] text-outline">请求编号 {a.callId}</p>
-                              ) : null}
-                            </div>
-                          </div>
-                          {a.status === "pending" ? (
-                            <div className="flex items-center space-x-2">
-                              <button
-                                type="button"
-                                disabled={approvalBusy === a.approvalId}
-                                onClick={() => void respondApproval(m.taskId as string, a.approvalId, true)}
-                                className="rounded-md bg-primary px-3 py-1 text-[11.5px] font-medium text-on-primary disabled:opacity-50"
-                              >
-                                允许这一次
-                              </button>
-                              <button
-                                type="button"
-                                disabled={approvalBusy === a.approvalId}
-                                onClick={() => void respondApproval(m.taskId as string, a.approvalId, false)}
-                                className="px-3 py-1 rounded-full bg-surface-container-high text-on-surface text-[11.5px] font-medium disabled:opacity-50"
-                              >
-                                拒绝
-                              </button>
-                              {approvalBusy === a.approvalId ? (
-                                <span className="text-[11px] text-outline">正在回传…</span>
-                              ) : null}
-                            </div>
-                          ) : (
-                            <p className="text-[11px] text-outline">
-                              {a.status === "allowed"
-                                ? "已允许这一次，任务继续。"
-                                : a.status === "rejected"
-                                  ? "已拒绝；引擎按自己的语义结束本轮。"
-                                  : "该请求已失效（引擎撤回了它）。"}
-                            </p>
-                          )}
-                          {a.error ? (
-                            <p className="text-[11px] text-error">
-                              回传失败，仍待决定：{a.error}
-                            </p>
-                          ) : null}
-                        </div>
-                      ))}
-                    </div>
-                  ) : null}
-
-                  {m.taskId ? (
-                    (questions[m.taskId] ?? []).map((q) => (
-                      <QuestionCard
-                        key={q.questionId}
-                        request={q}
-                        onSubmit={(taskId, questionId, answers) =>
-                          void respondQuestion(taskId, questionId, answers)
-                        }
-                        onCancelTask={(taskId) => void cancelTaskFromQuestion(taskId)}
-                        cancelRequested={questionCancelRequested[q.omniTaskId] === true}
-                      />
-                    ))
-                  ) : null}
-
-                  {/* OD-UI-711：执行时间线在正文前；正文仍是流式增量，不进入时间线。 */}
-                  <TimelineView timeline={m.timeline} />
-
-                  {m.error ? (
-                    <div className="rounded-lg bg-error-container text-on-error-container px-3 py-2 text-[12px] leading-relaxed">
-                      {m.error}
-                    </div>
-                  ) : !m.text && m.state === "succeeded" ? (
-                    <div className="rounded-lg bg-surface-container px-3 py-2 text-[12px] leading-relaxed text-on-surface-variant">
-                      引擎报告已完成，但没有返回任何正文。若界面此时空白，请点「重新查询」；若反复如此，
-                      把这次任务号告诉我（可在应用数据根的 engine-state 里查到）。
-                    </div>
-                  ) : m.text ? (
-                  <div className="space-y-2">
-                    <div className="text-on-surface-variant leading-relaxed">
-                      <AssistantText
-                        text={m.text}
-                        live={!!m.taskId && !(TERMINAL_STATES as string[]).includes(String(m.state ?? ""))}
-                        streamed={!!m.taskId && streamedTasksRef.current.has(m.taskId)}
-                        highlightQuery={searchQuery}
-                      />
-                    </div>
-                    <ArtifactLinks
-                      text={m.text}
-                      root={artifactRoot}
-                      sinceMs={m.startedAtMs}
-                      untilMs={m.endedAtMs}
-                    />
-                  </div>
-                  ) : m.notice ? (
-                    <p className="text-outline leading-relaxed">未收到可显示的输出。</p>
-                  ) : (
-                    <p className="text-outline leading-relaxed">正在生成…</p>
-                  )}
-
-                  {m.citations && m.citations.length > 0 ? (
-                    <div className="flex flex-wrap items-center gap-1.5" data-testid="knowledge-citations">
-                      <span className="text-[10.5px] text-outline">引用</span>
-                      {m.citations.map((citation) => (
-                        <button
-                          key={citation.relative_path}
-                          type="button"
-                          data-testid="knowledge-citation"
-                          onClick={() => {
-                            setSendNote(null);
-                            // KUI-01：引用切换到知识库并定位；预览读取保留，切换后由资产页打开。
-                            requestKnowledgeFocus(citation.relative_path);
-                            onNavigate("knowledge");
-                            void shell
-                              .knowledgeVaultReadNote(citation.relative_path)
-                              .then((note) => setCitationPreview(note))
-                              .catch((e: unknown) => setSendNote("打开引用失败：" + String(e)));
-                          }}
-                          className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-surface-container text-primary text-[11px] hover:bg-surface-container-high transition-colors"
-                          title={citation.relative_path}
-                        >
-                          <Icon name="note" className="w-[12px] h-[12px]" />
-                          <span className="max-w-[180px] truncate">{citation.title}</span>
-                        </button>
-                      ))}
-                    </div>
-                  ) : null}
-
-                  {(!m.timeline || m.timeline.length === 0 || (m.toolNote ?? "").includes("仍在运行")) &&
-                  m.toolNote ? (
-                    <p className="flex items-center space-x-1.5 text-[11.5px] text-outline">
-                      <Icon name="spark" className="w-3.5 h-3.5" />
-                      <span>{m.toolNote}</span>
-                    </p>
-                  ) : null}
-
-                  {m.taskId === activeTaskId && elapsed >= 120 ? (
-                    <div className="flex items-center justify-between gap-2 rounded-lg bg-surface-container-low px-3 py-2 text-[11px] text-on-surface-variant">
-                      <span>已等待较久，引擎可能仍在处理工具调用。</span>
-                      <button
-                        type="button"
-                        onClick={cancel}
-                        className="shrink-0 rounded-full bg-surface-container px-2.5 py-1 text-[10.5px] font-medium text-primary hover:bg-surface-container-high"
-                        data-testid="chat-stop-stuck-task"
-                      >
-                        停止本轮
-                      </button>
-                    </div>
-                  ) : null}
-
-                  {m.notice ? (
-                    <div className="rounded-lg bg-surface-container-low text-on-surface-variant px-3 py-2 text-[12px] leading-relaxed space-y-1.5">
-                      <p>{m.notice}</p>
-                      <div className="flex flex-wrap items-center gap-1.5">
-                        {m.retryable && m.taskId ? (
-                          <button
-                            onClick={() => m.taskId && retryQuery(m.taskId)}
-                            className="inline-flex items-center space-x-1 px-2 py-0.5 rounded-full bg-surface-container text-primary font-label-caps text-[10px] hover:bg-surface-container-high transition-colors"
-                          >
-                            <span>重新查询</span>
-                          </button>
-                        ) : null}
-                        {/* OD-ARCH-069：超时/中断后由用户主动重发，不自动重试。 */}
-                        {m.sentText && m.state === "unknown" ? (
-                          <button
-                            onClick={() => resend(m.sentText as string)}
-                            disabled={busy}
-                            className="inline-flex items-center space-x-1 rounded-md bg-primary px-2 py-0.5 text-[10px] font-label-caps text-on-primary transition-opacity hover:opacity-90 disabled:opacity-50"
-                          >
-                            <span>重发</span>
-                          </button>
-                        ) : null}
-                      </div>
-                    </div>
-                  ) : null}
-                  {/* 答句 tips（OD-ARCH-078 S3 / OD-ARCH-079）：贴在本条回复正文下方。
-                      分支走 DSH 原生 session/fork，没有切点序号时按钮禁用并说明原因。 */}
-                  {m.text ? (
-                    <div className="pt-0.5 flex flex-wrap items-center gap-0.5" data-testid="assistant-message-tips">
-                      <TipButton icon="copy" label="复制" onClick={() => void copyText(m.id, m.text)} />
-                      <TipButton icon="volume" label="朗读" onClick={() => speakText(m.id, m.text)} />
-                      <TipButton
-                        icon="refresh"
-                        label="重新生成"
-                        disabled={busy || !m.sentText}
-                        title={
-                          !m.sentText
-                            ? "这一轮没有留下用户原文，无法重新生成。"
-                            : busy
-                              ? "还有任务在生成中，结束后再重新生成。"
-                              : "用同一段用户原文重新提交一次（不自动重试）。"
-                        }
-                        onClick={() => m.sentText && resend(m.sentText)}
-                      />
-                      <TipButton
-                        icon="branch"
-                        label="分支到新对话"
-                        disabled={
-                          busy || branchBusy || !onBranchNewThread || typeof m.forkSeq !== "number" || !effectiveEngineSessionId
-                        }
-                        title={
-                          typeof m.forkSeq !== "number"
-                            ? "引擎没有返回本轮切点序号，暂时无法分支。"
-                            : !effectiveEngineSessionId
-                              ? "这条对话还没有引擎会话号，无法在引擎侧分支。"
-                              : "从这条回复分出一条新对话：引擎侧继承到这里为止的上下文，之后各自继续。"
-                        }
-                        onClick={() => void branchToNewThread(m.id, messages.slice(0, mi + 1), m.forkSeq)}
-                      />
-                      {elapsedText(m.startedAtMs, m.endedAtMs) ? (
-                        <span
-                          className="inline-flex items-center gap-1 px-1.5 py-0.5 text-[11px] text-outline"
-                          data-hover-hint="从提交到本轮结束的实际等待时间，含排队、生成、工具调用和结果回读。"
-                        >
-                          <Icon name="clock" className="w-[13px] h-[13px]" />
-                          <span>{elapsedText(m.startedAtMs, m.endedAtMs)}</span>
-                        </span>
-                      ) : null}
-                      {m.timing ? (
-                        <span
-                          className="inline-flex items-center gap-1 px-1.5 py-0.5 text-[11px] text-outline"
-                          data-hover-hint="判定=分类模型；素材=记录/任务汇集与检索；提交=启动引擎与宿主排队。模型首字时间见上方「首字」。"
-                        >
-                          {m.timing.classifyMs !== undefined ? (
-                            <span>判定 {durationText(m.timing.classifyMs) ?? "—"} · </span>
-                          ) : null}
-                          <span>素材 {durationText(m.timing.materialMs) ?? "—"}</span>
-                          <span>· 提交 {durationText(m.timing.submitMs) ?? "—"}</span>
-                        </span>
-                      ) : null}
-                      {tipNote?.id === m.id ? (
-                        <span className="ml-1 text-[10.5px] text-outline">{tipNote.text}</span>
-                      ) : null}
-                    </div>
-                  ) : null}
-                </div>
-              </div>
-            )
-        )}
-      </div>
-        <TurnRail
-          items={turns.map(({ m, answer }) => ({ id: m.id, prompt: m.text, response: answer }))}
-          activeId={activeTurnId}
-          busyId={
-            busy
-              ? (turns.find(({ answerTaskId }) => answerTaskId && answerTaskId === activeTaskId)?.m
-                  .id ?? null)
-              : null
-          }
-          onJump={jumpToTurn}
-        />
-        {!atBottom ? (
-          <button
-            type="button"
-            onClick={scrollToLatest}
-            aria-label="跳到最新对话"
-            data-testid="chat-jump-latest"
-            className="neu-icon-btn absolute bottom-3 left-1/2 -translate-x-1/2 z-30 w-9 h-9 rounded-full text-primary flex items-center justify-center"
-          >
-            <Icon name="chevron-down" className="w-4 h-4" />
-          </button>
-        ) : null}
-      </div>
+      <HomeChatMessages
+        questions={questions}
+        cancelRequested={cancelRequested}
+        onBranchNewThread={onBranchNewThread}
+        onNavigate={onNavigate}
+        cancel={cancel}
+        searchQuery={searchQuery}
+        messages={messages}
+        busy={busy}
+        activeTaskId={activeTaskId}
+        setSendNote={setSendNote}
+        tipNote={tipNote}
+        setCitationPreview={setCitationPreview}
+        elapsed={elapsed}
+        artifactRoot={artifactRoot}
+        approvals={approvals}
+        approvalBusy={approvalBusy}
+        questionCancelRequested={questionCancelRequested}
+        branchBusy={branchBusy}
+        ttfb={ttfb}
+        pendingApprovals={pendingApprovals}
+        atBottom={atBottom}
+        activeTurnId={activeTurnId}
+        effectiveEngineSessionId={effectiveEngineSessionId}
+        streamedTasksRef={streamedTasksRef}
+        scrollRef={scrollRef}
+        turnAnchors={turnAnchors}
+        respondApproval={respondApproval}
+        respondQuestion={respondQuestion}
+        scrollToLatest={scrollToLatest}
+        retryQuery={retryQuery}
+        resend={resend}
+        copyText={copyText}
+        speakText={speakText}
+        branchToNewThread={branchToNewThread}
+        cancelTaskFromQuestion={cancelTaskFromQuestion}
+        modelInitial={modelInitial}
+        empty={empty}
+        turns={turns}
+        jumpToTurn={jumpToTurn}
+      />
 
       {/* 指令坞 */}
       {/* 输入框（对话框） */}
-      <div className="neu-composer mx-auto w-full max-w-[1080px] px-4 py-3 flex-shrink-0">
-        {noteAsk ? (
-          <div className="mb-2" data-testid="note-decision">
-            <QuestionCard
-              request={{
-                questionId: noteAsk.questionId,
-                omniTaskId: "local",
-                callId: "local",
-                questions: [
-                  {
-                    id: "record",
-                    question: "这条要记吗？",
-                    options: [{ label: "记下来" }, { label: "不记" }],
-                    multi_select: false,
-                  },
-                ],
-                answerable: true,
-                violations: [],
-                status: "pending",
-              }}
-              title="这条要记吗？"
-              note="拿不准时不替你决定。"
-              cancelLabel="不记"
-              onSubmit={(_, __, answers) => {
-                const answer = answers[0];
-                void answerNoteAsk(answer?.selected ?? [], answer?.custom ?? "");
-              }}
-              onCancelTask={() => void answerNoteAsk([], "")}
-            />
-          </div>
-        ) : null}
-        {/* @ 引用选择器（OD-ARCH-077 S1）：贴着输入框显示，只列宿主允许根内的白名单文本。
-            来源只有“成果目录”和“库根”，越界路径根本不会出现在这里。 */}
-        {mentionQuery !== null ? (
-          <div
-            className="mb-2 rounded-lg border border-surface-variant/40 bg-surface-container-low p-1 max-h-56 overflow-y-auto"
-            data-testid="mention-list"
-          >
-            <p className="px-2 py-1 text-[10.5px] text-outline">
-              {mentionBusy
-                ? "正在查找文件…"
-                : mentionItems.length === 0
-                  ? `没有匹配“${mentionQuery}”的文本文件（只查成果目录与库根，支持 md/txt/csv/tsv/json/yaml/log）`
-                  : "选择一个文件加入本轮引用（Esc 关闭）"}
-            </p>
-            {mentionItems.map((item) => (
-              <button
-                key={item.path}
-                onClick={() => {
-                  setInput(applyMentionPick(input, item.file_name));
-                  setMentionQuery(null);
-                  void addAttachment(item.path);
-                }}
-                className="w-full text-left px-2 py-1 rounded hover:bg-surface-container"
-                data-hover-hint={item.path}
-              >
-                <span className="text-[12px] text-on-surface">{item.file_name}</span>
-                <span className="ml-2 text-[10.5px] text-outline">
-                  {rootKindOf(item.source_root)} · {item.extension}
-                </span>
-              </button>
-            ))}
-          </div>
-        ) : null}
-        <div className="flex items-center space-x-3 px-1">
-          {/* 品牌标（OD-ARCH-081 S2）：原先是无动作的 spark 装饰图标，换成 OmniDesk
-              标识。纯装饰，不承担点击；「+」才是附件入口。 */}
-          <BrandMark className="w-[22px] h-[22px] flex-shrink-0" />
-          {/*
-            「+」附件入口（OD-ARCH-078 S1）：点开系统文件选择框，可多选；
-            与拖拽走同一条读取路径。只挑文件，不给前端文件系统读写权限。
-          */}
-          <button
-            type="button"
-            onClick={() => void pickAttachments()}
-            disabled={busy}
-            data-hover-hint={`添加文件（最多 ${ATTACHMENT_MAX_FILES} 个）：也可以直接拖进来，或输入 @ 引用成果目录/库根`}
-            aria-label="添加文件"
-            data-testid="attachment-pick"
-            className="w-7 h-7 rounded-full plate-soft-inset text-on-surface-variant hover:text-primary flex items-center justify-center flex-shrink-0 transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
-          >
-            <Icon name="plus" className="w-[15px] h-[15px]" />
-          </button>
-          <textarea
-            ref={inputRef}
-            data-testid="chat-input"
-            rows={1}
-            className="w-full max-h-[7.5rem] resize-none bg-transparent border-0 p-0 text-[14px] font-body-md text-on-surface placeholder:text-on-surface-variant/70 focus:ring-0 focus:outline-none overflow-y-auto leading-relaxed"
-            placeholder={
-              busy
-                ? "正在生成…"
-                : admission === "ready"
-                  ? writingScene
-                    ? "想先聊聊思路？在这里聊，随时「带入写作」"
-                    : "输入消息…"
-                : factsLoading && !facts
-                  ? "正在读取模型端点信息…"
-                  : "模型权限未开启：可在设置中确认端点后启用"
-            }
-            value={input}
-            disabled={busy}
-            onChange={(e) => {
-              setInput(e.target.value);
-              setMentionQuery(activeMentionQuery(e.target.value));
-            }}
-            onFocus={() => reportInputFocus(true)}
-            onBlur={() => reportInputFocus(false)}
-            onKeyDown={(e) => {
-              if (mentionQuery !== null && e.key === "Escape") {
-                e.preventDefault();
-                setMentionQuery(null);
-                return;
-              }
-              if (e.key === "Enter" && !e.shiftKey) {
-                e.preventDefault();
-                void send();
-              }
-            }}
-          />
-        </div>
-        {/* 附件 chip（OD-ARCH-077 S1）：排在输入框下方，可逐个移除；
-            只显示文件名，完整路径与哈希在悬停提示里。正文不落盘，仅随本轮发出。 */}
-        {attachments.length > 0 ? (
-          <div className="mt-2 flex flex-wrap items-center gap-1.5 px-1" data-testid="attachment-chips">
-            {attachments.map((a) => (
-              <span
-                key={a.path}
-                className="inline-flex items-center gap-1 max-w-[240px] rounded-md bg-surface-container px-2 py-0.5 text-[11px] text-on-surface-variant"
-                data-hover-hint={`${a.path}\nsha256: ${a.sha256}\n${
-                  a.contentKind === "metadata_only"
-                    ? `正文未提取：${a.note ?? "可按路径让引擎自行读取"}`
-                    : `${a.content.length} 字，随本轮发送`
-                }，不单独存盘`}
-              >
-                <Icon name="note" className="w-[12px] h-[12px] flex-shrink-0" />
-                <span className="truncate">{a.fileName}</span>
-                {a.contentKind === "metadata_only" ? (
-                  <span className="shrink-0 text-[9.5px] text-outline" data-attachment-kind="metadata_only">
-                    正文未提取
-                  </span>
-                ) : null}
-                <button
-                  onClick={() => removeAttachment(a.path)}
-                  disabled={busy}
-                  className="text-outline hover:text-error transition-colors disabled:opacity-40"
-                  data-hover-hint="移除这个附件"
-                  aria-label={`移除附件 ${a.fileName}`}
-                >
-                  ×
-                </button>
-              </span>
-            ))}
-            <span className="text-[10.5px] text-outline">
-              {attachments.length} 个文件已引用
-            </span>
-          </div>
-        ) : null}
-        {dragging ? (
-          <p className="mt-2 px-1 text-[11px] text-primary">
-            松开即可引用文件（{ATTACHMENT_MAX_FILES} 个以内，常用格式均可）
-          </p>
-        ) : null}
-        {attachNote ? (
-          <p className="mt-2 px-1 text-[11px] text-error" data-testid="attachment-note">
-            {attachNote}
-          </p>
-        ) : null}
-        <div className="mt-2.5 pt-2 border-t border-surface-variant/30 flex flex-wrap items-center justify-between gap-2">
-          <div className="flex items-center space-x-1.5">
-            {/* 对话归类（OD-ARCH-063 S1）：单枚下拉胶囊（色点 + 当前分类 + 箭头），
-                点开是勾选列表。分类可新增，平铺会吃满整行，故收进下拉。
-                选项仍由 Profile 声明联动——声明里隐藏的场景不会出现在列表里。
-                归类只是本机对话的组织方式，不改模型、不改路由。 */}
-            {sceneOptions && sceneOptions.length > 0 ? (
-              <CategoryPicker
-                options={sceneOptions}
-                value={activeTag}
-                onChange={(key) => onChangeTag?.(key)}
-                disabled={busy}
-              />
-            ) : null}
-            {/* 历史对话切换在场景页左栏（OD-ARCH-059 复核修正）。
-                这里原先还有第二个下拉框，与场景框并排容易被读成「两级分类」，已移除。 */}
-            {onNewThread ? (
-              <button
-                onClick={onNewThread}
-                disabled={busy}
-                className="inline-flex items-center space-x-1 rounded-md plate-soft-inset px-2.5 py-1 text-[11px] font-label-caps text-on-surface-variant"
-                data-hover-hint="开一段新对话（当前这段已自动保存在本机）"
-              >
-                <Icon name="note" className="w-[13px] h-[13px]" />
-                <span>新对话</span>
-              </button>
-            ) : null}
-          </div>
-          <div className="flex items-center space-x-2">
-            {/* 模型选择（自绘下拉 + 思考等级）：与工作台同一套视觉。 */}
-            <ModelPicker
-              currentProvider={facts?.provider ?? null}
-              currentModel={facts?.model ?? null}
-              groups={modelRoutes}
-              catalog={modelCatalog}
-              engineProfile={engineProfile}
-              effort={modelEffort}
-              busy={modelBusy || busy}
-              loading={factsLoading && !facts}
-              onSelectModel={(profile, provider, model) => void selectModel(profile, provider, model)}
-              onSelectEffort={(effort) => void selectEffort(effort)}
-            />
-            {/*
-              发送与取消是同一个按钮（对齐 DSH 交互）：
-              空闲时是箭头，点即发送；生成中变成方块，点即取消。
-              放行判定仍由 engineCancelModel 统一决定，按钮外观不替代该判定。
-            */}
-            <button
-              onClick={generating ? cancel : send}
-              disabled={
-                generating
-                  ? !engineCancelView.enabled
-                  : !canSubmit || !input.trim()
-              }
-              className="neu-send-btn w-9 h-9 rounded-[8px] bg-primary text-on-primary flex items-center justify-center hover:bg-primary-container transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
-              data-hover-hint={
-                generating
-                  ? (engineCancelView.hint ?? engineCancelView.label)
-                  : canSubmit
-                    ? "发送指令"
-                    : "当前权限下不发送输入"
-              }
-              aria-label={generating ? engineCancelView.label : "发送指令"}
-            >
-              <Icon name={generating ? "stop" : "arrow-up"} className="w-4 h-4" />
-            </button>
-          </div>
-        </div>
-      </div>
+      <HomeChatComposer
+        activeTag={activeTag}
+        sceneOptions={sceneOptions}
+        onChangeTag={onChangeTag}
+        onNewThread={onNewThread}
+        input={input}
+        setInput={setInput}
+        busy={busy}
+        admission={admission}
+        facts={facts}
+        modelRoutes={modelRoutes}
+        engineProfile={engineProfile}
+        modelCatalog={modelCatalog}
+        modelBusy={modelBusy}
+        modelEffort={modelEffort}
+        attachments={attachments}
+        attachNote={attachNote}
+        mentionQuery={mentionQuery}
+        setMentionQuery={setMentionQuery}
+        mentionItems={mentionItems}
+        mentionBusy={mentionBusy}
+        dragging={dragging}
+        noteAsk={noteAsk}
+        factsLoading={factsLoading}
+        reportInputFocus={reportInputFocus}
+        inputRef={inputRef}
+        canSubmit={canSubmit}
+        rootKindOf={rootKindOf}
+        selectModel={selectModel}
+        answerNoteAsk={answerNoteAsk}
+        selectEffort={selectEffort}
+        addAttachment={addAttachment}
+        removeAttachment={removeAttachment}
+        pickAttachments={pickAttachments}
+        send={send}
+        cancel={cancel}
+        engineCancelView={engineCancelView}
+        generating={generating}
+        writingScene={writingScene}
+      />
 
       {/* 空态：快捷入口紧跟输入框，整组落在页面中下部；下方留白把输入区托起来。
           下方留白权重高于上方（0.62→1.15），抵消骨架上部问候块的固定高度，
