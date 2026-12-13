@@ -578,11 +578,19 @@ pub fn build_outline_prompt_with_style(
     knowledge_sources: &[KnowledgeSource],
     style: Option<&str>,
 ) -> String {
+    let is_free_writing = task.document_type.trim() == crate::writing_store::TYPE_FREE_WRITING;
     let mut prompt = String::new();
-    let _ = writeln!(
-        prompt,
-        "你是中文公文写作助手。请为下面的文稿拟定章节大纲。只输出 JSON，不输出解释性文字。"
-    );
+    if is_free_writing {
+        let _ = writeln!(
+            prompt,
+            "你是中文深度写作搭档。请完全围绕用户的主题、个人素材与研究资料，自由构思自然流畅、有观点有节奏的章节大纲，严禁套用「事项基本情况/推进进展/主要问题与风险/下一步措施/需要协调事项」等机关公文八股。只输出 JSON，不输出解释性文字。"
+        );
+    } else {
+        let _ = writeln!(
+            prompt,
+            "你是中文写作助手。请为下面的文稿拟定章节大纲。若用户的主题与素材明显属于个人随笔、心得复盘或行业观察而非机关汇报，请优先围绕主题与素材自然组织章节标题，不要生搬硬套公文八股。只输出 JSON，不输出解释性文字。"
+        );
+    }
     let _ = writeln!(prompt);
     let _ = writeln!(prompt, "## 一、写作需求");
     let _ = writeln!(prompt, "- 文稿类型：{}", task.document_type);
@@ -612,29 +620,38 @@ pub fn build_outline_prompt_with_style(
         prompt.push_str(style);
         prompt.push('\n');
     }
-    let _ = writeln!(prompt);
-    let _ = writeln!(
-        prompt,
-        "## 二、类型模板：{}（{}）",
-        template.label, template.key
-    );
-    let _ = writeln!(prompt, "模板说明：{}", template.description);
-    let _ = writeln!(prompt, "推荐章节骨架：");
-    for (index, section) in template.sections.iter().enumerate() {
+    if !is_free_writing {
+        let _ = writeln!(prompt);
         let _ = writeln!(
             prompt,
-            "{}. {} — 写作重点：{}",
-            index + 1,
-            section.heading,
-            section.focus
+            "## 二、类型模板：{}（{}）",
+            template.label, template.key
         );
-        if !section.sub_headings.is_empty() {
+        let _ = writeln!(prompt, "模板说明：{}", template.description);
+        let _ = writeln!(prompt, "推荐章节骨架（如与用户主题不符可自由调整）：");
+        for (index, section) in template.sections.iter().enumerate() {
             let _ = writeln!(
                 prompt,
-                "   小节：{}",
-                section.sub_headings.join("、")
+                "{}. {} — 写作重点：{}",
+                index + 1,
+                section.heading,
+                section.focus
             );
+            if !section.sub_headings.is_empty() {
+                let _ = writeln!(
+                    prompt,
+                    "   小节：{}",
+                    section.sub_headings.join("、")
+                );
+            }
         }
+    } else {
+        let _ = writeln!(prompt);
+        let _ = writeln!(prompt, "## 二、结构要求（自由写作）");
+        let _ = writeln!(
+            prompt,
+            "不限制固定章节模板；请完全依据下方已确认素材与用户主题，拟定 3–6 个自然、具体、有吸引力的章节标题与写作重点。"
+        );
     }
     let _ = writeln!(prompt);
     let _ = writeln!(prompt, "## 三、已确认素材包");
@@ -1423,12 +1440,13 @@ mod tests {
     #[test]
     fn default_templates_cover_four_sets() {
         let templates = default_templates().expect("内嵌默认类型模板必须合法");
-        assert_eq!(templates.templates.len(), 4);
+        assert_eq!(templates.templates.len(), 5);
         let keys: Vec<&str> = templates
             .templates
             .iter()
             .map(|template| template.key.as_str())
             .collect();
+        assert!(keys.contains(&"自由写作"));
         assert!(keys.contains(&"工作总结"));
         assert!(keys.contains(&"经验交流"));
         assert!(keys.contains(&"调研报告"));

@@ -583,6 +583,7 @@ export const MORE_MENU_GROUPS = [
 export const CN_NUMBERS = ["零", "一", "二", "三", "四", "五", "六", "七", "八", "九", "十"];
 
 export const BRIEF_DOCUMENT_TYPES: WritingDocumentType[] = [
+  "自由写作",
   "月度总结",
   "年度总结",
   "专项汇报",

@@ -353,6 +353,7 @@ export interface WritingWebExtractOutcome {
 }
 
 export type WritingDocumentType =
+  | "自由写作"
   | "月度总结"
   | "年度总结"
   | "专项汇报"

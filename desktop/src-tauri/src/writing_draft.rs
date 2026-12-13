@@ -33,7 +33,7 @@ pub const MAX_NOTE_CHARS: usize = 200;
 pub const MAX_REQUIREMENTS_CHARS: usize = 20_000;
 
 pub const QUICK_START_TITLE: &str = "未命名文稿";
-pub const QUICK_START_DOCUMENT_TYPE: &str = writing_store::TYPE_WORK_BRIEF;
+pub const QUICK_START_DOCUMENT_TYPE: &str = writing_store::TYPE_FREE_WRITING;
 pub const QUICK_START_SECTION_HEADING: &str = "正文";
 pub const QUICK_START_EXPECTED_WORDS: u32 = 1200;
 pub const QUICK_START_REASON: &str = "快速起稿";

@@ -54,7 +54,9 @@ pub const TYPE_WORK_BRIEF: &str = "工作简报";
 pub const TYPE_TOPIC_ANALYSIS: &str = "专题分析";
 pub const TYPE_MEETING_SPEECH: &str = "会议发言";
 pub const TYPE_PERSONAL_REPORT: &str = "个人述职";
+pub const TYPE_FREE_WRITING: &str = "自由写作";
 pub const DOCUMENT_TYPES: &[&str] = &[
+    TYPE_FREE_WRITING,
     TYPE_MONTHLY_SUMMARY,
     TYPE_ANNUAL_SUMMARY,
     TYPE_SPECIAL_REPORT,
@@ -1266,7 +1268,7 @@ mod tests {
     #[test]
     fn document_type_whitelist_has_twelve_and_rejects_unknown() {
         let temp = TempRoot::new("types");
-        assert_eq!(DOCUMENT_TYPES.len(), 12);
+        assert_eq!(DOCUMENT_TYPES.len(), 13);
         for (index, doc_type) in DOCUMENT_TYPES.iter().enumerate() {
             let mut item = draft(&format!("文体{index}"));
             item.document_type = doc_type.to_string();
