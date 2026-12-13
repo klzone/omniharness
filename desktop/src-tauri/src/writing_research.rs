@@ -366,4 +366,12 @@ mod tests {
         .unwrap_err();
         assert!(extra.contains("不符合约定结构"), "{extra}");
     }
+
+    #[test]
+    fn brief_accepts_first_json_object_when_trailing_characters_follow() {
+        let with_trailing = "{\"summary\":\"简报摘要\",\"findings\":[{\"text\":\"结论一\",\"source_refs\":[\"S1\"]}],\"open_questions\":[]} {\"note\":\"extra\"}";
+        let brief = validate_research_brief(with_trailing).unwrap();
+        assert_eq!(brief.summary, "简报摘要");
+        assert_eq!(brief.findings.len(), 1);
+    }
 }

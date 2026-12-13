@@ -1810,13 +1810,29 @@ pub fn parse_result_text(text: &str) -> Result<Value, String> {
             return Ok(value);
         }
     }
+    if let Some(value) = first_json_object(body) {
+        return Ok(value);
+    }
     let repaired = repair_structural_punctuation(object);
     if repaired != object {
         if let Ok(value) = serde_json::from_str(&repaired) {
             return Ok(value);
         }
+        if let Some(value) = first_json_object(&repaired) {
+            return Ok(value);
+        }
     }
     Err(format!("整理结果不是合法 JSON：{direct_error}"))
+}
+
+/// 从第一个 `{` 起用流式解析读取首个完整 JSON 对象，容忍尾部附带说明或重复输出的第二段 JSON。
+fn first_json_object(text: &str) -> Option<Value> {
+    let start = text.find('{')?;
+    let mut stream = serde_json::Deserializer::from_str(&text[start..]).into_iter::<Value>();
+    match stream.next() {
+        Some(Ok(value @ Value::Object(_))) => Some(value),
+        _ => None,
+    }
 }
 
 /// 剥掉整段外层代码围栏（``` 或 ~~~，可带 json 之类的语言标记）。
