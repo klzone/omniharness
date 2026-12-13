@@ -57,6 +57,7 @@ const DIR_NAME: &str = "风格卡";
 
 /// 文稿类型与文件名代号的唯一映射；新增文稿类型必须同时补齐这里与 writing_store。
 pub const DOCUMENT_SLUGS: &[(&str, &str)] = &[
+    ("自由写作", "free-writing"),
     ("月度总结", "monthly-summary"),
     ("年度总结", "annual-summary"),
     ("专项汇报", "special-report"),
@@ -1060,7 +1061,7 @@ mod tests {
 
     #[test]
     fn document_slugs_cover_twelve_types_and_general_card() {
-        assert_eq!(DOCUMENT_SLUGS.len(), 13);
+        assert_eq!(DOCUMENT_SLUGS.len(), 14);
         for (document_type, slug) in DOCUMENT_SLUGS {
             assert_eq!(document_slug(document_type).unwrap(), *slug);
             assert!(is_safe_id(slug), "{slug} 必须是安全文件名");
