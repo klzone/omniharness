@@ -32,7 +32,7 @@ import { KnowledgeGovernance } from "./KnowledgeGovernance";
 import { buildKnowledgeConflicts } from "./knowledgeHub";
 import { classifyWork } from "../knowledgeGovernanceView";
 import { knowledgeContextStore } from "../knowledgeContextStore";
-import { takeKnowledgeFocus } from "../knowledgeNavigation";
+import { KNOWLEDGE_FOCUS_EVENT, takeKnowledgeFocus } from "../knowledgeNavigation";
 import type { Scene } from "./Dock";
 
 type EditorMode = "edit" | "preview" | "raw";
@@ -280,9 +280,26 @@ export function KnowledgeVaultPage({
     setHubPage("explorer");
     void loadNote(pending.relativePath, {
       focusLine: pending.line ?? null,
-      editAtFocus: Boolean(pending.line),
+      editAtFocus: Boolean(pending.line) && pending.edit !== false,
       openDrawer: true,
     });
+  }, [loadNote]);
+
+  /** 页面已挂载时，顶栏搜索仍可继续定位到新的笔记。 */
+  useEffect(() => {
+    const onExternalFocus = () => {
+      const pending = takeKnowledgeFocus();
+      if (!pending) return;
+      setGraphOpen(false);
+      setHubPage("explorer");
+      void loadNote(pending.relativePath, {
+        focusLine: pending.line ?? null,
+        editAtFocus: Boolean(pending.line) && pending.edit !== false,
+        openDrawer: true,
+      });
+    };
+    window.addEventListener(KNOWLEDGE_FOCUS_EVENT, onExternalFocus);
+    return () => window.removeEventListener(KNOWLEDGE_FOCUS_EVENT, onExternalFocus);
   }, [loadNote]);
 
   /** 把当前选中笔记写成显式 AI 范围：主题页用 topic，其余用 knowledge 路径。 */

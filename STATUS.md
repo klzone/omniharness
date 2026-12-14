@@ -1,5 +1,13 @@
 # 执行状态
 
+## 首页全局搜索：当前对话 + 本地知识库/库文档（2026-12-14，未发布）
+
+- **界面参考（MCP 只读检索）：** 参考 Slapdash 的宽搜索框 + 结果列表、Linear 的紧凑浮层与标题优先行、Notion 的 Quick Find 入口。借鉴两点：结果浮层贴着搜索框展开，按来源标签区分；每行先给标题，再给路径与摘要，不在浮层里堆筛选器。
+- **改动（file fact）：** `TopNav.tsx` 增加 300ms 防抖的 `knowledge_vault_search` 调用与结果浮层，保留当前对话命中计数和上一处/下一处；新增 `globalSearch.ts` 负责来源标签、标题、摘要压缩与命中高亮；`knowledgeNavigation.ts` 增加定位事件，`KnowledgeVaultPage.tsx` 在已挂载时也能接收新的笔记定位。
+- **边界：** 搜索范围是配置的知识库根 `~/OmniDesk/库` 下的 Markdown/文本笔记，覆盖 `知识库/`、`inbox/`、`raw/`、`governance/`；不读取 DOCX/PDF 附件正文，不搜索工作记录、任务、项目与写作任务。
+- **验证（script，实际执行）：** `npm run build` 通过（447 modules，首屏 691.93 kB）；`npm test` 211/211，其中新增 4 项纯函数单测；`git diff --check` 通过。
+- **未验证：** 未在真实 Tauri 窗口输入中文并点击结果走查；未测超大知识库下的实际检索耗时。
+
 ## 0.2.86：工作记录入口清理、死代码清理与数据文档收口（2026-12-14）
 
 - **改动（file fact）：** `WorkRecordLibrary.tsx` 移除右栏「工作思考讨论 / 关联任务 / AI 整理」三个入口及详情里的「去工作思考讨论」；`WritingStudio.tsx` 移除未使用的 `WritingContinueCard` / `WritingPipeline` 等旧组件（-455 行）；`WritingCanvas.tsx` 移除未使用的 `countCanvasWords` 导出；`knowledgeGraph.ts` 移除未使用的 `isNoteNode`；Python 侧清理未用导入与变量，并为 `gateway_sync.py` 补齐 `TargetExistsError` 导入。

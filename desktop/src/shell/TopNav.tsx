@@ -22,6 +22,14 @@ import { NotificationCenter } from "./NotificationCenter";
 import { HabitsOverlayHost } from "./HabitCardsPage";
 import { openHabitWorkspace } from "../habitNotice";
 import type { Scene } from "./Dock";
+import { requestKnowledgeFocus } from "../knowledgeNavigation";
+import {
+  compactSnippet,
+  highlightParts,
+  vaultHitSource,
+  vaultHitTitle,
+} from "../globalSearch";
+import type { KnowledgeVaultSearchHit } from "../types";
 
 /**
  * 顶栏（OD-ARCH-072 首页改版）。
@@ -1015,6 +1023,14 @@ export function TopNav({
   onSearchClear,
 }: TopNavProps) {
   const searchInputRef = useRef<HTMLInputElement | null>(null);
+  const searchShellRef = useRef<HTMLDivElement | null>(null);
+  const searchSeqRef = useRef(0);
+  const [searchPanelOpen, setSearchPanelOpen] = useState(false);
+  const [vaultHits, setVaultHits] = useState<KnowledgeVaultSearchHit[]>([]);
+  const [vaultTotal, setVaultTotal] = useState(0);
+  const [vaultTruncated, setVaultTruncated] = useState(false);
+  const [vaultLoading, setVaultLoading] = useState(false);
+  const [vaultError, setVaultError] = useState<string | null>(null);
 
   useEffect(() => {
     const onGlobalKey = (e: KeyboardEvent) => {
@@ -1027,6 +1043,63 @@ export function TopNav({
     document.addEventListener("keydown", onGlobalKey);
     return () => document.removeEventListener("keydown", onGlobalKey);
   }, []);
+
+  useEffect(() => {
+    if (!searchPanelOpen) return;
+    const onPointerDown = (event: MouseEvent) => {
+      if (!searchShellRef.current?.contains(event.target as Node)) {
+        setSearchPanelOpen(false);
+      }
+    };
+    document.addEventListener("mousedown", onPointerDown);
+    return () => document.removeEventListener("mousedown", onPointerDown);
+  }, [searchPanelOpen]);
+
+  useEffect(() => {
+    const keyword = searchQuery.trim();
+    const seq = ++searchSeqRef.current;
+    if (!keyword) {
+      setVaultHits([]);
+      setVaultTotal(0);
+      setVaultTruncated(false);
+      setVaultLoading(false);
+      setVaultError(null);
+      return;
+    }
+    setVaultLoading(true);
+    setVaultError(null);
+    const timer = window.setTimeout(() => {
+      shell
+        .knowledgeVaultSearch({ keyword, tags: [], properties: [] })
+        .then((result) => {
+          if (searchSeqRef.current !== seq) return;
+          const shown = result.hits.slice(0, 8);
+          setVaultHits(shown);
+          setVaultTotal(shown.length);
+          setVaultTruncated(result.hits.length > shown.length || result.hits_truncated);
+          setVaultError(null);
+        })
+        .catch((error) => {
+          if (searchSeqRef.current !== seq) return;
+          setVaultHits([]);
+          setVaultTotal(0);
+          setVaultTruncated(false);
+          setVaultError(String(error));
+        })
+        .finally(() => {
+          if (searchSeqRef.current === seq) setVaultLoading(false);
+        });
+    }, 300);
+    return () => window.clearTimeout(timer);
+  }, [searchQuery]);
+
+  const openVaultHit = (hit: KnowledgeVaultSearchHit) => {
+    requestKnowledgeFocus(hit.relative_path, hit.snippet_line ?? undefined, false);
+    onSearchClear?.();
+    setSearchPanelOpen(false);
+    onNavigate("knowledge");
+  };
+
   // 时钟与日期共用一个刷新源；只在 lg 以上显示，与旧版一致。
   const now = useNow(30_000);
 
@@ -1059,31 +1132,43 @@ export function TopNav({
           />
         </div>
 
-        {/* 当前会话内查找（OD-ARCH-082 S8） */}
-        <div className="flex-1 max-w-[560px] mx-5 hidden sm:block">
+        {/* 当前对话 + 本地知识库/库文档搜索（OD-ARCH-082 S8） */}
+        <div ref={searchShellRef} className="relative flex-1 max-w-[560px] mx-5 hidden sm:block">
           <div className="neu-inset-field flex items-center rounded-lg px-3 py-1.5 text-on-surface">
             <Icon name="search" className="w-[16px] h-[16px] text-outline mr-2 shrink-0" />
             <input
               ref={searchInputRef}
               value={searchQuery}
-              onChange={(e) => onSearchQueryChange?.(e.target.value)}
+              onChange={(e) => {
+                onSearchQueryChange?.(e.target.value);
+                setSearchPanelOpen(Boolean(e.target.value.trim()));
+              }}
+              onFocus={() => {
+                if (searchQuery.trim()) setSearchPanelOpen(true);
+              }}
               onKeyDown={(e) => {
                 if (e.key === "Enter") {
-                  if (searchMatchCount === 0) return; // 0 命中时为空操作
-                  if (e.shiftKey) {
-                    onSearchPrev?.();
-                  } else {
-                    onSearchNext?.();
+                  if (searchMatchCount > 0) {
+                    e.preventDefault();
+                    if (e.shiftKey) {
+                      onSearchPrev?.();
+                    } else {
+                      onSearchNext?.();
+                    }
+                  } else if (vaultHits.length > 0) {
+                    e.preventDefault();
+                    openVaultHit(vaultHits[0]);
                   }
                 } else if (e.key === "Escape") {
                   onSearchClear?.();
+                  setSearchPanelOpen(false);
                   searchInputRef.current?.blur();
                 }
               }}
               className="bg-transparent border-0 p-0 text-[13px] font-body-sm text-on-surface placeholder:text-on-surface-variant/75 focus:ring-0 focus:outline-none w-full"
-              placeholder="搜索"
+              placeholder="搜索对话、知识库与库文档"
               type="text"
-              aria-label="当前会话内查找"
+              aria-label="搜索当前对话、本地知识库与库文档"
               data-testid="topnav-search-input"
             />
             {searchQuery.trim() ? (
@@ -1120,7 +1205,10 @@ export function TopNav({
                 <button
                   type="button"
                   onMouseDown={(e) => e.preventDefault()}
-                  onClick={onSearchClear}
+                  onClick={() => {
+                    onSearchClear?.();
+                    setSearchPanelOpen(false);
+                  }}
                   aria-label="清空并退出搜索 (Esc)"
                   data-testid="topnav-search-clear"
                   className="p-0.5 hover:text-on-surface text-outline hover:text-on-surface transition-colors"
@@ -1134,6 +1222,127 @@ export function TopNav({
               </kbd>
             )}
           </div>
+
+          {searchPanelOpen && searchQuery.trim() ? (
+            <div
+              className="absolute left-0 right-0 top-[calc(100%+8px)] z-50 overflow-hidden rounded-xl border border-surface-variant/35 bg-surface-container-lowest shadow-[0_18px_50px_rgba(24,26,40,0.16)]"
+              data-testid="global-search-panel"
+              aria-label="全局搜索结果"
+            >
+              <div className="max-h-[min(72vh,560px)] overflow-y-auto">
+                <div className="flex items-center justify-between gap-3 border-b border-surface-variant/25 px-3 py-2">
+                  <span className="text-[10.5px] font-medium tracking-wide text-outline">当前对话</span>
+                  <div className="flex items-center gap-1.5 text-[10.5px] text-outline">
+                    <span>{searchMatchCount > 0 ? `${searchCurrentIndex + 1}/${searchMatchCount}` : "未命中"}</span>
+                    <button
+                      type="button"
+                      onClick={onSearchPrev}
+                      disabled={searchMatchCount === 0}
+                      aria-label="上一处对话匹配"
+                      className="p-0.5 hover:text-on-surface disabled:opacity-30"
+                    >
+                      <Icon name="chevron-up" className="w-3.5 h-3.5" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={onSearchNext}
+                      disabled={searchMatchCount === 0}
+                      aria-label="下一处对话匹配"
+                      className="p-0.5 hover:text-on-surface disabled:opacity-30"
+                    >
+                      <Icon name="chevron-down" className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                </div>
+
+                <div className="flex items-center justify-between gap-3 px-3 pt-2.5 pb-1">
+                  <span className="text-[10.5px] font-medium tracking-wide text-outline">知识库与库文档</span>
+                  <span className="text-[10px] text-outline">
+                    {vaultLoading
+                      ? "检索中…"
+                      : vaultError
+                        ? "不可用"
+                        : `${vaultTotal}${vaultTruncated ? "+" : ""} 篇${vaultTruncated ? "，仅显示前 8 条" : ""}`}
+                  </span>
+                </div>
+
+                {vaultLoading ? (
+                  <p className="px-3 py-3 text-[11px] text-outline">正在检索本地知识库与库文档…</p>
+                ) : vaultError ? (
+                  <p className="px-3 py-3 text-[11px] text-rose-600 break-words">{vaultError}</p>
+                ) : vaultHits.length === 0 ? (
+                  <p className="px-3 py-3 text-[11px] text-outline">没有命中知识库或库文档。</p>
+                ) : (
+                  <div className="py-0.5">
+                    {vaultHits.map((hit) => {
+                      const snippet = compactSnippet(hit.snippet);
+                      return (
+                        <button
+                          key={hit.relative_path}
+                          type="button"
+                          onClick={() => openVaultHit(hit)}
+                          className="group flex w-full items-start gap-2.5 px-3 py-2 text-left transition-colors hover:bg-surface-container"
+                          data-testid="global-search-vault-hit"
+                        >
+                          <span className="mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-md bg-primary/10 text-primary">
+                            <Icon name="note" className="h-3.5 w-3.5" />
+                          </span>
+                          <span className="min-w-0 flex-1">
+                            <span className="flex items-center gap-2">
+                              <span className="truncate text-[12.5px] font-medium text-on-surface">
+                                {vaultHitTitle(hit)}
+                              </span>
+                              <span className="shrink-0 rounded-full bg-surface-container-high px-1.5 py-px text-[9.5px] text-on-surface-variant">
+                                {vaultHitSource(hit.relative_path)}
+                              </span>
+                            </span>
+                            <span className="mt-0.5 block truncate text-[10px] text-outline">
+                              {hit.relative_path}
+                            </span>
+                            {snippet ? (
+                              <span className="mt-1 block text-[11px] leading-relaxed text-on-surface-variant line-clamp-2">
+                                {highlightParts(snippet, searchQuery).map((part, index) =>
+                                  part.match ? (
+                                    <mark
+                                      key={index}
+                                      className="rounded-[2px] bg-amber-500/20 px-0.5 text-on-surface"
+                                    >
+                                      {part.text}
+                                    </mark>
+                                  ) : (
+                                    <span key={index}>{part.text}</span>
+                                  ),
+                                )}
+                              </span>
+                            ) : null}
+                          </span>
+                          <Icon
+                            name="arrow-right"
+                            className="mt-1 h-3.5 w-3.5 shrink-0 text-outline opacity-0 transition-opacity group-hover:opacity-100"
+                          />
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
+
+                <div className="border-t border-surface-variant/25 px-3 py-2">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onSearchClear?.();
+                      setSearchPanelOpen(false);
+                      onNavigate("knowledge");
+                    }}
+                    className="flex w-full items-center justify-between text-[11px] text-primary hover:text-on-surface"
+                  >
+                    <span>打开知识库</span>
+                    <Icon name="arrow-right" className="h-3.5 w-3.5" />
+                  </button>
+                </div>
+              </div>
+            </div>
+          ) : null}
         </div>
 
         {/* 右侧功能簇 */}
