@@ -1,15 +1,17 @@
-// 专题研究面板（OD-WT-816 / 评估 6E）。
-//
-// 四步：主题 → 检索计划 → 逐条联网检索（可读全文）→ 合成研究简报。
-// 模型调用与停止由助手侧栏的 onRunModel 统一处理；宿主只负责提示词与输出契约。
-// 研究结果不自动改写正文：用户可存为素材（待审核），或带着简报回到助手对话。
-// 宿主 synthesize 提示词只接收主题，因此来源材料由本面板按用户勾选拼入模型输入；
-// 不改后端命令，也不把来源静默落盘。
+// NotebookLM 式「来源与全网搜索」面板：
+// 1. 输入写作要求 → 一键「AI 分析并全网搜索」（自动拆解检索词 + 自动全网检索去重）；
+// 2. 搜索结果以简洁名称列表呈现，支持批量勾选 → 一键「批量加入本稿来源」（自动抓正文并免审核采纳）；
+// 3. 支持用户自行上传本地文件 / 粘贴网页链接 / 粘贴笔记到「本稿已选来源」；
+// 4. 一键「基于已选来源开始写作」，让 AI 通读全部来源后直接开写。
 
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type ChangeEvent } from "react";
 
 import { shell } from "../api";
-import type { WritingResearchApplied, WritingWebSearchItem } from "../types";
+import type {
+  WritingCollectItem,
+  WritingResearchApplied,
+  WritingWebSearchItem,
+} from "../types";
 
 export interface WritingResearchPanelProps {
   writingId: string;
@@ -19,10 +21,12 @@ export interface WritingResearchPanelProps {
   onNotice: (kind: "ok" | "err", text: string) => void;
   /** 把简报带回助手对话，由用户决定是否拟大纲或改正文。 */
   onUseBrief: (text: string) => void;
-  /** 简报入本稿素材包后刷新写作台数据。 */
+  /** 本稿来源变化后刷新写作台数据。 */
   onRefreshWriting?: () => void;
   /** 简报存入并采纳进本稿后，直接触发大纲生成。 */
   onSaveAndGenerateOutline?: () => Promise<void> | void;
+  /** 一键基于本稿已选来源开始写作（切回对话并自动触发 AI 阅读来源后写作）。 */
+  onStartWritingFromSources?: (topic: string, sourceTitles: string[]) => Promise<void> | void;
 }
 
 interface SourceItem extends WritingWebSearchItem {
@@ -30,6 +34,7 @@ interface SourceItem extends WritingWebSearchItem {
   sourceId: string;
   query: string;
   selected: boolean;
+  adopted: boolean;
   fullText: string | null;
 }
 
@@ -39,8 +44,19 @@ interface ResearchBriefView {
   open_questions: string[];
 }
 
+type AddSourceMode = null | "url" | "paste";
+
 function errText(value: unknown): string {
   return value instanceof Error ? value.message : String(value);
+}
+
+function hostOf(url: string | null | undefined): string {
+  if (!url) return "";
+  try {
+    return new URL(url).hostname.replace(/^www\./i, "");
+  } catch {
+    return "";
+  }
 }
 
 function projectBrief(value: WritingResearchApplied["brief"]): ResearchBriefView | null {
@@ -82,15 +98,20 @@ export function WritingResearchPanel({
   onUseBrief,
   onRefreshWriting,
   onSaveAndGenerateOutline,
+  onStartWritingFromSources,
 }: WritingResearchPanelProps) {
   const [topic, setTopic] = useState(initialTopic ?? "");
   const [queries, setQueries] = useState<string[]>([]);
+  const [showQueries, setShowQueries] = useState(false);
   const [planBusy, setPlanBusy] = useState(false);
   const [searchBusy, setSearchBusy] = useState(false);
+  const [searchStage, setSearchStage] = useState<string | null>(null);
   const [searchNote, setSearchNote] = useState<string | null>(null);
   const [searchError, setSearchError] = useState<string | null>(null);
   const [sources, setSources] = useState<SourceItem[]>([]);
   const [fetching, setFetching] = useState<string | null>(null);
+  const [batchAdding, setBatchAdding] = useState(false);
+  const [batchProgress, setBatchProgress] = useState<string | null>(null);
   const [expanded, setExpanded] = useState<Set<string>>(new Set());
   const [briefBusy, setBriefBusy] = useState(false);
   const [briefError, setBriefError] = useState<string | null>(null);
@@ -98,22 +119,59 @@ export function WritingResearchPanel({
   const [rawBrief, setRawBrief] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
 
+  // 本稿已采纳来源清单（NotebookLM 风格 Sources 列表）
+  const [adoptedList, setAdoptedList] = useState<WritingCollectItem[]>([]);
+  const [adoptedLoading, setAdoptedLoading] = useState(false);
+  const [removingId, setRemovingId] = useState<string | null>(null);
+
+  // 用户自传/添加来源（文件上传 / 网页链接 / 粘贴文本）
+  const [addMode, setAddMode] = useState<AddSourceMode>(null);
+  const [urlInput, setUrlInput] = useState("");
+  const [pasteTitle, setPasteTitle] = useState("");
+  const [pasteBody, setPasteBody] = useState("");
+  const [addingLocal, setAddingLocal] = useState(false);
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
+
+  const loadAdoptedSources = useCallback(async () => {
+    setAdoptedLoading(true);
+    try {
+      const data = await shell.writingCollectMaterials({ writing_id: writingId });
+      const chosen = data.items.filter(
+        (item) => item.kind === "material" && item.selected && Boolean(item.material_id),
+      );
+      setAdoptedList(chosen);
+    } catch {
+      // 不阻断主界面
+    } finally {
+      setAdoptedLoading(false);
+    }
+  }, [writingId]);
+
   useEffect(() => {
     setTopic("");
     setQueries([]);
+    setShowQueries(false);
     setPlanBusy(false);
     setSearchBusy(false);
+    setSearchStage(null);
     setSearchNote(null);
     setSearchError(null);
     setSources([]);
     setFetching(null);
+    setBatchAdding(false);
+    setBatchProgress(null);
     setExpanded(new Set());
     setBriefBusy(false);
     setBriefError(null);
     setBrief(null);
     setRawBrief(null);
     setSaving(false);
-  }, [writingId]);
+    setAddMode(null);
+    setUrlInput("");
+    setPasteTitle("");
+    setPasteBody("");
+    void loadAdoptedSources();
+  }, [writingId, loadAdoptedSources]);
 
   useEffect(() => {
     if (initialTopic && initialTopic.trim()) {
@@ -121,8 +179,10 @@ export function WritingResearchPanel({
     }
   }, [initialTopic]);
 
-  const selectedCount = sources.filter((source) => source.selected).length;
-  const busy = planBusy || searchBusy || briefBusy;
+  const selectableSources = sources.filter((source) => !source.adopted);
+  const selectedCount = sources.filter((source) => source.selected && !source.adopted).length;
+  const anySelectedCount = sources.filter((source) => source.selected).length;
+  const busy = planBusy || searchBusy || briefBusy || batchAdding || addingLocal;
 
   function toggleExcerpt(key: string) {
     setExpanded((previous) => {
@@ -135,7 +195,9 @@ export function WritingResearchPanel({
 
   function toggleSource(key: string) {
     setSources((previous) =>
-      previous.map((source) => (source.key === key ? { ...source, selected: !source.selected } : source)),
+      previous.map((source) =>
+        source.key === key ? { ...source, selected: !source.selected } : source,
+      ),
     );
   }
 
@@ -143,42 +205,7 @@ export function WritingResearchPanel({
     setQueries((previous) => previous.map((query, i) => (i === index ? value : query)));
   }
 
-  async function generatePlan() {
-    const topicText = topic.trim();
-    if (!topicText) {
-      setSearchError("先写一个研究主题。");
-      return;
-    }
-    setPlanBusy(true);
-    setSearchError(null);
-    setSearchNote(null);
-    setSources([]);
-    setBrief(null);
-    setRawBrief(null);
-    try {
-      const prompt = await shell.writingResearchPrompt({
-        writing_id: writingId,
-        topic: topicText,
-        stage: "plan",
-      });
-      const raw = await onRunModel(prompt.prompt, "生成检索计划");
-      const applied = await shell.writingResearchApply(raw, "plan");
-      const planQueries = applied.plan?.queries ?? [];
-      if (planQueries.length === 0) throw new Error("模型没有返回检索词。");
-      setQueries(planQueries);
-    } catch (error) {
-      setSearchError("检索计划没有生成：" + errText(error));
-    } finally {
-      setPlanBusy(false);
-    }
-  }
-
-  async function executeSearch() {
-    const cleanQueries = queries.map((query) => query.trim()).filter(Boolean);
-    if (cleanQueries.length === 0) {
-      setSearchError("先生成或填写检索词。");
-      return;
-    }
+  async function runWebQueries(cleanQueries: string[]) {
     setSearchBusy(true);
     setSearchError(null);
     setSearchNote(null);
@@ -187,11 +214,21 @@ export function WritingResearchPanel({
     setRawBrief(null);
     const failures: string[] = [];
     const collected: SourceItem[] = [];
+    const seenUrls = new Set<string>();
+    const seenTitles = new Set<string>();
+
     for (let queryIndex = 0; queryIndex < cleanQueries.length; queryIndex += 1) {
       const query = cleanQueries[queryIndex];
+      setSearchStage(`正在全网搜索（${queryIndex + 1}/${cleanQueries.length}）：${query}`);
       try {
         const outcome = await shell.writingWebSearch({ query, max_results: 6 });
         outcome.items.forEach((item, itemIndex) => {
+          const normUrl = (item.url ?? "").trim().toLowerCase();
+          const normTitle = (item.title ?? "").trim().toLowerCase();
+          if (normUrl && seenUrls.has(normUrl)) return;
+          if (!normUrl && normTitle && seenTitles.has(normTitle)) return;
+          if (normUrl) seenUrls.add(normUrl);
+          if (normTitle) seenTitles.add(normTitle);
           const key = "S" + (queryIndex + 1) + "-" + (itemIndex + 1);
           collected.push({
             ...item,
@@ -199,6 +236,7 @@ export function WritingResearchPanel({
             sourceId: key,
             query,
             selected: false,
+            adopted: false,
             fullText: null,
           });
         });
@@ -206,13 +244,68 @@ export function WritingResearchPanel({
         failures.push(query + "：" + errText(error));
       }
     }
+
     setSources(collected.slice(0, 36));
-    if (failures.length > 0) {
-      setSearchNote("有 " + failures.length + " 条检索失败：" + failures.join("；"));
+    if (failures.length > 0 && collected.length === 0) {
+      setSearchError("检索失败：" + failures.join("；"));
+    } else if (failures.length > 0) {
+      setSearchNote(`共找到 ${collected.length} 条去重结果（另有 ${failures.length} 条检索词超时/失败）`);
     } else if (collected.length === 0) {
-      setSearchNote("检索没有返回结果，可换检索词再试。");
+      setSearchNote("没有搜到匹配结果，可以展开检索词微调后再搜。");
+      setShowQueries(true);
+    } else {
+      setSearchNote(`共找到 ${collected.length} 条相关来源，勾选后可一键批量加入本稿。`);
     }
+    setSearchStage(null);
     setSearchBusy(false);
+  }
+
+  /** NotebookLM 风格一步直达：AI 分析写作要求 → 拆出检索词 → 立刻自动全网搜索。 */
+  async function analyzeAndSearch() {
+    const topicText = topic.trim();
+    if (!topicText) {
+      setSearchError("先写下你想写的主题或资料要求。");
+      return;
+    }
+    setPlanBusy(true);
+    setSearchError(null);
+    setSearchNote(null);
+    setSources([]);
+    setBrief(null);
+    setRawBrief(null);
+    setSearchStage("AI 正在分析写作要求，拆解检索关键词…");
+    let planQueries: string[] = [];
+    try {
+      const prompt = await shell.writingResearchPrompt({
+        writing_id: writingId,
+        topic: topicText,
+        stage: "plan",
+      });
+      const raw = await onRunModel(prompt.prompt, "分析写作要求并规划检索");
+      const applied = await shell.writingResearchApply(raw, "plan");
+      planQueries = (applied.plan?.queries ?? []).map((q) => q.trim()).filter(Boolean);
+      if (planQueries.length === 0) {
+        // 兜底：若模型未按 JSON 返回检索词，直接用精简后的主题词搜索
+        planQueries = [topicText.slice(0, 48)];
+      }
+      setQueries(planQueries);
+    } catch (error) {
+      setPlanBusy(false);
+      setSearchStage(null);
+      setSearchError("分析检索计划失败：" + errText(error));
+      return;
+    }
+    setPlanBusy(false);
+    await runWebQueries(planQueries);
+  }
+
+  async function executeSearch() {
+    const cleanQueries = queries.map((query) => query.trim()).filter(Boolean);
+    if (cleanQueries.length === 0) {
+      setSearchError("先生成或填写检索词。");
+      return;
+    }
+    await runWebQueries(cleanQueries);
   }
 
   async function readFullText(source: SourceItem) {
@@ -223,7 +316,9 @@ export function WritingResearchPanel({
       const outcome = await shell.writingWebExtract(source.url);
       setSources((previous) =>
         previous.map((item) =>
-          item.key === source.key ? { ...item, fullText: outcome.text, title: outcome.title || item.title } : item,
+          item.key === source.key
+            ? { ...item, fullText: outcome.text, title: outcome.title || item.title }
+            : item,
         ),
       );
       setExpanded((previous) => new Set(previous).add(source.key));
@@ -231,6 +326,227 @@ export function WritingResearchPanel({
       setSearchError("读取全文失败：" + errText(error));
     } finally {
       setFetching(null);
+    }
+  }
+
+  /** 批量把勾选的搜索结果抓取正文并直接采纳为本稿来源（免审核）。 */
+  async function batchAdoptSelected() {
+    const targets = sources.filter((source) => source.selected && !source.adopted);
+    if (targets.length === 0 || batchAdding) return;
+    setBatchAdding(true);
+    setSearchError(null);
+    const createdIds: string[] = [];
+    const adoptedKeys = new Set<string>();
+    let failedCount = 0;
+
+    for (let i = 0; i < targets.length; i += 1) {
+      const item = targets[i];
+      setBatchProgress(`正在读取并加入第 ${i + 1}/${targets.length} 条：${(item.title || item.url || "").slice(0, 22)}`);
+      try {
+        let body = item.fullText?.trim() || item.snippet?.trim() || item.title;
+        let extracted = Boolean(item.fullText);
+        if (!extracted && item.url) {
+          try {
+            const page = await shell.writingWebExtract(item.url);
+            if (page.text && page.text.trim().length > body.length) {
+              body = page.text.trim().slice(0, 16_000);
+              extracted = true;
+            }
+          } catch {
+            // 抓取失败自动回退摘要
+          }
+        }
+        const created = await shell.materialCreate({
+          title: (item.title || hostOf(item.url) || "联网来源").slice(0, 200),
+          content: body.slice(0, 16_000),
+          material_type: "工作事实",
+          source_type: "user",
+          source_quote: body.slice(0, 2000),
+          source_location: item.url ?? "全网搜索",
+          event_date: item.date ?? new Date().toISOString().slice(0, 10),
+          tags: [extracted ? "联网正文" : "全网搜索"],
+        });
+        await shell.materialReview(created.material_id, "confirm", "批量加入本稿来源");
+        createdIds.push(created.material_id);
+        adoptedKeys.add(item.key);
+      } catch {
+        failedCount += 1;
+      }
+    }
+
+    if (createdIds.length > 0) {
+      try {
+        await shell.writingSelectMaterials({
+          writing_id: writingId,
+          adopt_material_ids: createdIds,
+        });
+        setSources((previous) =>
+          previous.map((item) =>
+            adoptedKeys.has(item.key) ? { ...item, adopted: true, selected: false } : item,
+          ),
+        );
+        await loadAdoptedSources();
+        onRefreshWriting?.();
+        onNotice(
+          "ok",
+          `已批量加入 ${createdIds.length} 份来源到本稿${failedCount > 0 ? `（${failedCount} 条失败）` : ""}`,
+        );
+      } catch (error) {
+        onNotice("err", "采纳来源到本稿失败：" + errText(error));
+      }
+    } else if (failedCount > 0) {
+      onNotice("err", "所选来源均未能加入，请检查网络或重试。");
+    }
+
+    setBatchProgress(null);
+    setBatchAdding(false);
+  }
+
+  /** 上传本地文件（支持多选 .md/.txt/.csv/.json/.html）直接加入本稿来源。 */
+  async function handleFileUpload(event: ChangeEvent<HTMLInputElement>) {
+    const files = Array.from(event.target.files ?? []);
+    event.target.value = "";
+    if (files.length === 0 || addingLocal) return;
+    setAddingLocal(true);
+    setSearchError(null);
+    const createdIds: string[] = [];
+    const failedNames: string[] = [];
+
+    for (const file of files) {
+      try {
+        const text = (await file.text()).trim();
+        if (!text) {
+          failedNames.push(`${file.name}（内容为空）`);
+          continue;
+        }
+        const title = file.name.replace(/\.[^.]+$/, "").slice(0, 160) || file.name;
+        const created = await shell.materialCreate({
+          title,
+          content: text.slice(0, 20_000),
+          material_type: "工作事实",
+          source_type: "user",
+          source_quote: text.slice(0, 2000),
+          source_location: "本地上传 · " + file.name,
+          event_date: new Date().toISOString().slice(0, 10),
+          tags: ["本地上传"],
+        });
+        await shell.materialReview(created.material_id, "confirm", "上传本地来源");
+        createdIds.push(created.material_id);
+      } catch (error) {
+        failedNames.push(`${file.name}（${errText(error)}）`);
+      }
+    }
+
+    if (createdIds.length > 0) {
+      try {
+        await shell.writingSelectMaterials({
+          writing_id: writingId,
+          adopt_material_ids: createdIds,
+        });
+        await loadAdoptedSources();
+        onRefreshWriting?.();
+        onNotice(
+          "ok",
+          `已上传并加入 ${createdIds.length} 份本地来源${failedNames.length > 0 ? `；跳过：${failedNames.join("、")}` : ""}`,
+        );
+      } catch (error) {
+        onNotice("err", "加入本稿失败：" + errText(error));
+      }
+    } else if (failedNames.length > 0) {
+      onNotice("err", "未能读取文件：" + failedNames.join("、"));
+    }
+    setAddingLocal(false);
+  }
+
+  /** 粘贴网页 URL 直接抓正文并加入本稿来源。 */
+  async function addUrlSource() {
+    const raw = urlInput.trim();
+    if (!raw || addingLocal) return;
+    setAddingLocal(true);
+    setSearchError(null);
+    try {
+      const page = await shell.writingWebExtract(raw);
+      const body = page.text?.trim() || "";
+      if (!body) throw new Error("该网页未能提取出正文，可改用「贴笔记」直接粘贴。");
+      const title = (page.title?.trim() || hostOf(raw) || raw).slice(0, 200);
+      const created = await shell.materialCreate({
+        title,
+        content: body.slice(0, 16_000),
+        material_type: "工作事实",
+        source_type: "user",
+        source_quote: body.slice(0, 2000),
+        source_location: raw,
+        event_date: new Date().toISOString().slice(0, 10),
+        tags: ["网页链接"],
+      });
+      await shell.materialReview(created.material_id, "confirm", "添加网页来源");
+      await shell.writingSelectMaterials({
+        writing_id: writingId,
+        adopt_material_ids: [created.material_id],
+      });
+      setUrlInput("");
+      setAddMode(null);
+      await loadAdoptedSources();
+      onRefreshWriting?.();
+      onNotice("ok", `已抓取并加入来源：${title}`);
+    } catch (error) {
+      setSearchError("抓取网页失败：" + errText(error));
+    } finally {
+      setAddingLocal(false);
+    }
+  }
+
+  /** 直接粘贴文本/笔记加入本稿来源。 */
+  async function addPasteSource() {
+    const body = pasteBody.trim();
+    if (!body || addingLocal) return;
+    setAddingLocal(true);
+    setSearchError(null);
+    try {
+      const firstLine = body.split("\n").find((line) => line.trim())?.trim() ?? "手工笔记";
+      const title = (pasteTitle.trim() || firstLine).slice(0, 160);
+      const created = await shell.materialCreate({
+        title,
+        content: body.slice(0, 20_000),
+        material_type: "工作事实",
+        source_type: "user",
+        source_quote: body.slice(0, 2000),
+        source_location: "用户粘贴",
+        event_date: new Date().toISOString().slice(0, 10),
+        tags: ["手工来源"],
+      });
+      await shell.materialReview(created.material_id, "confirm", "粘贴来源");
+      await shell.writingSelectMaterials({
+        writing_id: writingId,
+        adopt_material_ids: [created.material_id],
+      });
+      setPasteTitle("");
+      setPasteBody("");
+      setAddMode(null);
+      await loadAdoptedSources();
+      onRefreshWriting?.();
+      onNotice("ok", `已加入来源：${title}`);
+    } catch (error) {
+      setSearchError("加入来源失败：" + errText(error));
+    } finally {
+      setAddingLocal(false);
+    }
+  }
+
+  async function removeAdoptedSource(materialId: string) {
+    if (removingId) return;
+    setRemovingId(materialId);
+    try {
+      await shell.writingSelectMaterials({
+        writing_id: writingId,
+        exclude_material_ids: [materialId],
+      });
+      await loadAdoptedSources();
+      onRefreshWriting?.();
+    } catch (error) {
+      onNotice("err", "移出失败：" + errText(error));
+    } finally {
+      setRemovingId(null);
     }
   }
 
@@ -242,7 +558,7 @@ export function WritingResearchPanel({
       return;
     }
     if (selected.length === 0) {
-      setBriefError("先勾选至少一条来源。");
+      setBriefError("先勾选至少一条搜索结果。");
       return;
     }
     setBriefBusy(true);
@@ -297,15 +613,16 @@ export function WritingResearchPanel({
         writing_id: writingId,
         adopt_material_ids: [created.material_id],
       });
+      await loadAdoptedSources();
       onRefreshWriting?.();
       if (andGenerateOutline && onSaveAndGenerateOutline) {
-        onNotice("ok", "研究简报已加入本稿资料，正在为你生成大纲…");
+        onNotice("ok", "研究简报已加入本稿来源，正在为你生成大纲…");
         await onSaveAndGenerateOutline();
       } else {
-        onNotice("ok", "研究简报已存入并采纳进本稿资料，无需再去素材库审核。");
+        onNotice("ok", "研究简报已加入本稿来源。");
       }
     } catch (error) {
-      onNotice("err", "存为本稿资料失败：" + errText(error));
+      onNotice("err", "存为本稿来源失败：" + errText(error));
     } finally {
       setSaving(false);
     }
@@ -313,20 +630,177 @@ export function WritingResearchPanel({
 
   return (
     <div className="wd-assist-panel wd-research-panel" data-writing-research-panel="">
-      <div className="wd-assist-panel-head">
-        <strong>专题研究</strong>
-        <span className="ml-auto">
-          {brief ? "简报已生成" : queries.length > 0 ? queries.length + " 条检索词" : "待开始"}
+      {/* ===== 第一区：本稿已选来源（NotebookLM 风格 Sources 清单 + 上传/链接/贴笔记） ===== */}
+      <div className="rounded-xl border border-outline-variant/45 bg-surface-container-low/50 p-2.5">
+        <div className="flex flex-wrap items-center gap-1.5">
+          <strong className="text-[12.5px] text-on-surface">
+            本稿来源（{adoptedList.length}）
+          </strong>
+          <span className="ml-auto" />
+          <input
+            ref={fileInputRef}
+            type="file"
+            multiple
+            accept=".txt,.md,.markdown,.csv,.json,.html,.htm"
+            className="hidden"
+            onChange={(e) => void handleFileUpload(e)}
+            data-writing-source-file-input=""
+          />
+          <button
+            type="button"
+            className="wr-text-button"
+            disabled={busy}
+            onClick={() => fileInputRef.current?.click()}
+            title="支持多选本地 .md / .txt / .csv / .json / .html 文件"
+            data-writing-source-upload=""
+          >
+            + 上传文件
+          </button>
+          <button
+            type="button"
+            className="wr-text-button"
+            disabled={busy}
+            onClick={() => setAddMode(addMode === "url" ? null : "url")}
+            data-writing-source-url-toggle=""
+          >
+            + 网页链接
+          </button>
+          <button
+            type="button"
+            className="wr-text-button"
+            disabled={busy}
+            onClick={() => setAddMode(addMode === "paste" ? null : "paste")}
+            data-writing-source-paste-toggle=""
+          >
+            + 贴笔记
+          </button>
+        </div>
+
+        {addMode === "url" ? (
+          <div className="mt-2 flex items-center gap-1.5">
+            <input
+              type="url"
+              value={urlInput}
+              onChange={(e) => setUrlInput(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === "Enter") {
+                  e.preventDefault();
+                  void addUrlSource();
+                }
+              }}
+              placeholder="粘贴网页链接（https://...），自动抓取正文"
+              className="min-w-0 flex-1 rounded-lg border border-outline-variant/45 bg-white px-2.5 py-1 text-[11.5px] text-on-surface focus:outline-none focus:ring-1 focus:ring-primary/30"
+              data-writing-source-url-input=""
+            />
+            <button
+              type="button"
+              className="wr-primary-button shrink-0"
+              disabled={addingLocal || !urlInput.trim()}
+              onClick={() => void addUrlSource()}
+            >
+              {addingLocal ? "抓取中…" : "加入"}
+            </button>
+          </div>
+        ) : null}
+
+        {addMode === "paste" ? (
+          <div className="mt-2 space-y-1.5">
+            <input
+              type="text"
+              value={pasteTitle}
+              onChange={(e) => setPasteTitle(e.target.value)}
+              placeholder="来源标题（可选）"
+              className="w-full rounded-lg border border-outline-variant/45 bg-white px-2.5 py-1 text-[11.5px] text-on-surface focus:outline-none focus:ring-1 focus:ring-primary/30"
+            />
+            <textarea
+              rows={3}
+              value={pasteBody}
+              onChange={(e) => setPasteBody(e.target.value)}
+              placeholder="粘贴参考正文、账单数据或自己的笔记，直接加入本稿来源…"
+              className="w-full rounded-lg border border-outline-variant/45 bg-white px-2.5 py-1.5 text-[11.5px] leading-relaxed text-on-surface focus:outline-none focus:ring-1 focus:ring-primary/30"
+            />
+            <div className="flex justify-end gap-2">
+              <button type="button" className="wr-text-button" onClick={() => setAddMode(null)}>
+                取消
+              </button>
+              <button
+                type="button"
+                className="wr-primary-button"
+                disabled={addingLocal || !pasteBody.trim()}
+                onClick={() => void addPasteSource()}
+              >
+                {addingLocal ? "加入中…" : "加入本稿来源"}
+              </button>
+            </div>
+          </div>
+        ) : null}
+
+        {adoptedLoading && adoptedList.length === 0 ? (
+          <p className="mt-1.5 text-[11px] text-outline">正在读取本稿来源…</p>
+        ) : adoptedList.length === 0 ? (
+          <p className="mt-1.5 text-[11px] text-outline">
+            还没有来源。可以在下方让 AI 全网搜索后批量勾选加入，或直接点上方上传文件 / 粘贴链接。
+          </p>
+        ) : (
+          <ul className="mt-2 space-y-1" data-writing-adopted-sources="">
+            {adoptedList.map((item) => (
+              <li
+                key={item.material_id ?? item.title}
+                className="flex items-center gap-1.5 rounded-lg bg-white/80 px-2 py-1 text-[11.5px]"
+              >
+                <span className="min-w-0 flex-1 truncate text-on-surface" title={item.title}>
+                  {item.title}
+                </span>
+                {item.material_id ? (
+                  <button
+                    type="button"
+                    className="wr-text-button shrink-0 text-[11px] text-outline"
+                    disabled={removingId === item.material_id}
+                    onClick={() => void removeAdoptedSource(item.material_id!)}
+                    title="从本稿来源移出"
+                  >
+                    {removingId === item.material_id ? "…" : "移出"}
+                  </button>
+                ) : null}
+              </li>
+            ))}
+          </ul>
+        )}
+
+        {adoptedList.length > 0 && onStartWritingFromSources ? (
+          <div className="mt-2.5 flex items-center gap-2">
+            <button
+              type="button"
+              className="wr-primary-button flex-1"
+              disabled={busy}
+              onClick={() =>
+                void onStartWritingFromSources(
+                  topic.trim(),
+                  adoptedList.map((item) => item.title),
+                )
+              }
+              data-writing-start-from-sources=""
+            >
+              基于这 {adoptedList.length} 份来源开始写作
+            </button>
+          </div>
+        ) : null}
+      </div>
+
+      {/* ===== 第二区：AI 分析写作要求 + 自动全网搜索 ===== */}
+      <div className="wd-assist-panel-head mt-3">
+        <strong>全网搜索来源</strong>
+        <span className="ml-auto text-[11px] text-outline">
+          {sources.length > 0 ? `已找到 ${sources.length} 条` : "输入要求自动拆词搜索"}
         </span>
       </div>
 
       <label className="wd-research-field">
-        <span>研究主题</span>
         <textarea
           className="wd-research-topic"
           rows={2}
           value={topic}
-          placeholder="例如：集团数字化转型进展与评估指标"
+          placeholder="说出你的写作要求或想查的方向（例如：2026年12月大模型排名变化、GPT-6.3 与国产模型对比）"
           onChange={(event) => setTopic(event.target.value)}
           data-writing-research-topic=""
         />
@@ -337,29 +811,41 @@ export function WritingResearchPanel({
           type="button"
           className="wr-primary-button"
           disabled={busy || !topic.trim()}
-          onClick={() => void generatePlan()}
+          onClick={() => void analyzeAndSearch()}
           data-writing-research-plan=""
         >
-          {planBusy ? "生成中…" : "生成检索计划"}
+          {planBusy
+            ? "AI 分析要求中…"
+            : searchBusy
+              ? "全网搜索中…"
+              : "AI 分析并全网搜索"}
         </button>
         {queries.length > 0 ? (
           <button
             type="button"
-            className="wr-ghost-button"
-            disabled={busy || queries.every((query) => !query.trim())}
-            onClick={() => void executeSearch()}
-            data-writing-research-search=""
+            className="wr-text-button"
+            disabled={busy}
+            onClick={() => setShowQueries((v) => !v)}
           >
-            {searchBusy ? "检索中…" : "执行检索"}
+            {showQueries ? "收起检索词" : `调整检索词（${queries.length}）`}
           </button>
         ) : null}
       </div>
 
-      {searchError ? <p className="wd-assist-error" role="status">{searchError}</p> : null}
+      {searchStage ? (
+        <p className="wd-research-note" role="status">
+          {searchStage}
+        </p>
+      ) : null}
+      {searchError ? (
+        <p className="wd-assist-error" role="status">
+          {searchError}
+        </p>
+      ) : null}
 
-      {queries.length > 0 ? (
+      {queries.length > 0 && showQueries ? (
         <div className="wd-research-queries" data-writing-research-plan-list="">
-          <span className="wd-research-label">检索词（可改）</span>
+          <span className="wd-research-label">AI 拆解的检索词（可微调后重搜）</span>
           {queries.map((query, index) => (
             <div className="wd-research-query-row" key={index}>
               <span className="mono">{String(index + 1).padStart(2, "0")}</span>
@@ -380,103 +866,171 @@ export function WritingResearchPanel({
               </button>
             </div>
           ))}
-          <button
-            type="button"
-            className="wr-text-button"
-            disabled={busy || queries.length >= 6}
-            onClick={() => setQueries((previous) => [...previous, ""])}
-            data-writing-research-add-query=""
-          >
-            加一条
-          </button>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              className="wr-text-button"
+              disabled={busy || queries.length >= 6}
+              onClick={() => setQueries((previous) => [...previous, ""])}
+              data-writing-research-add-query=""
+            >
+              + 加一条
+            </button>
+            <button
+              type="button"
+              className="wr-ghost-button ml-auto"
+              disabled={busy || queries.every((query) => !query.trim())}
+              onClick={() => void executeSearch()}
+              data-writing-research-search=""
+            >
+              按检索词重搜
+            </button>
+          </div>
         </div>
       ) : null}
 
       {searchNote ? <p className="wd-research-note">{searchNote}</p> : null}
 
+      {/* ===== 第三区：搜索结果名称列表 + 批量勾选加入本稿 ===== */}
       {sources.length > 0 ? (
         <div className="wd-assist-cards" data-writing-research-sources="">
           <div className="wd-research-source-head">
-            <span className="wd-research-label">来源（勾选后再合成）</span>
+            <span className="wd-research-label">搜索结果（勾选后批量加入本稿）</span>
             <button
               type="button"
               className="wr-text-button ml-auto"
-              onClick={() =>
+              disabled={selectableSources.length === 0 || busy}
+              onClick={() => {
+                const allChecked =
+                  selectableSources.length > 0 && selectedCount === selectableSources.length;
                 setSources((previous) =>
-                  previous.map((source) => ({ ...source, selected: selectedCount !== previous.length })),
-                )
-              }
+                  previous.map((source) =>
+                    source.adopted ? source : { ...source, selected: !allChecked },
+                  ),
+                );
+              }}
             >
-              {selectedCount === sources.length ? "全不选" : "全选"}
+              {selectableSources.length > 0 && selectedCount === selectableSources.length
+                ? "全不选"
+                : "全选"}
             </button>
-            <span className="mono">{selectedCount}/{sources.length}</span>
+            <span className="mono">
+              {selectedCount}/{sources.length}
+            </span>
           </div>
-          {sources.map((source) => (
-            <article
-              className="wd-assist-card"
-              key={source.key}
-              data-writing-research-source={source.key}
+
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              className="wr-primary-button flex-1"
+              disabled={busy || selectedCount === 0}
+              onClick={() => void batchAdoptSelected()}
+              data-writing-research-batch-adopt=""
             >
-              <div className="wd-assist-card-head">
-                <label className="wd-research-check">
+              {batchAdding
+                ? "正在加入…"
+                : selectedCount > 0
+                  ? `批量加入本稿来源（${selectedCount} 条）`
+                  : "勾选下方结果后批量加入"}
+            </button>
+            <button
+              type="button"
+              className="wr-ghost-button shrink-0"
+              disabled={busy || anySelectedCount === 0}
+              onClick={() => void synthesize()}
+              data-writing-research-synthesize=""
+              title="将勾选的搜索结果先提炼为一份结构化研究简报"
+            >
+              {briefBusy ? "合成中…" : "合成简报"}
+            </button>
+          </div>
+
+          {batchProgress ? (
+            <p className="wd-research-note" role="status">
+              {batchProgress}
+            </p>
+          ) : null}
+
+          {sources.map((source) => {
+            const isOpen = expanded.has(source.key);
+            const domain = hostOf(source.url);
+            return (
+              <article
+                className="wd-assist-card"
+                key={source.key}
+                data-writing-research-source={source.key}
+              >
+                <div className="flex items-start gap-2">
                   <input
                     type="checkbox"
+                    className="mt-1 shrink-0"
                     checked={source.selected}
+                    disabled={source.adopted || batchAdding}
                     onChange={() => toggleSource(source.key)}
+                    aria-label={`选择来源 ${source.title || source.url}`}
                   />
-                  <span className="mono">{source.sourceId}</span>
-                </label>
-                <span className="wd-assist-card-source" title={source.query}>
-                  {source.query}
-                </span>
-                {source.date ? <span className="wd-assist-card-date">{source.date}</span> : null}
-              </div>
-              <h3>{source.title || source.url}</h3>
-              <p>{source.fullText ?? source.snippet}</p>
-              <div className="wd-assist-card-foot">
-                {source.url ? (
-                  <a href={source.url} target="_blank" rel="noreferrer">
-                    打开来源
-                  </a>
-                ) : null}
-                {source.fullText ? (
-                  <button
-                    type="button"
-                    className="wr-text-button"
-                    onClick={() => toggleExcerpt(source.key)}
-                  >
-                    {expanded.has(source.key) ? "收起全文" : "查看全文"}
-                  </button>
-                ) : (
-                  <button
-                    type="button"
-                    className="wr-text-button"
-                    disabled={!source.url || fetching !== null}
-                    onClick={() => void readFullText(source)}
-                    data-writing-research-extract=""
-                  >
-                    {fetching === source.key ? "读取中…" : "读取全文"}
-                  </button>
-                )}
-              </div>
-              {source.fullText && expanded.has(source.key) ? (
-                <div className="wd-research-excerpt">{source.fullText.slice(0, 4000)}</div>
-              ) : null}
-            </article>
-          ))}
-          <button
-            type="button"
-            className="wr-primary-button"
-            disabled={busy || selectedCount === 0}
-            onClick={() => void synthesize()}
-            data-writing-research-synthesize=""
-          >
-            {briefBusy ? "合成中…" : "合成简报"}
-          </button>
+                  <div className="min-w-0 flex-1">
+                    <button
+                      type="button"
+                      className="w-full text-left text-[12.5px] font-medium leading-snug text-on-surface hover:underline"
+                      onClick={() => toggleExcerpt(source.key)}
+                    >
+                      {source.title || source.url}
+                    </button>
+                    <div className="mt-0.5 flex flex-wrap items-center gap-2 text-[11px] text-outline">
+                      {domain ? <span>{domain}</span> : null}
+                      {source.date ? <span>{source.date}</span> : null}
+                      {source.adopted ? (
+                        <span className="font-medium text-primary">已加入本稿</span>
+                      ) : null}
+                      {source.url ? (
+                        <a
+                          href={source.url}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="ml-auto hover:underline"
+                        >
+                          原文
+                        </a>
+                      ) : null}
+                      <button
+                        type="button"
+                        className="wr-text-button text-[11px]"
+                        onClick={() =>
+                          source.fullText
+                            ? toggleExcerpt(source.key)
+                            : isOpen
+                              ? toggleExcerpt(source.key)
+                              : void readFullText(source)
+                        }
+                        disabled={fetching === source.key}
+                        data-writing-research-extract=""
+                      >
+                        {fetching === source.key
+                          ? "读取中…"
+                          : isOpen
+                            ? "收起"
+                            : "预览"}
+                      </button>
+                    </div>
+                    {isOpen ? (
+                      <div className="wd-research-excerpt mt-1.5">
+                        {(source.fullText ?? source.snippet ?? "").slice(0, 3000)}
+                      </div>
+                    ) : null}
+                  </div>
+                </div>
+              </article>
+            );
+          })}
         </div>
       ) : null}
 
-      {briefError ? <p className="wd-assist-error" role="status">{briefError}</p> : null}
+      {briefError ? (
+        <p className="wd-assist-error" role="status">
+          {briefError}
+        </p>
+      ) : null}
 
       {brief || rawBrief ? (
         <div className="wd-assist-brief" data-writing-research-brief="">
@@ -522,7 +1076,7 @@ export function WritingResearchPanel({
               onClick={() => void saveAsMaterial(false)}
               data-writing-research-save=""
             >
-              {saving ? "保存中…" : "仅存入本稿资料"}
+              {saving ? "保存中…" : "加入本稿来源"}
             </button>
             <button
               type="button"

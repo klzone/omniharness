@@ -1474,13 +1474,13 @@ export function WritingAssistantRail({
               writingMode === "light"
                 ? ([
                     ["chat", "对话"],
+                    ["research", "搜来源"],
                     ["materials", "资料"],
-                    ["research", "研究"],
                   ] as const)
                 : ([
                     ["chat", "对话"],
+                    ["research", "搜来源"],
                     ["materials", "资料"],
-                    ["research", "研究"],
                     ["review", "审校"],
                   ] as const)
             ).map(([key, label]) => (
@@ -1905,6 +1905,23 @@ export function WritingAssistantRail({
               onSaveAndGenerateOutline={async () => {
                 setTab("chat");
                 await generateOutline();
+              }}
+              onStartWritingFromSources={async (topicText, sourceTitles) => {
+                setTab("chat");
+                const listText = sourceTitles
+                  .slice(0, 12)
+                  .map((t, idx) => `${idx + 1}. ${t}`)
+                  .join("\n");
+                const prompt = [
+                  topicText
+                    ? `请先通读本稿已选的全部来源资料，然后围绕「${topicText}」直接开始撰写初稿。`
+                    : "请先通读本稿已选的全部来源资料，然后直接开始撰写初稿。",
+                  sourceTitles.length > 0 ? `\n本稿已选来源（共 ${sourceTitles.length} 份）：\n${listText}` : "",
+                  "\n要求：只基于已选来源中的真实事实与数据行文，不要编造未在来源里出现的数据；语言自然流畅、直接给出可落纸的正文内容。",
+                ]
+                  .filter(Boolean)
+                  .join("");
+                await send(prompt);
               }}
               onUseBrief={(text) => {
                 setInput("请根据以下研究简报，先拟一个写作大纲。\n\n" + text);
