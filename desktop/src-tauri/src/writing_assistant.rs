@@ -44,15 +44,16 @@ pub const MAX_USER_TEXT_CHARS: usize = 4_000;
 /// 选中文字入参上限；真正注入提示词的预算仍是 3000 字。
 pub const MAX_SELECTION_INPUT_CHARS: usize = 12_000;
 
-pub const BUDGET_TOTAL: usize = 20_000;
-pub const BUDGET_BRIEF: usize = 800;
-pub const BUDGET_OUTLINE: usize = 1_500;
-pub const BUDGET_CURRENT_SECTION: usize = 8_000;
-pub const BUDGET_NEIGHBOR: usize = 400;
-pub const BUDGET_SELECTION: usize = 3_000;
-pub const BUDGET_MATERIAL_LIST: usize = 1_500;
-pub const BUDGET_STYLE: usize = 2_500;
-pub const BUDGET_HISTORY: usize = 4_000;
+pub const BUDGET_TOTAL: usize = 180_000;
+pub const BUDGET_BRIEF: usize = 1_200;
+pub const BUDGET_OUTLINE: usize = 3_000;
+pub const BUDGET_CURRENT_SECTION: usize = 24_000;
+pub const BUDGET_NEIGHBOR: usize = 800;
+pub const BUDGET_SELECTION: usize = 6_000;
+pub const BUDGET_MATERIAL_LIST: usize = 120_000;
+pub const MAX_SINGLE_MATERIAL_CHARS: usize = 20_000;
+pub const BUDGET_STYLE: usize = 3_000;
+pub const BUDGET_HISTORY: usize = 8_000;
 
 /// 动作白名单：动作名与必要参数。新增动作必须同步更新这里与测试。
 pub const ASSISTANT_ACTIONS: &[(&str, &[&str])] = &[
@@ -397,16 +398,29 @@ fn neighbor_block(
     ))
 }
 
-fn material_title_list(materials: &[WritingMaterial]) -> String {
+fn material_content_blocks(materials: &[WritingMaterial]) -> String {
     let mut out = String::new();
-    for material in materials {
+    for (idx, material) in materials.iter().enumerate() {
         let date = material.event_date.as_deref().unwrap_or("日期未知");
+        let loc = material
+            .source_location
+            .as_deref()
+            .filter(|v| !v.trim().is_empty())
+            .unwrap_or("来源未知");
+        let body = if !material.content.trim().is_empty() {
+            material.content.trim()
+        } else {
+            material.source_quote.trim()
+        };
         let _ = writeln!(
             out,
-            "- {}｜{}｜{}",
+            "### [S{}] {}（{} · {} · {}）\n{}\n",
+            idx + 1,
+            clip_chars(&material.title, 120),
             material.material_id,
-            clip_chars(&material.title, 80),
-            date
+            date,
+            clip_chars(loc, 120),
+            clip_chars(body, MAX_SINGLE_MATERIAL_CHARS)
         );
     }
     out
@@ -554,17 +568,18 @@ pub fn assemble_assistant_prompt(inputs: PromptInputs<'_>) -> (String, ContextDi
         inputs.style.map(str::to_string),
     );
 
-    let mut material_list = material_title_list(inputs.materials);
+    let mut material_list = material_content_blocks(inputs.materials);
     let knowledge_list = knowledge_title_list(inputs.knowledge);
     if !knowledge_list.trim().is_empty() {
         if !material_list.trim().is_empty() {
             material_list.push('\n');
         }
+        material_list.push_str("#### 关联知识库\n");
         material_list.push_str(&knowledge_list);
     }
     let materials = allocator.take(
         "materials",
-        "资料标题清单",
+        "本稿已选来源正文",
         BUDGET_MATERIAL_LIST,
         Some(material_list),
     );
@@ -593,14 +608,14 @@ pub fn assemble_assistant_prompt(inputs: PromptInputs<'_>) -> (String, ContextDi
     let mut prompt = String::new();
     if is_free_writing {
         prompt.push_str(
-            "你是 OmniDesk 的中文深度写作搭档。只依据下面提供的简报、大纲、当前章节、\
-相邻章节摘要、选中文字与资料编号协作；未提供的全文或事实不得猜测。\
+            "你是 OmniDesk 的中文深度写作搭档。请认真通读下面提供的简报、大纲、当前章节、\
+相邻章节摘要、选中文字与「本稿已选来源正文」后协作写作；未在来源里出现的事实或数字不得编造。\
 回答要像真人搭档一样自然、简短、有主见，说人话，避免公文腔和「一是/二是/三是」套话。\n",
         );
     } else {
         prompt.push_str(
             "你是 OmniDesk 的中文写作助手。只依据下面提供的简报、已确认大纲、当前章节、\
-相邻章节摘要、选中文字与资料编号回答；未提供的全文或事实不得猜测。\
+相邻章节摘要、选中文字与「本稿已选来源正文」回答；未提供的事实不得猜测。\
 回答要具体、简短，先给结论再给依据。\n",
         );
     }
@@ -642,7 +657,7 @@ pub fn assemble_assistant_prompt(inputs: PromptInputs<'_>) -> (String, ContextDi
         "五、用户精确选中的文字（含前后段作为理解上下文）",
         selection.as_deref(),
     );
-    render_block(&mut prompt, "六、资料标题清单", materials.as_deref());
+    render_block(&mut prompt, "六、本稿已选来源正文", materials.as_deref());
     render_block(&mut prompt, "七、风格要求", style.as_deref());
     render_block(&mut prompt, "八、最近对话", history.as_deref());
 
@@ -1361,7 +1376,7 @@ mod tests {
             schema: material_store::MATERIAL_SCHEMA.to_string(),
             material_id: id.to_string(),
             title: title.to_string(),
-            content: "素材正文不应进入标题清单".to_string(),
+            content: "虚构来源正文：2026年12月完成三项试点验收。".to_string(),
             material_type: material_store::TYPE_WORK_FACT.to_string(),
             source_type: material_store::SOURCE_WORK_RECORD.to_string(),
             source_id: "src-810".to_string(),
@@ -1385,7 +1400,7 @@ mod tests {
     fn prompt_budget_trims_long_section_and_keeps_style() {
         let task = task();
         let outline = outline();
-        let long_body = "虚构正文段落。".repeat(1_600);
+        let long_body = "虚构正文段落。".repeat(4_000);
         let mut sections = BTreeMap::new();
         sections.insert(1u32, long_body);
         sections.insert(2u32, "虚构收尾段落。".to_string());
@@ -1424,6 +1439,7 @@ mod tests {
         assert!(prompt.contains("虚构风格规则"), "{prompt}");
         assert!(prompt.contains("内容有节选"), "{prompt}");
         assert!(prompt.contains("m-810"), "{prompt}");
+        assert!(prompt.contains("虚构来源正文：2026年12月完成三项试点验收。"), "{prompt}");
         assert!(prompt.contains("第12条虚构对话"), "{prompt}");
         assert!(digest.total_chars <= BUDGET_TOTAL, "{}", digest.total_chars);
         assert!(digest.truncated, "长章节与风格应触发裁剪");

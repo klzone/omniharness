@@ -36,6 +36,10 @@ interface SourceItem extends WritingWebSearchItem {
   selected: boolean;
   adopted: boolean;
   fullText: string | null;
+  channel?: SearchChannel;
+  knowledgeId?: string | null;
+  recordId?: string | null;
+  taskId?: string | null;
 }
 
 interface ResearchBriefView {
@@ -45,6 +49,15 @@ interface ResearchBriefView {
 }
 
 type AddSourceMode = null | "url" | "paste";
+type SearchChannel = "web" | "knowledge" | "worklog" | "task";
+
+function normKey(value: string | null | undefined): string {
+  return (value ?? "").trim().toLowerCase().replace(/\s+/g, " ");
+}
+
+function isDuplicateError(message: string): boolean {
+  return /重复|已存在|fingerprint|duplicate/i.test(message);
+}
 
 function errText(value: unknown): string {
   return value instanceof Error ? value.message : String(value);
@@ -101,6 +114,7 @@ export function WritingResearchPanel({
   onStartWritingFromSources,
 }: WritingResearchPanelProps) {
   const [topic, setTopic] = useState(initialTopic ?? "");
+  const [searchChannel, setSearchChannel] = useState<SearchChannel>("web");
   const [queries, setQueries] = useState<string[]>([]);
   const [showQueries, setShowQueries] = useState(false);
   const [planBusy, setPlanBusy] = useState(false);
@@ -179,8 +193,24 @@ export function WritingResearchPanel({
     }
   }, [initialTopic]);
 
-  const selectableSources = sources.filter((source) => !source.adopted);
-  const selectedCount = sources.filter((source) => source.selected && !source.adopted).length;
+  const adoptedTitles = useMemo(
+    () => new Set(adoptedList.map((item) => normKey(item.title)).filter(Boolean)),
+    [adoptedList],
+  );
+  const adoptedUrls = useMemo(
+    () => new Set<string>(),
+    [],
+  );
+  const isAlreadyAdopted = useCallback(
+    (source: SourceItem) =>
+      source.adopted ||
+      (Boolean(source.url) && adoptedUrls.has(normKey(source.url))) ||
+      (Boolean(source.title) && adoptedTitles.has(normKey(source.title))),
+    [adoptedTitles, adoptedUrls],
+  );
+
+  const selectableSources = sources.filter((source) => !isAlreadyAdopted(source));
+  const selectedCount = sources.filter((source) => source.selected && !isAlreadyAdopted(source)).length;
   const anySelectedCount = sources.filter((source) => source.selected).length;
   const busy = planBusy || searchBusy || briefBusy || batchAdding || addingLocal;
 
@@ -229,6 +259,8 @@ export function WritingResearchPanel({
           if (!normUrl && normTitle && seenTitles.has(normTitle)) return;
           if (normUrl) seenUrls.add(normUrl);
           if (normTitle) seenTitles.add(normTitle);
+          const already =
+            (normUrl && adoptedUrls.has(normUrl)) || (normTitle && adoptedTitles.has(normTitle));
           const key = "S" + (queryIndex + 1) + "-" + (itemIndex + 1);
           collected.push({
             ...item,
@@ -236,8 +268,9 @@ export function WritingResearchPanel({
             sourceId: key,
             query,
             selected: false,
-            adopted: false,
+            adopted: Boolean(already),
             fullText: null,
+            channel: "web",
           });
         });
       } catch (error) {
@@ -260,8 +293,103 @@ export function WritingResearchPanel({
     setSearchBusy(false);
   }
 
+  /** 检索本地源（知识库 / 工作记录 / 工作任务），与全网结果共用同一套勾选项清单。 */
+  async function runLocalSearch(channel: Exclude<SearchChannel, "web">) {
+    const queryText = topic.trim();
+    if (!queryText) {
+      setSearchError("先输入关键词再检索。");
+      return;
+    }
+    setSearchBusy(true);
+    setSearchError(null);
+    setSearchNote(null);
+    setSources([]);
+    setBrief(null);
+    setRawBrief(null);
+    setSearchStage(`正在检索${channel === "knowledge" ? "知识库" : channel === "worklog" ? "工作记录" : "工作任务"}…`);
+    try {
+      const collected: SourceItem[] = [];
+      if (channel === "knowledge") {
+        const data = await shell.writingCollectMaterials({
+          writing_id: writingId,
+          knowledge_hints: [queryText],
+        });
+        data.items.forEach((item, idx) => {
+          if (item.kind !== "knowledge" || !item.knowledge_id) return;
+          collected.push({
+            key: "K-" + item.knowledge_id,
+            sourceId: "K" + (idx + 1),
+            title: item.title,
+            url: "",
+            snippet: item.content_summary,
+            date: item.event_date,
+            query: item.class_label || "知识库",
+            selected: false,
+            adopted: item.selected,
+            fullText: null,
+            channel: "knowledge",
+            knowledgeId: item.knowledge_id,
+          });
+        });
+      } else if (channel === "worklog") {
+        const data = await shell.writingWorklogCandidates(queryText);
+        data.items.forEach((item, idx) => {
+          const already = adoptedTitles.has(normKey(item.title));
+          collected.push({
+            key: "W-" + item.record_id,
+            sourceId: "W" + (idx + 1),
+            title: item.title,
+            url: "",
+            snippet: item.summary,
+            date: item.record_date,
+            query: "工作记录",
+            selected: false,
+            adopted: already,
+            fullText: null,
+            channel: "worklog",
+            recordId: item.record_id,
+          });
+        });
+      } else {
+        const data = await shell.writingTaskCandidates(queryText);
+        data.items.forEach((item, idx) => {
+          const already = adoptedTitles.has(normKey(item.title));
+          collected.push({
+            key: "T-" + item.task_id,
+            sourceId: "T" + (idx + 1),
+            title: item.title,
+            url: "",
+            snippet: item.progress_summary,
+            date: null,
+            query: "工作任务 · " + item.state,
+            selected: false,
+            adopted: already,
+            fullText: null,
+            channel: "task",
+            taskId: item.task_id,
+          });
+        });
+      }
+      setSources(collected);
+      setSearchNote(
+        collected.length > 0
+          ? `共找到 ${collected.length} 条本地结果，勾选后可一键批量加入本稿。`
+          : "没有找到匹配的本地结果，换个关键词试试。",
+      );
+    } catch (error) {
+      setSearchError("本地检索失败：" + errText(error));
+    } finally {
+      setSearchStage(null);
+      setSearchBusy(false);
+    }
+  }
+
   /** NotebookLM 风格一步直达：AI 分析写作要求 → 拆出检索词 → 立刻自动全网搜索。 */
   async function analyzeAndSearch() {
+    if (searchChannel !== "web") {
+      await runLocalSearch(searchChannel);
+      return;
+    }
     const topicText = topic.trim();
     if (!topicText) {
       setSearchError("先写下你想写的主题或资料要求。");
@@ -329,27 +457,78 @@ export function WritingResearchPanel({
     }
   }
 
-  /** 批量把勾选的搜索结果抓取正文并直接采纳为本稿来源（免审核）。 */
+  /** 批量把勾选的搜索结果抓取正文并直接采纳为本稿来源（免审核，自动去重/跳过重复项）。 */
   async function batchAdoptSelected() {
-    const targets = sources.filter((source) => source.selected && !source.adopted);
+    const targets = sources.filter((source) => source.selected && !isAlreadyAdopted(source));
     if (targets.length === 0 || batchAdding) return;
     setBatchAdding(true);
     setSearchError(null);
     const createdIds: string[] = [];
+    const knowledgeIds: string[] = [];
     const adoptedKeys = new Set<string>();
+    const skippedKeys = new Set<string>();
     let failedCount = 0;
 
     for (let i = 0; i < targets.length; i += 1) {
       const item = targets[i];
       setBatchProgress(`正在读取并加入第 ${i + 1}/${targets.length} 条：${(item.title || item.url || "").slice(0, 22)}`);
       try {
+        if (item.channel === "knowledge" && item.knowledgeId) {
+          knowledgeIds.push(item.knowledgeId);
+          adoptedKeys.add(item.key);
+          continue;
+        }
+        if (item.channel === "worklog" && item.recordId) {
+          const rec = await shell.workRecordRead(item.recordId);
+          const content = (rec.body || item.snippet || item.title).trim();
+          const created = await shell.materialCreate({
+            title: (rec.title || item.title).slice(0, 200),
+            content: content.slice(0, 20_000),
+            material_type: "工作事实",
+            source_type: "work_record",
+            source_id: rec.id,
+            source_quote: content.slice(0, 2000),
+            source_location: "工作记录 " + rec.record_date,
+            event_date: rec.record_date,
+            tags: ["工作记录"],
+          });
+          await shell.materialReview(created.material_id, "confirm", "批量加入本稿来源");
+          createdIds.push(created.material_id);
+          adoptedKeys.add(item.key);
+          continue;
+        }
+        if (item.channel === "task" && item.taskId) {
+          const task = await shell.taskRead(item.taskId);
+          const progress = task.progress
+            .map((entry) => entry.text.trim())
+            .filter((entry) => entry.length > 0);
+          const content = [task.title, task.source_quote ?? "", ...progress]
+            .filter((entry) => entry.trim().length > 0)
+            .join("\n");
+          const created = await shell.materialCreate({
+            title: task.title.slice(0, 200),
+            content: content.slice(0, 20_000),
+            material_type: "工作事实",
+            source_type: "task",
+            source_id: task.id,
+            source_quote: content.slice(0, 2000),
+            source_location: "工作任务 " + task.state,
+            event_date: task.due_date,
+            tags: ["工作任务"],
+          });
+          await shell.materialReview(created.material_id, "confirm", "批量加入本稿来源");
+          createdIds.push(created.material_id);
+          adoptedKeys.add(item.key);
+          continue;
+        }
+
         let body = item.fullText?.trim() || item.snippet?.trim() || item.title;
         let extracted = Boolean(item.fullText);
         if (!extracted && item.url) {
           try {
             const page = await shell.writingWebExtract(item.url);
             if (page.text && page.text.trim().length > body.length) {
-              body = page.text.trim().slice(0, 16_000);
+              body = page.text.trim().slice(0, 20_000);
               extracted = true;
             }
           } catch {
@@ -358,7 +537,7 @@ export function WritingResearchPanel({
         }
         const created = await shell.materialCreate({
           title: (item.title || hostOf(item.url) || "联网来源").slice(0, 200),
-          content: body.slice(0, 16_000),
+          content: body.slice(0, 20_000),
           material_type: "工作事实",
           source_type: "user",
           source_quote: body.slice(0, 2000),
@@ -369,16 +548,22 @@ export function WritingResearchPanel({
         await shell.materialReview(created.material_id, "confirm", "批量加入本稿来源");
         createdIds.push(created.material_id);
         adoptedKeys.add(item.key);
-      } catch {
-        failedCount += 1;
+      } catch (err) {
+        if (isDuplicateError(errText(err))) {
+          skippedKeys.add(item.key);
+          adoptedKeys.add(item.key);
+        } else {
+          failedCount += 1;
+        }
       }
     }
 
-    if (createdIds.length > 0) {
+    if (createdIds.length > 0 || knowledgeIds.length > 0) {
       try {
         await shell.writingSelectMaterials({
           writing_id: writingId,
-          adopt_material_ids: createdIds,
+          adopt_material_ids: createdIds.length > 0 ? createdIds : undefined,
+          adopt_knowledge_ids: knowledgeIds.length > 0 ? knowledgeIds : undefined,
         });
         setSources((previous) =>
           previous.map((item) =>
@@ -387,13 +572,21 @@ export function WritingResearchPanel({
         );
         await loadAdoptedSources();
         onRefreshWriting?.();
-        onNotice(
-          "ok",
-          `已批量加入 ${createdIds.length} 份来源到本稿${failedCount > 0 ? `（${failedCount} 条失败）` : ""}`,
-        );
+        const added = createdIds.length + knowledgeIds.length;
+        const notes = [];
+        if (skippedKeys.size > 0) notes.push(`跳过重复 ${skippedKeys.size} 条`);
+        if (failedCount > 0) notes.push(`失败 ${failedCount} 条`);
+        onNotice("ok", `已加入 ${added} 份来源到本稿${notes.length > 0 ? `（${notes.join("，")}）` : ""}`);
       } catch (error) {
         onNotice("err", "采纳来源到本稿失败：" + errText(error));
       }
+    } else if (skippedKeys.size > 0) {
+      setSources((previous) =>
+        previous.map((item) =>
+          skippedKeys.has(item.key) ? { ...item, adopted: true, selected: false } : item,
+        ),
+      );
+      onNotice("ok", `所选 ${skippedKeys.size} 条内容已存在，已自动跳过重复导入。`);
     } else if (failedCount > 0) {
       onNotice("err", "所选来源均未能加入，请检查网络或重试。");
     }
@@ -787,12 +980,41 @@ export function WritingResearchPanel({
         ) : null}
       </div>
 
-      {/* ===== 第二区：AI 分析写作要求 + 自动全网搜索 ===== */}
+      {/* ===== 第二区：搜索来源（全网 / 知识库 / 工作记录 / 工作任务） ===== */}
       <div className="wd-assist-panel-head mt-3">
-        <strong>全网搜索来源</strong>
+        <strong>搜索来源</strong>
         <span className="ml-auto text-[11px] text-outline">
-          {sources.length > 0 ? `已找到 ${sources.length} 条` : "输入要求自动拆词搜索"}
+          {sources.length > 0 ? `已找到 ${sources.length} 条` : "选定渠道后搜索"}
         </span>
+      </div>
+
+      <div className="mb-1.5 flex flex-wrap gap-1" role="tablist" aria-label="搜索渠道">
+        {(
+          [
+            ["web", "全网"],
+            ["knowledge", "知识库"],
+            ["worklog", "工作记录"],
+            ["task", "工作任务"],
+          ] as const
+        ).map(([key, label]) => (
+          <button
+            key={key}
+            type="button"
+            role="tab"
+            aria-selected={searchChannel === key}
+            onClick={() => {
+              setSearchChannel(key);
+              setSearchError(null);
+            }}
+            className={
+              searchChannel === key
+                ? "rounded-full bg-primary/12 px-2.5 py-0.5 text-[11px] font-medium text-primary"
+                : "rounded-full px-2.5 py-0.5 text-[11px] text-outline hover:bg-surface-container-high/60"
+            }
+          >
+            {label}
+          </button>
+        ))}
       </div>
 
       <label className="wd-research-field">
@@ -800,7 +1022,16 @@ export function WritingResearchPanel({
           className="wd-research-topic"
           rows={2}
           value={topic}
-          placeholder="说出你的写作要求或想查的方向（例如：2026年12月大模型排名变化、GPT-6.3 与国产模型对比）"
+          placeholder={
+            searchChannel === "web"
+              ? "说出你的写作要求或想查的方向（例如：2026年12月大模型排名变化、GPT-6.3 与国产模型对比）"
+              : "输入关键词搜索本地" +
+                (searchChannel === "knowledge"
+                  ? "知识库"
+                  : searchChannel === "worklog"
+                    ? "工作记录"
+                    : "工作任务")
+          }
           onChange={(event) => setTopic(event.target.value)}
           data-writing-research-topic=""
         />
@@ -814,13 +1045,17 @@ export function WritingResearchPanel({
           onClick={() => void analyzeAndSearch()}
           data-writing-research-plan=""
         >
-          {planBusy
-            ? "AI 分析要求中…"
-            : searchBusy
-              ? "全网搜索中…"
-              : "AI 分析并全网搜索"}
+          {searchChannel !== "web"
+            ? searchBusy
+              ? "检索中…"
+              : "搜索本地来源"
+            : planBusy
+              ? "AI 分析要求中…"
+              : searchBusy
+                ? "全网搜索中…"
+                : "AI 分析并全网搜索"}
         </button>
-        {queries.length > 0 ? (
+        {searchChannel === "web" && queries.length > 0 ? (
           <button
             type="button"
             className="wr-text-button"
@@ -905,7 +1140,7 @@ export function WritingResearchPanel({
                   selectableSources.length > 0 && selectedCount === selectableSources.length;
                 setSources((previous) =>
                   previous.map((source) =>
-                    source.adopted ? source : { ...source, selected: !allChecked },
+                    isAlreadyAdopted(source) ? source : { ...source, selected: !allChecked },
                   ),
                 );
               }}
@@ -953,7 +1188,8 @@ export function WritingResearchPanel({
 
           {sources.map((source) => {
             const isOpen = expanded.has(source.key);
-            const domain = hostOf(source.url);
+            const domain = hostOf(source.url) || (source.channel && source.channel !== "web" ? source.query : "");
+            const adopted = isAlreadyAdopted(source);
             return (
               <article
                 className="wd-assist-card"
@@ -964,8 +1200,8 @@ export function WritingResearchPanel({
                   <input
                     type="checkbox"
                     className="mt-1 shrink-0"
-                    checked={source.selected}
-                    disabled={source.adopted || batchAdding}
+                    checked={adopted ? true : source.selected}
+                    disabled={adopted || batchAdding}
                     onChange={() => toggleSource(source.key)}
                     aria-label={`选择来源 ${source.title || source.url}`}
                   />
@@ -980,8 +1216,8 @@ export function WritingResearchPanel({
                     <div className="mt-0.5 flex flex-wrap items-center gap-2 text-[11px] text-outline">
                       {domain ? <span>{domain}</span> : null}
                       {source.date ? <span>{source.date}</span> : null}
-                      {source.adopted ? (
-                        <span className="font-medium text-primary">已加入本稿</span>
+                      {adopted ? (
+                        <span className="font-medium text-primary">已在来源中</span>
                       ) : null}
                       {source.url ? (
                         <a

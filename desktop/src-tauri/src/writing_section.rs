@@ -43,7 +43,7 @@ pub const MAX_SEGMENT_TEXT_CHARS: usize = 20_000;
 pub const MAX_NOTE_CHARS: usize = 200;
 pub const MAX_INSTRUCTION_CHARS: usize = 500;
 /// 单条素材正文进入章节提示词的字数上限（长素材按章节关键词选段）。
-pub const MAX_SECTION_MATERIAL_CHARS: usize = 4_000;
+pub const MAX_SECTION_MATERIAL_CHARS: usize = 24_000;
 pub const MAX_PROMPT_QUOTE_CHARS: usize = 300;
 pub const MAX_SUMMARY_CHARS: usize = 200;
 
@@ -2211,7 +2211,7 @@ mod tests {
     #[test]
     fn outline_prompt_keeps_material_budget_at_two_thousand() {
         assert_eq!(MAX_PROMPT_MATERIAL_CHARS, 2_000);
-        assert_eq!(MAX_SECTION_MATERIAL_CHARS, 4_000);
+        assert_eq!(MAX_SECTION_MATERIAL_CHARS, 24_000);
         let (fixture, task, _outline) = ready_fixture("outline-material-budget");
         let mut material = material_store::read_material(fixture.work(), "m-607").unwrap();
         material.content = format!("{}尾部独有标记", "开头素材正文".repeat(700));

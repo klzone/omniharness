@@ -1474,13 +1474,11 @@ export function WritingAssistantRail({
               writingMode === "light"
                 ? ([
                     ["chat", "对话"],
-                    ["research", "搜来源"],
-                    ["materials", "资料"],
+                    ["research", "来源"],
                   ] as const)
                 : ([
                     ["chat", "对话"],
-                    ["research", "搜来源"],
-                    ["materials", "资料"],
+                    ["research", "来源"],
                     ["review", "审校"],
                   ] as const)
             ).map(([key, label]) => (
