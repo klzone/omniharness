@@ -1889,7 +1889,7 @@ mod tests {
             "今天整理周报。",
         );
         item["event_date"] = serde_json::json!("2026-06-15");
-        let err = validate_material_payload(&text_of(&record, &item), &record, &[]).unwrap_err();
+        let err = validate_material_payload(&text_of(&item), &record, &[]).unwrap_err();
         assert!(err.contains("不在正文里"), "{err}");
         let record_cn = WorkRecord {
             body: "6月15日整理周报。".to_string(),
@@ -1901,7 +1901,7 @@ mod tests {
             "6月15日整理周报。",
         );
         item_cn["event_date"] = serde_json::json!("2026-06-15");
-        validate_material_payload(&text_of(&record_cn, &item_cn), &record_cn, &[]).unwrap();
+        validate_material_payload(&text_of(&item_cn), &record_cn, &[]).unwrap();
         let mut item2 = material_candidate(
             "工作事实",
             "赴广西分行交流学习",
@@ -1918,10 +1918,10 @@ mod tests {
             "06月15日整理周报。",
         );
         item_padded["event_date"] = serde_json::json!("2026-06-15");
-        validate_material_payload(&text_of(&record_padded, &item_padded), &record_padded, &[]).unwrap();
+        validate_material_payload(&text_of(&item_padded), &record_padded, &[]).unwrap();
     }
 
-    fn text_of(record: &WorkRecord, item: &serde_json::Value) -> String {
+    fn text_of(item: &serde_json::Value) -> String {
         serde_json::json!({ "candidates": [], "material_candidates": [item] }).to_string()
     }
 

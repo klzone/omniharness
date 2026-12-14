@@ -127,8 +127,6 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use tauri::Manager;
-#[cfg(test)]
-use tauri::State;
 
 use app_paths::AppPaths;
 use engine_bridge::EngineBridge;
