@@ -12,7 +12,7 @@ import sys
 import hashlib
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Iterable, List, Mapping, Optional, Sequence, Tuple
+from typing import List, Mapping, Optional, Sequence, Tuple
 
 from .security.masker import DataMasker, MaskMapping, SessionScope
 
@@ -618,7 +618,6 @@ def assemble_consolidate_prompt(
     scope = SessionScope()
     cleaned_batch = str(batch_id).strip()
 
-    atoms_value = atoms
     if isinstance(atoms, Mapping):
         atoms_document = dict(atoms)
         atoms_document.setdefault("schema", ATOM_SCHEMA)

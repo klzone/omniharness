@@ -13,12 +13,10 @@
 from __future__ import annotations
 
 import hashlib
-import json
 import os
 import re
 import time
 from pathlib import Path
-from typing import Any, Optional
 
 from .gateway_fs import (
     ConflictError,

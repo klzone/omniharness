@@ -30,6 +30,7 @@ from .contract import (
     TaskStatus,
     new_omni_task_id,
 )
+from .task_core import SessionSummary, TaskLedgerListing, TaskRecordSummary
 from .acp_adapter import (
     ACP_PROTOCOL_VERSION,
     CLIENT_CAPS,
@@ -37,12 +38,9 @@ from .acp_adapter import (
     CancelOutcome,
     SessionRecovery,
     SessionListing,
-    SessionSummary,
     ShutdownReport,
     SubmitTaskReceipt,
     SubmitTaskRequest,
-    TaskLedgerListing,
-    TaskRecordSummary,
     TaskRecovery,
 )
 from .web_api_adapter import WEB_API_PROTOCOL_VERSION, WebApiAdapter

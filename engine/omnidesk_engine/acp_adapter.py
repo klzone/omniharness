@@ -39,7 +39,7 @@ import hashlib
 import threading
 import time
 from pathlib import Path
-from typing import Any, Iterator, Mapping, Optional, Sequence
+from typing import Any, Mapping, Optional, Sequence
 from .node_runtime import resolve_node
 
 from .contract import (
@@ -59,13 +59,10 @@ from .task_core import (
     CancelOutcome,
     SessionListing,
     SessionRecovery,
-    SessionSummary,
     ShutdownReport,
     SubmitTaskReceipt,
     SubmitTaskRequest,
     TaskCoreBase,
-    TaskLedgerListing,
-    TaskRecordSummary,
     TaskRecovery,
     _TaskRecord,
     sanitize_usage,

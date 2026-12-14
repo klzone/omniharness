@@ -1,6 +1,6 @@
-# OmniDesk 知识库 (Knowledge Base)
+# OmniDesk 知识规则与模板
 
-> 这是个人 AI 工作站的知识资产根目录。
+> 本目录只保存可公开的写作规则、风格卡模板与知识分类说明。真实知识资产在仓库外 `~/OmniDesk/库/`，存放结构见 [`docs/OmniDesk-Storage-Map.md`](../docs/OmniDesk-Storage-Map.md)。
 > **入库前先读规则**：[docs/OmniDesk-Knowledge-Ingestion-and-Desensitization-Policy.md](../docs/OmniDesk-Knowledge-Ingestion-and-Desensitization-Policy.md)
 
 ## 目录一览
@@ -33,7 +33,7 @@ python3 scripts/ingest-documents.py --source "<源目录>" --dest knowledge/regu
 
 每次批量入库会在目标目录生成 `manifest.json`，记录来源路径、处理动作与时间。
 
-## 统一知识目录约定
+## 与真实知识库的关系
 
-知识库**内容**与本仓库的 `knowledge/` 是同一份（仓库即权威源）；隔离实例运行时需要的写作资产由 `scripts/sync-skills.sh` 物化到 Skill 的 `references/` 副本中。
+仓库内 `knowledge/` 是规则与模板源。真实知识库在 `~/OmniDesk/库/`，由 `inbox/`、`raw/`、`知识库/`、`governance/` 四部分组成，卡片索引是 `库/知识库/索引.md`。隔离实例运行时需要的写作资产由 `scripts/sync-skills.sh` 物化到 Skill 的 `references/` 副本中，不从真实知识库复制。
 

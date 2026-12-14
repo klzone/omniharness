@@ -815,5 +815,3 @@ export function writingCanvasWords(
     return sum + countWords(content);
   }, 0);
 }
-
-export { countWords as countCanvasWords };

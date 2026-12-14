@@ -17,7 +17,7 @@ from typing import Any, Mapping, Optional
 
 EXTRACT_SCHEMA = "omnidesk.writing-requirement.v1"
 
-# 十二类文稿白名单，与 desktop/src-tauri/src/writing_store.rs 的 DOCUMENT_TYPES 对齐。
+# 文稿类型白名单（含自由写作），与 desktop/src-tauri/src/writing_store.rs 的 DOCUMENT_TYPES 对齐。
 DOCUMENT_TYPES = (
     "自由写作",
     "月度总结",

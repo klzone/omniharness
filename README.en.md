@@ -73,7 +73,7 @@ OmniDesk is not a generic chat app, and it is not a reskinned DSH client. It is 
 
 ## Status
 
-Current version: 0.2.84, still under active development. Product direction lives in [GOALS.md](GOALS.md); key architectural decisions in [docs/decisions.md](docs/decisions.md).
+Current version: 0.2.86, still under active development. Product direction lives in [GOALS.md](GOALS.md); key architectural decisions in [docs/decisions.md](docs/decisions.md).
 
 ## Install and run
 
@@ -116,6 +116,7 @@ The frontend is split by domain (`types/`, `api/`, `settings/`, `shell/`). On th
 ## Docs
 
 - [GOALS.md](GOALS.md): product direction and phase goals (Chinese)
+- [docs/OmniDesk-Storage-Map.md](docs/OmniDesk-Storage-Map.md): storage map for work records, writing, knowledge, artifacts, and exports (Chinese)
 - [docs/decisions.md](docs/decisions.md): architecture decisions (Chinese)
 - [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md): technical architecture (Chinese)
 - [CHANGELOG.md](CHANGELOG.md): release notes

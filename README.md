@@ -73,7 +73,7 @@ OmniDesk 不是通用聊天工具，也不是 DSH 的换皮界面。它围绕「
 
 ## 当前状态
 
-当前版本 0.2.84。功能仍在迭代，产品方向以 [GOALS.md](GOALS.md) 为准，关键架构决策见 [docs/decisions.md](docs/decisions.md)。
+当前版本 0.2.86。功能仍在迭代，产品方向以 [GOALS.md](GOALS.md) 为准，关键架构决策见 [docs/decisions.md](docs/decisions.md)。
 
 ## 安装与运行
 
@@ -116,6 +116,7 @@ OmniDesk 不是通用聊天工具，也不是 DSH 的换皮界面。它围绕「
 ## 文档入口
 
 - [GOALS.md](GOALS.md)：产品方向与阶段目标
+- [docs/OmniDesk-Storage-Map.md](docs/OmniDesk-Storage-Map.md)：数据落点（工作记录、写作、知识库、成果、导出）
 - [docs/decisions.md](docs/decisions.md)：架构决策
 - [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)：技术架构
 - [CHANGELOG.md](CHANGELOG.md)：版本变更

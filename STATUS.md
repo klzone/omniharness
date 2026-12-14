@@ -1,5 +1,22 @@
 # 执行状态
 
+## 0.2.86：工作记录入口清理、死代码清理与数据文档收口（2026-12-14）
+
+- **改动（file fact）：** `WorkRecordLibrary.tsx` 移除右栏「工作思考讨论 / 关联任务 / AI 整理」三个入口及详情里的「去工作思考讨论」；`WritingStudio.tsx` 移除未使用的 `WritingContinueCard` / `WritingPipeline` 等旧组件（-455 行）；`WritingCanvas.tsx` 移除未使用的 `countCanvasWords` 导出；`knowledgeGraph.ts` 移除未使用的 `isNoteNode`；Python 侧清理未用导入与变量，并为 `gateway_sync.py` 补齐 `TargetExistsError` 导入。
+- **文档（file fact）：** 新增 `docs/OmniDesk-Storage-Map.md` 与 `scripts/check-storage-layout.py`；同步 `docs/CURRENT.md`、`docs/OmniDesk-Desktop-Data-Layout.md`、`docs/PROJECT_ASSET_LEDGER.md`、`knowledge/README.md`、`README*.md`、`AGENTS.md`。
+- **测试修正（file fact）：** `test_writing_extract_unit.py` 的文档类型断言从 12 更新为 13，并显式断言「自由写作」，对应 Gemini 已加入的第 13 类。
+- **版本（file fact）：** `VERSION`、`desktop/package.json`、`desktop/src-tauri/tauri.conf.json` 统一为 0.2.86。
+- **验证（script，实际执行）：** `npm run build` 通过（446 modules，首屏 686.02 kB）；`npm test` 207/207；`python3 -m pytest tests -q` 483/483；`cargo check --bins --offline` 通过；`python3 scripts/check-storage-layout.py` 0 错误 0 提醒；`git diff --check` 通过。
+- **未验证：** 未在真实 Tauri 窗口逐项点击工作记录右栏与写作台；Release 工作流的 macOS/Windows 打包结果以 CI 为准。
+
+## 数据落点整理：写作、知识库、成果与工作记录归位（2026-12-14）
+
+- **依据（file fact）：** 用户反馈 Gemini 多次修复后文件落点混乱。实测 `~/OmniDesk/work/写作/` 混有画像工作台设计稿与 `_dbgx.js`、`_patchL.py`，`work/` 根有 `.venv-ppt`（44 MB）与智慧纪检 PPT/脚本，成果根散落党建/阳光决策脚本与日志，知识库索引有三条 `raw/` 相对链接失效，仓库内还留着被 Git 忽略的真实成稿。
+- **改动（file fact，全部为移动，未物理删除）：** 设计稿与含真实人员信息的画像原型移入 `~/OmniDesk/quarantine/2026-12-14-存储整理/画像工作台/` 并收紧为 0700/0600；智慧纪检平台成稿与脚本移入 `workspace/artifacts/历史项目/智慧纪检平台/`；党建、阳光决策、任务分解表与配套脚本归入同名主题目录；`work/.venv-ppt` 与旧 `.bak` 移入 quarantine；知识库内空冒烟目录与系统流程测试材料移出；仓库 `用户成果/` 成稿移入 `workspace/artifacts/五中全会全面从严治党学习材料/其他版本/`。
+- **文档（file fact）：** 新增 `docs/OmniDesk-Storage-Map.md` 作为数据落点唯一权威说明；`docs/CURRENT.md` 压缩为 57 行并更新到 0.2.85；`docs/OmniDesk-Desktop-Data-Layout.md`、`docs/PROJECT_ASSET_LEDGER.md`、`knowledge/README.md` 改为指向新地图并修正“仓库 knowledge/ 即真实知识库”的旧说法；`AGENTS.md` 增加数据落点查询入口。复核时补记写作定稿的三层落点（`work/写作/` 权威正文、`app/exports/写作/` 导出快照、`库/报告/` 归档快照），并明确 `workspace/artifacts/` 不自动接收定稿正文。
+- **验证（script，实际执行）：** `python3 scripts/check-storage-layout.py` → 0 错误 0 提醒；知识库索引链接逐条解析 0 缺失；移动后的成稿 SHA-256 与移动前一致（`1939500a...`）；`git status --short` 核对无 `runtime/` 改动。
+- **未验证：** 未逐个打开归位后的成果目录做 GUI 走查；未改动远程 Gateway 的 `paths.knowledge_root`（仍为 `库/知识库`，手机端范围不变）；未对 quarantine 内历史设计稿做内容复核。
+
 ## 0.2.84：写作流程 Phase 1（Gemini 协作）（2026-12-13）
 
 - **改动（file fact，3 commit，均已推送）：** `207ddfeb62` 联网检索查询/过滤加固 + 结果接入研究简报 + 保存提取全文；`3246634a96` 模型输出尾部杂字符时提取首个平衡 JSON（新增 2 个测试）；`13c1b19f0a` 研究/搭档素材自动采纳、大纲报错如实显示、一键简报转大纲。

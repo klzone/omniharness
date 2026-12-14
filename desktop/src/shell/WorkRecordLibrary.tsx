@@ -680,19 +680,6 @@ export function WorkRecordLibrary({
    * 首页不是 ThreadTag，工作记录对应的既有场景键是 weekly。
    * 全局对话采集保持保守不扩：不把对话内容写回记录库，避免任何输入被误记。
    */
-  function handSelectedToAi() {
-    if (!selected) return;
-    requestNewThread(
-      "weekly",
-      "请继续分析工作记录 #" +
-        selected.id +
-        "：" +
-        selected.title +
-        "。原始素材与正式记录见工作记录库，不要修改任何文件，只做分析。",
-    );
-    onNavigate("home");
-  }
-
   function localDateDaysAgo(daysAgo: number): string {
     const d = new Date();
     d.setDate(d.getDate() - daysAgo);
@@ -744,25 +731,6 @@ export function WorkRecordLibrary({
     } else {
       onOpenReview({ period: "monthly", ...range });
     }
-  }
-
-  /**
-   * 整理选中记录：带上记录编号与已有正文/原始素材，交给首页工作记录对话。
-   * 正式记录仍由用户确认后再落盘，这里不直接改写记录文件。
-   */
-  function organizeSelected() {
-    if (!selected) return;
-    const material = selected.raw_input?.trim() || selected.body;
-    requestNewThread(
-      "weekly",
-      "请整理工作记录 #" +
-        selected.id +
-        "「" +
-        selected.title +
-        "」：\n" +
-        material,
-    );
-    onNavigate("home");
   }
 
   function openTaskLink() {
@@ -1406,59 +1374,9 @@ export function WorkRecordLibrary({
                   <span className="wr-quick-label">生成月总结</span>
                 </span>
               </button>
-              <button
-                type="button"
-                onClick={organizeSelected}
-                disabled={!selected}
-                title={selected ? "带入「工作思考」深入讨论这条记录" : "先在时间线选择一条记录"}
-                data-quick-action="organize"
-                className="wr-quick"
-              >
-                <span className="wr-quick-icon is-amber" aria-hidden="true">
-                  <Icon name="edit" className="h-4 w-4" />
-                </span>
-                <span className="min-w-0">
-                  <span className="wr-quick-label">工作思考讨论</span>
-                </span>
-              </button>
-              <button
-                type="button"
-                onClick={openTaskLink}
-                disabled={!selected}
-                title={selected ? "把这条记录关联到已有任务" : "先在时间线选择一条记录"}
-                data-quick-action="link-task"
-                className="wr-quick"
-              >
-                <span className="wr-quick-icon is-green" aria-hidden="true">
-                  <Icon name="branch" className="h-4 w-4" />
-                </span>
-                <span className="min-w-0">
-                  <span className="wr-quick-label">关联任务</span>
-                </span>
-              </button>
             </div>
-            {selected ? (
-              <p className="wr-selected-hint" title={selected.title}>
-                已选中：{selected.title}
-              </p>
-            ) : null}
           </section>
 
-          <button
-            type="button"
-            onClick={() => {
-              requestNewThread("weekly", "帮我整理工作记录");
-              onNavigate("home");
-            }}
-            data-record-ai-hint=""
-            className="wr-hint"
-          >
-            <span className="wr-hint-icon" aria-hidden="true">
-              <Icon name="spark" className="h-4 w-4" />
-            </span>
-            <span className="min-w-0 flex-1">AI 整理</span>
-            <Icon name="arrow-right" className="h-3.5 w-3.5 opacity-60" />
-          </button>
         </aside>
       </div>
 
@@ -1846,13 +1764,6 @@ export function WorkRecordLibrary({
                       重新整理
                     </button>
                   ) : null}
-                  <button
-                    onClick={handSelectedToAi}
-                    data-hand-record={selected.id}
-                    className="wr-ghost-button"
-                  >
-                    去工作思考讨论
-                  </button>
                   <button
                     onClick={onOpenAudit}
                     className={

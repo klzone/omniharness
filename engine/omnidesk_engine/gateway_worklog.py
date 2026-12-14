@@ -22,7 +22,6 @@ from pathlib import Path
 from typing import Any, Mapping, Optional
 
 from .gateway_fs import (
-    ConflictError,
     TargetExistsError,
     check_optimistic_lock,
     soft_delete_to_trash,

@@ -31,13 +31,12 @@ import time
 import traceback
 from collections import deque
 from dataclasses import dataclass, field, replace
-from http.cookies import SimpleCookie
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any, Iterable, Mapping, Optional, Union
 from urllib.parse import parse_qs, quote, unquote, urlsplit
 
-from .contract import TERMINAL_STATES, EngineError, TaskState
+from .contract import TERMINAL_STATES, EngineError
 from .gateway_path_policy import PathDecision, check_input_file, check_workspace_path
 from .gateway_fs import ConflictError, TargetExistsError
 from .gateway_sync import (

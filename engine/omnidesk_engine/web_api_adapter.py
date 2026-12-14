@@ -64,14 +64,12 @@ from .contract import (
 from .task_core import (
     CancelOutcome,
     SessionFork,
-    SessionSummary,
     SessionListing,
     SessionRecovery,
     ShutdownReport,
     SubmitTaskReceipt,
     SubmitTaskRequest,
     TaskCoreBase,
-    TaskRecovery,
     _TaskRecord,
     sanitize_usage,
 )

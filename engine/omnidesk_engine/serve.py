@@ -36,7 +36,6 @@ if __package__ in (None, ""):  # 允许 python3 path/to/serve.py 直接跑
         EngineError,
         EngineErrorCode,
         SubmitTaskRequest,
-        TaskState,
         WebApiAdapter,
     )
     from omnidesk_engine.contract import TERMINAL_STATES
@@ -53,7 +52,6 @@ else:
         EngineError,
         EngineErrorCode,
         SubmitTaskRequest,
-        TaskState,
         WebApiAdapter,
     )
     from .contract import TERMINAL_STATES

@@ -112,6 +112,8 @@ DSH 侧的重定向走 `DSH_HOME` / `DSH_AGENTS_HOME` 两个**官方支持**的�
 
 ## 5. 业务数据（不在桌面数据根内）
 
+> 业务数据的完整落点（工作记录、任务、项目、素材、写作、复盘、知识库、成果）以 [`docs/OmniDesk-Storage-Map.md`](OmniDesk-Storage-Map.md) 为准。本节只保留桌面侧的历史说明。
+
 个人知识、模板与成果保存在仓库外独立目录，以可迁移文件格式为权威源：
 
 **新成果的规范位置（`static`，OD-ARCH-011 起）：**
@@ -137,7 +139,7 @@ DSH 侧的重定向走 `DSH_HOME` / `DSH_AGENTS_HOME` 两个**官方支持**的�
     ~/OmniDeskData/
     ├── knowledge/   memory/   projects/   templates/   backups/   logs/
 
-以及运行期知识资产：`knowledge/regulations/`、`knowledge/writing-style/`、`knowledge/excellent-cases/`（仓库内权威源，经显式同步进入隔离运行根）。
+仓库内的 `knowledge/` 只保存可公开的写作规则、风格卡模板与分类说明，不是真实知识库。真实知识资产在 `~/OmniDesk/库/`，落点见 `docs/OmniDesk-Storage-Map.md` 第 4 节。
 
 `~/OmniDeskData/projects/Omnidesk/analysis/` 是旧版分析成果的落点，可能仍有真实成果。OD-ARCH-011 只把**将来**的新文件改到 `~/OmniDesk/workspace/artifacts`，没有读取、迁移、改名或覆盖其中任何文件。**因此当前不能推断资产已统一**；是否迁移旧成果须另行评估并经用户明确授权。
 

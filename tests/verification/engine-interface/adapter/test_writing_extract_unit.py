@@ -48,9 +48,10 @@ class WritingRequirementPromptTests(unittest.TestCase):
         self.assertIn("部门月度总结", prompt)
         self.assertIn("只输出草稿", prompt)
 
-    def test_prompt_lists_all_twelve_document_types(self):
+    def test_prompt_lists_all_document_types(self):
         prompt = assemble_writing_requirement_prompt("写一份总结。")
-        self.assertEqual(len(DOCUMENT_TYPES), 12)
+        self.assertEqual(len(DOCUMENT_TYPES), 13)
+        self.assertIn("自由写作", DOCUMENT_TYPES)
         for document_type in DOCUMENT_TYPES:
             self.assertIn("- " + document_type, prompt)
 

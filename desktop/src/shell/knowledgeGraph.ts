@@ -112,11 +112,6 @@ export interface KnowledgeGraph {
 /** 高连接度视图的默认入链阈值。 */
 export const DEFAULT_HUB_MIN_BACKLINKS = 2;
 
-/** 类型守卫：把 GraphNode 收窄为笔记节点（path 非空）。 */
-export function isNoteNode(node: GraphNode): node is GraphNode & { kind: "note"; path: string } {
-  return node.kind === "note" && node.path !== null;
-}
-
 /** 目录部分；根目录返回空串，避免出现容易误读的 "./"。 */
 export function directoryOf(path: string): string {
   const index = path.lastIndexOf("/");
