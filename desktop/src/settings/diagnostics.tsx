@@ -4,10 +4,10 @@ import { PROMPT_BUCKET_LABEL, PROMPT_BUCKET_SOURCE, INJECTED_LABEL, formatChars,
 import type { SettingsPageState } from "./pagesProps";
 
 import { EngineTechSlice } from "../shell/EngineTechSlice";
+import { ProfileAdvancedSection } from "./profileAdvanced";
 
 export function DiagnosticsPage({ s }: { s: SettingsPageState }) {
   const {
-    info,
     eventsView,
     integrityView,
     diagBusy,
@@ -18,14 +18,6 @@ export function DiagnosticsPage({ s }: { s: SettingsPageState }) {
     migrationBusy,
     migrationConfirmed,
     setMigrationConfirmed,
-    cleanupPreview,
-    cleanupReport,
-    cleanupError,
-    cleanupBusy,
-    cleanupConfirmed,
-    setCleanupConfirmed,
-    permissionBusy,
-    permissionNote,
     caps,
     diagMeta,
     diagMetaBusy,
@@ -35,12 +27,8 @@ export function DiagnosticsPage({ s }: { s: SettingsPageState }) {
     refreshDiagMeta,
     loadHandoffDiagnostics,
     loadChannel,
-    stopEngine,
-    reclaimOwner,
     previewMigration,
     applyMigration,
-    previewCleanup,
-    applyCleanup,
     diagProviderId,
     diagModelId,
     diagProvider,
@@ -59,29 +47,11 @@ export function DiagnosticsPage({ s }: { s: SettingsPageState }) {
   return (
     <>
       <section className="pane">
-        <CardHead title="引擎诊断">
-          <button className="ghost" onClick={() => void stopEngine()} disabled={permissionBusy}>
-            停止引擎释放内存
-          </button>
-        </CardHead>
+        <CardHead title="引擎通道与只读诊断" status="排障专用" />
         <p className="hint">
-          这里只读取引擎状态，不能发起任务，也不会把任何文本送给模型。诊断信息用于排查
-          "任务没跑起来"这类问题；日常使用不需要打开。停止引擎只在你点击上方按钮时发生，
-          不会自动执行。
+          只读取引擎运行状态，不发起任务，也不发送任何文本给模型。停止引擎与接管数据根已整合至「模型与引擎」页。
         </p>
-        <p className="hint">
-          如果启动时提示「另一个 OmniDesk 实例正在使用同一数据根」，说明上一个实例的
-          引擎登记还在。确认那个窗口确实已经关闭、不再使用后，可以点下面按钮接管：
-          宿主会先按登记核验进程身份，核验通过才回收，避免误杀真正在用的实例。
-        </p>
-        <div className="actions">
-          <button className="ghost" onClick={() => void reclaimOwner()} disabled={permissionBusy}>
-            接管数据根（回收上一个实例的引擎）
-          </button>
-        </div>
-        {permissionNote ? <p className="hint">{permissionNote}</p> : null}
-        {/* OD-ARCH-075：当前运行通道是启动参数决定的只读事实，界面不提供切换。 */}
-        <details className="tech" open>
+        <details className="tech">
           <summary>当前通道与能力差异</summary>
           {channelView ? (
             <>
@@ -341,226 +311,17 @@ export function DiagnosticsPage({ s }: { s: SettingsPageState }) {
         </div>
       </section>
 
-            <section className="pane">
-              <CardHead title="数据维护" status="清理与迁移" />
-              <p className="hint">
-                所有清理与迁移均先预览、后确认，旧内容移入回收目录或保留备份，不静默删除。
-              </p>
-        <details className="tech">
-          <summary>临时层清理</summary>
-          <p className="hint">
-            只圈定两类：已归档报告覆盖期内的记录，以及完成/取消超过
-            {cleanupPreview ? " " + cleanupPreview.retention_days : " 90"} 天的任务。
-            草稿、被未完成任务引用的记录、还有待审核候选的记录永不入选。清理只移到
-            work/.trash/，不直接删除。
-          </p>
-          <div className="actions">
-            <button
-              className="ghost"
-              onClick={() => void previewCleanup()}
-              disabled={cleanupBusy}
-            >
-              {cleanupBusy ? "读取中…" : "预览可清理内容"}
-            </button>
-          </div>
-          {cleanupPreview ? (
-            <>
-              <div className="status-card">
-                <div className="status-row">
-                  <span className="k">保留期</span>
-                  <span className="v">{cleanupPreview.retention_days} 天</span>
-                </div>
-                <div className="status-row">
-                  <span className="k">记录</span>
-                  <span className="v">{cleanupPreview.records.length} 条</span>
-                </div>
-                <div className="status-row">
-                  <span className="k">任务</span>
-                  <span className="v">{cleanupPreview.tasks.length} 个</span>
-                </div>
-                <div className="status-row">
-                  <span className="k">已归档周期</span>
-                  <span className="v mono">
-                    {cleanupPreview.archived_periods.join("、") || "无"}
-                  </span>
-                </div>
-              </div>
-              {[...cleanupPreview.records, ...cleanupPreview.tasks]
-                .slice(0, 6)
-                .map((item) => (
-                  <p className="hint" key={item.kind + ":" + item.id}>
-                    {item.kind === "record" ? "记录" : "任务"} · {item.title} · {item.date}
-                    · {item.reason}
-                  </p>
-                ))}
-              {cleanupPreview.warnings.length > 0 ? (
-                <p className="hint">{cleanupPreview.warnings.join("；")}</p>
-              ) : null}
-              <label className="check">
-                <input
-                  type="checkbox"
-                  checked={cleanupConfirmed}
-                  onChange={(e) => setCleanupConfirmed(e.target.checked)}
-                />
-                <span>我已确认：这些内容只会移到回收目录，不会直接删除。</span>
-              </label>
-              <div className="actions">
-                <button
-                  className="primary"
-                  onClick={() => void applyCleanup()}
-                  disabled={
-                    cleanupBusy ||
-                    !cleanupConfirmed ||
-                    cleanupPreview.records.length + cleanupPreview.tasks.length === 0
-                  }
-                >
-                  {cleanupBusy ? "执行中…" : "执行清理"}
-                </button>
-              </div>
-            </>
-          ) : null}
-          {cleanupReport ? (
-            <p className="hint" role="status" aria-live="polite">
-              已移动 {cleanupReport.moved.length} 项
-              {cleanupReport.failures.length > 0
-                ? "；失败 " + cleanupReport.failures.length + " 项：" + cleanupReport.failures.join("；")
-                : "。"}
-            </p>
-          ) : null}
-          {cleanupError ? <div className="alert">{cleanupError}</div> : null}
-        </details>
+      <ProfileAdvancedSection s={s} />
 
-        <details className="tech">
-          <summary>迁移旧周文件（一次性）</summary>
-          <p className="hint">
-            把库根「工作记录」下的周文件拆成一条条记录，原文件按字节不动地移入工作记录临时层的
-            「周文件存档」。任一步失败会整体回滚；成功后重跑是空操作。
-          </p>
-          <div className="actions">
-            <button
-              className="ghost"
-              onClick={() => void previewMigration()}
-              disabled={migrationBusy}
-            >
-              {migrationBusy ? "读取中…" : "预览待迁移内容"}
-            </button>
-          </div>
-          {migrationPreview ? (
-            <>
-              <div className="status-card">
-                <div className="status-row">
-                  <span className="k">周文件</span>
-                  <span className="v">{migrationPreview.weeks.length} 个</span>
-                </div>
-                <div className="status-row">
-                  <span className="k">记录条数</span>
-                  <span className="v">{migrationPreview.entry_count} 条</span>
-                </div>
-                <div className="status-row">
-                  <span className="k">存档目录</span>
-                  <span className="v mono">{migrationPreview.archive_dir}</span>
-                </div>
-              </div>
-              {migrationPreview.weeks.length > 0 ? (
-                <ul className="hint">
-                  {migrationPreview.weeks.map((plan) => (
-                    <li key={plan.week}>
-                      <span className="mono">{plan.week}</span> · {plan.entries.length} 条
-                    </li>
-                  ))}
-                </ul>
-              ) : (
-                <p className="hint">没有可迁移的周文件。</p>
-              )}
-              {migrationPreview.skipped.length > 0 ? (
-                <p className="hint">
-                  跳过 {migrationPreview.skipped.length} 个非周文件（例如
-                  {migrationPreview.skipped.slice(0, 3).join("、")}
-                  {migrationPreview.skipped.length > 3 ? "…" : ""}）。
-                </p>
-              ) : null}
-              <label className="check">
-                <input
-                  type="checkbox"
-                  checked={migrationConfirmed}
-                  onChange={(e) => setMigrationConfirmed(e.target.checked)}
-                />
-                <span>
-                  我已确认：会新建 {migrationPreview.entry_count} 条记录，并把
-                  {migrationPreview.weeks.length} 个周文件移入存档。
-                </span>
-              </label>
-              <div className="actions">
-                <button
-                  className="primary"
-                  onClick={() => void applyMigration()}
-                  disabled={
-                    migrationBusy ||
-                    !migrationConfirmed ||
-                    migrationPreview.entry_count === 0
-                  }
-                >
-                  {migrationBusy ? "执行中…" : "执行迁移"}
-                </button>
-              </div>
-            </>
-          ) : null}
-          {migrationReport ? (
-            <p className="hint" role="status" aria-live="polite">
-              已新建 {migrationReport.records_created} 条记录，归档{" "}
-              {migrationReport.weeks_archived} 个周文件。
-            </p>
-          ) : null}
-          {migrationError ? <div className="alert">{migrationError}</div> : null}
-        </details>
-
-            </section>
       <section className="pane">
-        <CardHead title="数据路径与体检" status="只读" />
+        <CardHead title="体检与历史迁移" status="低频维护" />
         <p className="hint">
-          以下路径都在仓库之外。应用自身数据、成果文件与使用日志分开存放。
+          数据路径与临时层清理已整合至「存储与目录」页；此处仅保留只读引用体检与早期版本一次性兼容迁移。
         </p>
-
-        <details className="tech" open>
-          <summary>数据与日志</summary>
-          <p className="hint">
-            以下路径都在仓库之外。应用自身数据、成果文件与使用日志分开存放；
-            待确认写入记录含待写正文，24 小时后自动失效。
-          </p>
-          {info ? (
-            <div className="status-card">
-              <div className="status-row">
-                <span className="k">应用数据根</span>
-                <span className="v mono">{info.app_data_root}</span>
-              </div>
-              <div className="status-row">
-                <span className="k">设置文件</span>
-                <span className="v mono">{info.settings_path}</span>
-              </div>
-              <div className="status-row">
-                <span className="k">使用日志</span>
-                <span className="v mono">{info.usage_log}</span>
-              </div>
-              <div className="status-row">
-                <span className="k">调度配置</span>
-                <span className="v mono">
-                  {info.app_data_root.replace(/\/$/, "")}/config/scheduler.v1.json
-                </span>
-              </div>
-              <div className="status-row">
-                <span className="k">待确认写入</span>
-                <span className="v mono">
-                  {info.app_data_root.replace(/\/$/, "")}/engine-state/pending-writes/
-                </span>
-              </div>
-            </div>
-          ) : null}
-
-        </details>
 
         {/* OD-HAR-221/222：交接事件与引用体检（只读，按需刷新） */}
         <details className="tech">
-          <summary>交接与体检</summary>
+          <summary>交接与引用体检（只读）</summary>
           <p className="hint">
             事件表记录候选生成、确认与拒绝；引用体检检查任务、记录、素材与排期之间
             是否有指向不存在实体的引用。两者都只读，不修复、不改数据。
@@ -614,6 +375,72 @@ export function DiagnosticsPage({ s }: { s: SettingsPageState }) {
               {diagBusy ? "读取中…" : "刷新事件与体检"}
             </button>
           </div>
+        </details>
+
+        <details className="tech">
+          <summary>历史兼容：迁移旧周文件（一次性）</summary>
+          <p className="hint">
+            仅用于早期版本迁移：把库根「工作记录」下的旧周文件拆分为单条记录，原文件保留至周文件存档。新用户或已迁移用户无需操作。
+          </p>
+          <div className="actions">
+            <button
+              className="ghost"
+              onClick={() => void previewMigration()}
+              disabled={migrationBusy}
+            >
+              {migrationBusy ? "读取中…" : "预览待迁移内容"}
+            </button>
+          </div>
+          {migrationPreview ? (
+            <>
+              <div className="status-card">
+                <div className="status-row">
+                  <span className="k">周文件</span>
+                  <span className="v">{migrationPreview.weeks.length} 个</span>
+                </div>
+                <div className="status-row">
+                  <span className="k">记录条数</span>
+                  <span className="v">{migrationPreview.entry_count} 条</span>
+                </div>
+                <div className="status-row">
+                  <span className="k">存档目录</span>
+                  <span className="v mono">{migrationPreview.archive_dir}</span>
+                </div>
+              </div>
+              {migrationPreview.weeks.length === 0 ? (
+                <p className="hint">没有可迁移的周文件。</p>
+              ) : null}
+              <label className="check">
+                <input
+                  type="checkbox"
+                  checked={migrationConfirmed}
+                  onChange={(e) => setMigrationConfirmed(e.target.checked)}
+                />
+                <span>
+                  我已确认：会新建 {migrationPreview.entry_count} 条记录，并把{" "}
+                  {migrationPreview.weeks.length} 个周文件移入存档。
+                </span>
+              </label>
+              <div className="actions">
+                <button
+                  className="primary"
+                  onClick={() => void applyMigration()}
+                  disabled={
+                    migrationBusy || !migrationConfirmed || migrationPreview.entry_count === 0
+                  }
+                >
+                  {migrationBusy ? "执行中…" : "执行迁移"}
+                </button>
+              </div>
+            </>
+          ) : null}
+          {migrationReport ? (
+            <p className="hint" role="status" aria-live="polite">
+              已新建 {migrationReport.records_created} 条记录，归档 {migrationReport.weeks_archived}{" "}
+              个周文件。
+            </p>
+          ) : null}
+          {migrationError ? <div className="alert">{migrationError}</div> : null}
         </details>
       </section>
     </>

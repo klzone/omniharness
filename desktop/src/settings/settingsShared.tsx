@@ -55,22 +55,22 @@ export const SETTINGS_NAV_GROUPS: SettingsNavGroup[] = [
   {
     title: "常用配置",
     items: [
-      { key: "model", label: "模型与对话", scope: "模型端点 · 对话分类" },
-      { key: "workspace", label: "存储与知识库", scope: "成果 · 库根 · 记录 · 知识库" },
-      { key: "schedule", label: "工作时间与提醒", scope: "排期时段 · 复盘 · 心跳" },
+      { key: "model", label: "模型与引擎", scope: "服务商 · 默认模型 · 引擎控制" },
+      { key: "workspace", label: "存储与目录", scope: "目录 · 知识库 · 模板 · 归档" },
+      { key: "schedule", label: "排期与提醒", scope: "工作时段 · 心跳提醒" },
     ],
   },
   {
     title: "安全与扩展",
     items: [
-      { key: "security", label: "权限与安全", scope: "外联权限 · 红线 · 脱敏 · 待确认" },
-      { key: "profile", label: "方案与能力", scope: "场景声明 · Skill · 插件 · Profile" },
+      { key: "security", label: "权限与安全", scope: "外联开关 · 红线 · 脱敏 · 审批" },
+      { key: "profile", label: "技能与插件", scope: "场景 Skill 绑定 · 插件开关" },
     ],
   },
   {
     title: "高级",
     items: [
-      { key: "diagnostics", label: "诊断与维护", scope: "引擎 · 配置解释 · 日志 · 清理迁移" },
+      { key: "diagnostics", label: "高级与诊断", scope: "配置解释 · 体检 · Profile 资产" },
     ],
   },
 ];

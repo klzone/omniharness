@@ -385,10 +385,7 @@ export function SchedulePage({ s }: { s: SettingsPageState }) {
         <details className="tech" open>
           <summary>心跳与规则提醒</summary>
           <p className="hint">
-            心跳只在<strong>应用运行期间</strong>触发：关掉应用就不会执行，错过的时间点会在下次打开时补跑一次。
-            它只做本地规则扫描（逾期 / 超期）来刷新场景页的规则提醒，不调模型、不写文件、不花 token。
-            OD-ARCH-092 起自动复盘已从界面移除：工作记录现在是「随手记直接落盘，明确说整理成周报才生成」，
-            不再需要另一条定时调用模型的路径。
+            心跳仅在<strong>应用运行期间</strong>触发：纯本地规则扫描（逾期 / 超期任务），用来刷新提醒栏，不调模型、不写文件、不花 token。
           </p>
           {schedError ? <div className="alert">无法读取调度配置：{schedError}</div> : null}
           {cfg ? (

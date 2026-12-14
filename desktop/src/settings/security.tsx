@@ -107,7 +107,7 @@ export function SecurityPage({ s }: { s: SettingsPageState }) {
 
       <section className="pane">
         <CardHead
-          title="红线与写作规则"
+          title="红线与脱敏规则"
           status={
             rules
               ? rules.error
@@ -136,9 +136,7 @@ export function SecurityPage({ s }: { s: SettingsPageState }) {
           </button>
         </CardHead>
         <p className="hint">
-          这里放的是<strong>行业规则</strong>：算不能说的词、写作必须遵守的规矩、各场景的默认思考档，
-          以及身份证号和手机号是拦下还是脱敏后放行。OmniDesk 本体不含任何行业内容——
-          没有这份文件时就是一个干净底座。保存后下一轮提交立即生效，不用重启；旧文件会先备份。
+          工作记录与随记默认<strong>纯本地落盘、不经过模型</strong>；仅当你主动发起复盘、AI 解析、对话或写作调用时，文本才会按这里的红线阻断词与脱敏词典（人名/机构/证件号）进行前置处理。保存后下一轮提交立即生效。
         </p>
         {rules?.default_blocked_reason ? (
           <p className="hint" data-testid="rules-default-blocked">

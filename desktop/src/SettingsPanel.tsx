@@ -1332,9 +1332,9 @@ export default function SettingsPanel({ profileEpoch = 0 }: { profileEpoch?: num
     if (tab === "workspace") void refreshVault();
   }, [tab, refreshVault]);
 
-  // 对话分类只在打开这一页时读一次，避免与其他分页的读盘互相干扰。
+  // 对话分类与归档目录归入「存储与目录」页，打开该页时按需读取一次。
   useEffect(() => {
-    if (tab === "model" && categories === null) void refreshCategories();
+    if (tab === "workspace" && categories === null) void refreshCategories();
   }, [tab, categories, refreshCategories]);
 
   // OD-ARCH-075：通道只读事实，打开引擎诊断页时读一次。
@@ -1377,9 +1377,9 @@ export default function SettingsPanel({ profileEpoch = 0 }: { profileEpoch?: num
     if (tab === "diagnostics" && diagMeta === null) void refreshDiagMeta();
   }, [tab, diagMeta, refreshDiagMeta]);
 
-  // Profile 资产同理：只读巡检，打开这一页才读。
+  // Profile 资产巡检已下沉至「高级与诊断」页，打开该页时按需读取。
   useEffect(() => {
-    if (tab === "profile" && assets === null) void refreshAssets();
+    if (tab === "diagnostics" && assets === null) void refreshAssets();
   }, [tab, assets, refreshAssets]);
 
   const saveModel = useCallback(async () => {

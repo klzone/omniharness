@@ -35,6 +35,30 @@ export function WorkspacePage({ s }: { s: SettingsPageState }) {
     vaultError,
     vaultSkipped,
     vaultAria,
+    categories,
+    catDrafts,
+    setCatDrafts,
+    catBusy,
+    catNote,
+    catError,
+    catInit,
+    newCatLabel,
+    setNewCatLabel,
+    newCatFolder,
+    setNewCatFolder,
+    refreshCategories,
+    saveCategory,
+    addCategory,
+    removeCategory,
+    initCategoryFolders,
+    cleanupPreview,
+    cleanupReport,
+    cleanupError,
+    cleanupBusy,
+    cleanupConfirmed,
+    setCleanupConfirmed,
+    previewCleanup,
+    applyCleanup,
     refresh,
     refreshLibrary,
     refreshWorking,
@@ -458,6 +482,275 @@ export function WorkspacePage({ s }: { s: SettingsPageState }) {
           {tplError ? <div className="alert">{tplError}</div> : null}
         </details>
 
+        <details className="tech">
+          <summary>数据与日志路径（只读）</summary>
+          <p className="hint">
+            应用自身数据、成果文件与使用日志分开存放；待确认写入记录 24 小时后自动失效。
+          </p>
+          {info ? (
+            <div className="status-card">
+              <div className="status-row">
+                <span className="k">应用数据根</span>
+                <span className="v mono">{info.app_data_root}</span>
+              </div>
+              <div className="status-row">
+                <span className="k">设置文件</span>
+                <span className="v mono">{info.settings_path}</span>
+              </div>
+              <div className="status-row">
+                <span className="k">使用日志</span>
+                <span className="v mono">{info.usage_log}</span>
+              </div>
+              <div className="status-row">
+                <span className="k">调度配置</span>
+                <span className="v mono">
+                  {info.app_data_root.replace(/\/$/, "")}/config/scheduler.v1.json
+                </span>
+              </div>
+              <div className="status-row">
+                <span className="k">待确认写入</span>
+                <span className="v mono">
+                  {info.app_data_root.replace(/\/$/, "")}/engine-state/pending-writes/
+                </span>
+              </div>
+            </div>
+          ) : null}
+        </details>
+
+        <details className="tech">
+          <summary>临时层清理</summary>
+          <p className="hint">
+            只圈定两类：已归档报告覆盖期内的记录，以及完成/取消超过
+            {cleanupPreview ? " " + cleanupPreview.retention_days : " 90"} 天的任务。
+            草稿、被未完成任务引用的记录、待审核候选永不入选；清理只移到 work/.trash/，不直接删除。
+          </p>
+          <div className="actions">
+            <button
+              className="ghost"
+              onClick={() => void previewCleanup()}
+              disabled={cleanupBusy}
+            >
+              {cleanupBusy ? "读取中…" : "预览可清理内容"}
+            </button>
+          </div>
+          {cleanupPreview ? (
+            <>
+              <div className="status-card">
+                <div className="status-row">
+                  <span className="k">保留期</span>
+                  <span className="v">{cleanupPreview.retention_days} 天</span>
+                </div>
+                <div className="status-row">
+                  <span className="k">记录</span>
+                  <span className="v">{cleanupPreview.records.length} 条</span>
+                </div>
+                <div className="status-row">
+                  <span className="k">任务</span>
+                  <span className="v">{cleanupPreview.tasks.length} 个</span>
+                </div>
+                <div className="status-row">
+                  <span className="k">已归档周期</span>
+                  <span className="v mono">
+                    {cleanupPreview.archived_periods.join("、") || "无"}
+                  </span>
+                </div>
+              </div>
+              {[...cleanupPreview.records, ...cleanupPreview.tasks]
+                .slice(0, 6)
+                .map((item) => (
+                  <p className="hint" key={item.kind + ":" + item.id}>
+                    {item.kind === "record" ? "记录" : "任务"} · {item.title} · {item.date}
+                    · {item.reason}
+                  </p>
+                ))}
+              {cleanupPreview.warnings.length > 0 ? (
+                <p className="hint">{cleanupPreview.warnings.join("；")}</p>
+              ) : null}
+              <label className="check">
+                <input
+                  type="checkbox"
+                  checked={cleanupConfirmed}
+                  onChange={(e) => setCleanupConfirmed(e.target.checked)}
+                />
+                <span>我已确认：这些内容只会移到回收目录，不会直接删除。</span>
+              </label>
+              <div className="actions">
+                <button
+                  className="primary"
+                  onClick={() => void applyCleanup()}
+                  disabled={
+                    cleanupBusy ||
+                    !cleanupConfirmed ||
+                    cleanupPreview.records.length + cleanupPreview.tasks.length === 0
+                  }
+                >
+                  {cleanupBusy ? "执行中…" : "执行清理"}
+                </button>
+              </div>
+            </>
+          ) : null}
+          {cleanupReport ? (
+            <p className="hint" role="status" aria-live="polite">
+              已移动 {cleanupReport.moved.length} 项
+              {cleanupReport.failures.length > 0
+                ? "；失败 " + cleanupReport.failures.length + " 项：" + cleanupReport.failures.join("；")
+                : "。"}
+            </p>
+          ) : null}
+          {cleanupError ? <div className="alert">{cleanupError}</div> : null}
+        </details>
+
+      </section>
+
+      <section className="pane">
+        <CardHead
+          title="对话分类与归档目录"
+          status={categories ? `${categories.length} 类（本机持久化）` : "读取中…"}
+        >
+          <button className="ghost" onClick={() => void refreshCategories()} disabled={catBusy}>
+            重新读取
+          </button>
+          <button className="primary" onClick={() => void initCategoryFolders()} disabled={catBusy}>
+            初始化目录骨架
+          </button>
+        </CardHead>
+        <p className="hint">
+          首页输入框左侧的分类标签及其归档目录映射。修改只影响归类与归档位置，不改模型路由，也不移动已有文件。
+        </p>
+
+        {catError ? <div className="alert">分类设置：{catError}</div> : null}
+        {catNote ? <p className="hint">{catNote}</p> : null}
+        {catInit ? (
+          <div className="status-card">
+            {catInit.items.map((it) => (
+              <div className="status-row" key={it.key}>
+                <span className="k mono">{it.key}</span>
+                <span className="v">
+                  {it.path} · {it.created ? "本次新建" : "已存在，未改动"}
+                </span>
+              </div>
+            ))}
+          </div>
+        ) : null}
+
+        <div data-testid="thread-categories">
+          {categories === null ? (
+            <p className="hint">还没读到分类设置。</p>
+          ) : (
+            categories.map((c) => {
+              const draft = catDrafts[c.key] ?? { label: c.label, folder: "", vault: "" };
+              return (
+                <div key={c.key} className="status-card" style={{ marginBottom: 10 }}>
+                  <div className="status-row">
+                    <span className="k mono">
+                      {c.key}
+                      {c.builtin ? "" : " · 自定义"}
+                    </span>
+                    <span className="v">
+                      {c.resolved_dir
+                        ? "归档到 " + c.resolved_dir
+                        : c.resolve_error
+                          ? "目录不可用：" + c.resolve_error
+                          : "没设归档目录（不影响归类）"}
+                    </span>
+                  </div>
+                  <div className="field">
+                    <label className="field-label">显示名（只改名字，不改内部键与已有文件）</label>
+                    <input
+                      className="text-input"
+                      value={draft.label}
+                      maxLength={24}
+                      onChange={(e) =>
+                        setCatDrafts((prev) => ({
+                          ...prev,
+                          [c.key]: { ...draft, label: e.target.value },
+                        }))
+                      }
+                    />
+                  </div>
+                  <div className="field">
+                    <label className="field-label">
+                      成果根下的子文件夹（留空表示不映射；相对路径，不能写 .. 或绝对路径）
+                    </label>
+                    <input
+                      className="text-input"
+                      value={draft.folder}
+                      placeholder="例如 工作思考"
+                      onChange={(e) =>
+                        setCatDrafts((prev) => ({
+                          ...prev,
+                          [c.key]: { ...draft, folder: e.target.value },
+                        }))
+                      }
+                    />
+                  </div>
+                  <div className="field">
+                    <label className="field-label">
+                      Obsidian vault 绝对路径（可选；与上方二选一，填了以 vault 为准）
+                    </label>
+                    <input
+                      className="text-input"
+                      value={draft.vault}
+                      placeholder="/home/你/某个/vault"
+                      onChange={(e) =>
+                        setCatDrafts((prev) => ({
+                          ...prev,
+                          [c.key]: { ...draft, vault: e.target.value },
+                        }))
+                      }
+                    />
+                  </div>
+                  <div className="actions">
+                    <button
+                      className="primary"
+                      onClick={() => void saveCategory(c.key)}
+                      disabled={catBusy}
+                    >
+                      保存这一行
+                    </button>
+                    {c.builtin ? null : (
+                      <button
+                        className="ghost"
+                        onClick={() => void removeCategory(c.key, c.label)}
+                        disabled={catBusy}
+                      >
+                        删除这个自定义分类
+                      </button>
+                    )}
+                  </div>
+                </div>
+              );
+            })
+          )}
+        </div>
+
+        <details className="tech">
+          <summary>新增自定义对话分类</summary>
+          <div className="field">
+            <label className="field-label">新分类名（1–24 字）</label>
+            <input
+              className="text-input"
+              value={newCatLabel}
+              maxLength={24}
+              onChange={(e) => setNewCatLabel(e.target.value)}
+              placeholder="例如 学习笔记"
+            />
+          </div>
+          <div className="field">
+            <label className="field-label">归档子文件夹（可选，留空以后在分类行里补）</label>
+            <input
+              className="text-input"
+              value={newCatFolder}
+              onChange={(e) => setNewCatFolder(e.target.value)}
+              placeholder="例如 学习笔记"
+            />
+          </div>
+          <div className="actions">
+            <button className="primary" onClick={() => void addCategory()} disabled={catBusy}>
+              新增分类
+            </button>
+          </div>
+        </details>
       </section>
     </>
   );

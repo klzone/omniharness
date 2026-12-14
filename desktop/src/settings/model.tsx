@@ -9,6 +9,7 @@ export function ModelPage({ s }: { s: SettingsPageState }) {
     factsError,
     factsLoading,
     permissionBusy,
+    permissionNote,
     view,
     form,
     setForm,
@@ -24,25 +25,9 @@ export function ModelPage({ s }: { s: SettingsPageState }) {
     probeBusy,
     probeError,
     setProbeError,
-    categories,
-    catDrafts,
-    setCatDrafts,
-    catBusy,
-    catNote,
-    catError,
-    catInit,
-    newCatLabel,
-    setNewCatLabel,
-    newCatFolder,
-    setNewCatFolder,
     refreshAdmission,
     refreshModel,
     current,
-    refreshCategories,
-    saveCategory,
-    addCategory,
-    removeCategory,
-    initCategoryFolders,
     saveModel,
     probeConnection,
     probeAdvice,
@@ -56,6 +41,8 @@ export function ModelPage({ s }: { s: SettingsPageState }) {
     applyProbeModels,
     keyStatus,
     savedOverlay,
+    stopEngine,
+    reclaimOwner,
   } = s;
   return (
     <>
@@ -559,171 +546,26 @@ export function ModelPage({ s }: { s: SettingsPageState }) {
       </section>
 
       <section className="pane">
-        <CardHead
-          title="对话分类"
-          status={categories ? `${categories.length} 类（本机持久化）` : "读取中…"}
-        >
-          <button className="ghost" onClick={() => void refreshCategories()} disabled={catBusy}>
-            重新读取
-          </button>
-          <button className="primary" onClick={() => void initCategoryFolders()} disabled={catBusy}>
-            初始化目录骨架
+        <CardHead title="引擎运行控制" status="按需释放与回收">
+          <button className="ghost" onClick={() => void stopEngine()} disabled={permissionBusy}>
+            停止引擎释放内存
           </button>
         </CardHead>
         <p className="hint">
-          首页输入框左边的胶囊就是这里的分类。选一个只改变这段本机对话归到哪一类，
-          不改模型、不改路由，也不移动任何已有文件。声明里隐藏了某个场景时，对应的内置分类不再出现。
-          <strong>这份分类表属于当前 Profile：</strong>切到基础标准只剩「未分类」，
-          切回专业 Profile 时你的改名与新增分类会原样恢复（切走时自动回存到该 Profile）。
+          切换模型或长时间不用时，可手动停止后台引擎进程以释放内存；下次发起对话会自动拉起。
         </p>
-
-        {catError ? <div className="alert">分类设置：{catError}</div> : null}
-        {catNote ? <p className="hint">{catNote}</p> : null}
-        {catInit ? (
-          <div className="status-card">
-            {catInit.items.map((it) => (
-              <div className="status-row" key={it.key}>
-                <span className="k mono">{it.key}</span>
-                <span className="v">
-                  {it.path} · {it.created ? "本次新建" : "已存在，未改动"}
-                </span>
-              </div>
-            ))}
-          </div>
-        ) : null}
-
-        <div data-testid="thread-categories">
-          {categories === null ? (
-            <p className="hint">还没读到分类设置。</p>
-          ) : (
-            categories.map((c) => {
-              const draft = catDrafts[c.key] ?? { label: c.label, folder: "", vault: "" };
-              return (
-                <div key={c.key} className="status-card" style={{ marginBottom: 10 }}>
-                  <div className="status-row">
-                    <span className="k mono">
-                      {c.key}
-                      {c.builtin ? "" : " · 自定义"}
-                    </span>
-                    <span className="v">
-                      {c.resolved_dir
-                        ? "归档到 " + c.resolved_dir
-                        : c.resolve_error
-                          ? "目录不可用：" + c.resolve_error
-                          : "没设归档目录（不影响归类）"}
-                    </span>
-                  </div>
-                  <div className="field">
-                    <label className="field-label">显示名（只改名字，不改内部键与已有文件）</label>
-                    <input
-                      className="text-input"
-                      value={draft.label}
-                      maxLength={24}
-                      onChange={(e) =>
-                        setCatDrafts((prev) => ({
-                          ...prev,
-                          [c.key]: { ...draft, label: e.target.value },
-                        }))
-                      }
-                    />
-                  </div>
-                  <div className="field">
-                    <label className="field-label">
-                      成果根下的子文件夹（留空表示不映射；相对路径，不能写 .. 或绝对路径）
-                    </label>
-                    <input
-                      className="text-input"
-                      value={draft.folder}
-                      placeholder="例如 工作记录"
-                      onChange={(e) =>
-                        setCatDrafts((prev) => ({
-                          ...prev,
-                          [c.key]: { ...draft, folder: e.target.value },
-                        }))
-                      }
-                    />
-                  </div>
-                  <div className="field">
-                    <label className="field-label">
-                      Obsidian vault 绝对路径（可选；与左边二选一，填了以 vault 为准）
-                    </label>
-                    <input
-                      className="text-input"
-                      value={draft.vault}
-                      placeholder="/home/你/某个/vault"
-                      onChange={(e) =>
-                        setCatDrafts((prev) => ({
-                          ...prev,
-                          [c.key]: { ...draft, vault: e.target.value },
-                        }))
-                      }
-                    />
-                  </div>
-                  <div className="actions">
-                    <button
-                      className="primary"
-                      onClick={() => void saveCategory(c.key)}
-                      disabled={catBusy}
-                    >
-                      保存这一行
-                    </button>
-                    {c.builtin ? null : (
-                      <button
-                        className="ghost"
-                        onClick={() => void removeCategory(c.key, c.label)}
-                        disabled={catBusy}
-                      >
-                        删除这个自定义分类
-                      </button>
-                    )}
-                  </div>
-                </div>
-              );
-            })
-          )}
-        </div>
-
-        <div className="status-card">
+        <details className="tech">
+          <summary>多实例冲突回收（接管数据根）</summary>
           <p className="hint">
-            新增分类只进归类下拉与归档映射，不会自动出现在 Dock；三个业务场景入口仍由下面的声明决定。
+            如果启动时提示「另一个 OmniDesk 实例正在使用同一数据根」，确认旧窗口已关闭后，可点击下方按钮回收旧引擎登记。
           </p>
-          <div className="field">
-            <label className="field-label">新分类名（1–24 字）</label>
-            <input
-              className="text-input"
-              value={newCatLabel}
-              maxLength={24}
-              onChange={(e) => setNewCatLabel(e.target.value)}
-              placeholder="例如 学习笔记"
-            />
-          </div>
-          <div className="field">
-            <label className="field-label">归档子文件夹（可选，留空以后在分类行里补）</label>
-            <input
-              className="text-input"
-              value={newCatFolder}
-              onChange={(e) => setNewCatFolder(e.target.value)}
-              placeholder="例如 学习笔记"
-            />
-          </div>
           <div className="actions">
-            <button className="primary" onClick={() => void addCategory()} disabled={catBusy}>
-              新增分类
+            <button className="ghost" onClick={() => void reclaimOwner()} disabled={permissionBusy}>
+              接管数据根（回收上一个实例的引擎）
             </button>
           </div>
-        </div>
-        <p className="hint">
-          目录规则：成果子文件夹只能落在成果根内，vault 用绝对路径且不能是应用数据目录；
-          越界会被拒绝并在这里显示原因。「初始化目录骨架」只建缺失目录，已有目录与文件原样保留。
-        </p>
-
-        <CardHead
-          title="入口声明"
-          status="决定 Dock 显示哪些场景"
-        />
-        <p className="hint">
-          声明只管界面显示哪些入口、叫什么名字，不影响分类标签本身与内部场景键。
-        </p>
+        </details>
+        {permissionNote ? <p className="hint">{permissionNote}</p> : null}
       </section>
 
     </>
