@@ -1,5 +1,14 @@
 # 执行状态
 
+## 0.2.88：移动端来源与导出、本机导出打开与 python-docx 探测修复（2026-12-16）
+
+- **本机导出修复（file fact）：** `artifact_open.rs` 增加多允许根打开，`task_open_local_file` 同时允许成果目录与 `app/exports/写作`，解决导出后点「打开文件」报“只允许打开成果目录内的文件”。
+- **python-docx 探测（file fact）：** `export_engine.rs` 的 `python_has_docx` 与 office-docx 子进程自动注入 `runtime/python-vendor` 的 `PYTHONPATH`（优先 `OMNIDESK_PYTHON_VENDOR`，否则随包 `runtime/python-vendor`），避免本机只能回退 textutil 简化版。
+- **移动端（file fact）：** 来源搜索/上传/粘贴/批量加入/移除、来源正文注入 AI 搭档；DOCX/PDF 导出面板与 `gateway_export.py`；结果行改为显式 grid，渠道标签不换行；静态资源版本 `20261215b`。
+- **打包（file fact）：** `runtime-prune-packages.sh` 补执行权限并把调用条件改为 `-f`，避免 CI 漏掉约 485 MB 应裁剪依赖。
+- **验证（script，实际执行）：** `cargo test --lib --offline -- --test-threads=1` 1568 passed / 0 failed / 2 ignored（含 `artifact_open` 4/4 与 `bundled_python_vendor_makes_docx_importable`）；`npm run build` 通过；`npm test` 211/211；`python3 -m pytest tests -q` 487/487；`node --check desktop/web/app.js` 通过；真实导出「党委中心组学习体会」DOCX/PDF 均 `simplified=false`。
+- **未验证：** 桌面端真实窗口点击导出后「打开文件」尚未在安装包内走查；手机端导出下载链接尚未实机点击。
+
 ## 移动端写作来源与导出：搜索、上传、粘贴、来源注入与 DOCX/PDF（2026-12-15）
 
 - **改动（file fact）：** 新增 `engine/omnidesk_engine/gateway_materials.py`，把移动端来源写成桌面兼容的 `work/素材篮/<id>.md` 并挂到写作任务 `selected_material_ids`；`gateway_writing.py` 增加保留其余字段的 `set_selected_material_ids`；`web_gateway.py` 增加 `GET/POST /api/writing/tasks/<id>/sources` 与 `POST .../sources/remove`。移动端 `desktop/web/index.html`、`app.js`、`style.css` 增加「来源」面板：搜索全网/知识库/随记/任务、批量勾选加入、上传文本文件、粘贴正文、移除来源、基于来源开始写作。

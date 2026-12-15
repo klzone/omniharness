@@ -689,14 +689,15 @@ pub(crate) fn task_open_local_file(
     state: State<'_, SharedHost>,
     path: String,
 ) -> Result<serde_json::Value, String> {
-    let config_dir = {
+    let (config_dir, app_root) = {
         let host = state.lock().unwrap();
-        host.paths.config.clone()
+        (host.paths.config.clone(), host.paths.root.clone())
     };
     let eff = settings::effective_root(&config_dir)?;
     task_shell::assert_local_root_allowed(&eff.root)?;
     task_shell::assert_outside_repo(&eff.root)?;
-    let opened = artifact_open::open(&eff.root, &path)?;
+    let export_root = app_root.join("exports").join("写作");
+    let opened = artifact_open::open_in_roots(&[eff.root, export_root], &path)?;
     Ok(serde_json::json!({
         "ok": true,
         "opened": opened.display().to_string(),

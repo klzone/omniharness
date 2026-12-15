@@ -1346,7 +1346,14 @@ fn convert_docx(
             payload_path.to_string_lossy().to_string(),
             office_out.to_string_lossy().to_string(),
         ];
-        let office_ok = run_process(python, &args, tools.tool_timeout, None, None)
+        let office_ok = run_process_with_env(
+            python,
+            &args,
+            tools.tool_timeout,
+            None,
+            None,
+            &python_envs(),
+        )
             .map(|output| output.success)
             .unwrap_or(false);
         if office_ok
@@ -1875,9 +1882,36 @@ fn render_pdf_plain_text(title: &str, markdown: &str) -> String {
     out
 }
 
+/// 随包内置依赖目录。发布包在 app Resources/runtime 下，开发态在仓库 runtime 下。
+fn python_vendor_dir() -> Option<PathBuf> {
+    if let Some(raw) = std::env::var_os("OMNIDESK_PYTHON_VENDOR") {
+        let path = PathBuf::from(raw);
+        if path.is_dir() {
+            return Some(path);
+        }
+    }
+    crate::platform::repo_root()
+        .map(|root| root.join("runtime").join("python-vendor"))
+        .filter(|path| path.is_dir())
+}
+
+fn python_envs() -> Vec<(String, String)> {
+    let Some(vendor) = python_vendor_dir() else {
+        return Vec::new();
+    };
+    let separator = if cfg!(windows) { ";" } else { ":" };
+    let existing = std::env::var("PYTHONPATH").unwrap_or_default();
+    let mut value = vendor.display().to_string();
+    if !existing.trim().is_empty() {
+        value.push_str(separator);
+        value.push_str(&existing);
+    }
+    vec![("PYTHONPATH".to_string(), value)]
+}
+
 fn python_has_docx(python: &str) -> bool {
     let args = vec!["-c".to_string(), "import docx".to_string()];
-    run_process(python, &args, PROBE_TIMEOUT, None, None)
+    run_process_with_env(python, &args, PROBE_TIMEOUT, None, None, &python_envs())
         .map(|output| output.success)
         .unwrap_or(false)
 }
@@ -1900,6 +1934,17 @@ fn run_process(
     stdout_path: Option<&Path>,
     stderr_path: Option<&Path>,
 ) -> Result<ProcessOutput, String> {
+    run_process_with_env(program, args, timeout, stdout_path, stderr_path, &[])
+}
+
+fn run_process_with_env(
+    program: &str,
+    args: &[String],
+    timeout: Duration,
+    stdout_path: Option<&Path>,
+    stderr_path: Option<&Path>,
+    envs: &[(String, String)],
+) -> Result<ProcessOutput, String> {
     let temp = temp_dir("proc")?;
     let out_path = stdout_path
         .map(PathBuf::from)
@@ -1911,8 +1956,12 @@ fn run_process(
         .map_err(|e| format!("创建命令输出文件失败（{}）：{e}", out_path.display()))?;
     let stderr_file = File::create(&err_path)
         .map_err(|e| format!("创建命令错误文件失败（{}）：{e}", err_path.display()))?;
-    let mut child = Command::new(program)
-        .args(args)
+    let mut command = Command::new(program);
+    command.args(args);
+    for (key, value) in envs {
+        command.env(key, value);
+    }
+    let mut child = command
         .stdin(Stdio::null())
         .stdout(Stdio::from(stdout_file))
         .stderr(Stdio::from(stderr_file))
@@ -2073,6 +2122,18 @@ mod tests {
     use crate::writing_store::WritingTaskDraft;
 
     const NOW: f64 = 1_780_700_000.0;
+
+    #[test]
+    fn bundled_python_vendor_makes_docx_importable() {
+        if python_vendor_dir().is_none() {
+            return;
+        }
+        let candidate = if cfg!(windows) { "python" } else { "python3" };
+        if find_on_path(candidate).is_none() {
+            return;
+        }
+        assert!(python_has_docx(candidate), "随包 python-vendor 应让 {candidate} 可导入 docx");
+    }
 
     struct Fixture {
         base: PathBuf,

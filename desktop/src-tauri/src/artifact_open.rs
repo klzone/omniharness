@@ -53,6 +53,36 @@ pub fn open(root: &Path, requested: &str) -> Result<PathBuf, String> {
     })
 }
 
+/// 依次尝试多个允许根：成果目录与写作导出目录分开存放，打开时都按同一套
+/// 真实落点校验，成功即交给系统默认处理程序。
+pub fn open_in_roots(roots: &[PathBuf], requested: &str) -> Result<PathBuf, String> {
+    open_in_roots_with(roots, requested, |path| {
+        crate::platform::open_target(path)
+            .map_err(|e| format!("系统没有可用的打开程序（{}）。", e))
+    })
+}
+
+pub fn open_in_roots_with<F>(
+    roots: &[PathBuf],
+    requested: &str,
+    opener: F,
+) -> Result<PathBuf, String>
+where
+    F: FnOnce(&Path) -> Result<(), String>,
+{
+    let mut last_error: Option<String> = None;
+    for root in roots {
+        match resolve_inside(root, requested) {
+            Ok(path) => {
+                opener(&path)?;
+                return Ok(path);
+            }
+            Err(error) => last_error = Some(error),
+        }
+    }
+    Err(last_error.unwrap_or_else(|| "没有可用的成果目录。".to_string()))
+}
+
 
 /// 本轮时间窗内写入成果目录的文件（只读元数据，不读正文）。
 #[derive(Debug, Clone, PartialEq, serde::Serialize)]
@@ -281,5 +311,25 @@ mod tests {
         assert!(open_with(&root, "不存在.xlsx", &mut spy).is_err());
         assert!(!called);
         let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn opens_export_file_through_second_allowed_root() {
+        let artifact_root = temp_root("export-artifact");
+        let app_root = temp_root("export-app");
+        let export_root = app_root.join("exports").join("写作");
+        std::fs::create_dir_all(export_root.join("w-1")).unwrap();
+        let exported = export_root.join("w-1").join("稿件.docx");
+        std::fs::write(&exported, b"x").unwrap();
+        let opened = open_in_roots_with(
+            &[artifact_root.clone(), export_root.clone()],
+            &exported.display().to_string(),
+            |_| Ok(()),
+        )
+        .expect("写作导出目录应作为第二个允许根");
+        assert_eq!(opened, std::fs::canonicalize(&exported).unwrap());
+        assert!(open_in_roots_with(&[artifact_root.clone()], &exported.display().to_string(), |_| Ok(())).is_err());
+        let _ = std::fs::remove_dir_all(&artifact_root);
+        let _ = std::fs::remove_dir_all(&app_root);
     }
 }

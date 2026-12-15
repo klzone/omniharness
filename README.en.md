@@ -73,7 +73,7 @@ OmniDesk is not a generic chat app, and it is not a reskinned DSH client. It is 
 
 ## Status
 
-Current version: 0.2.87, still under active development. Product direction lives in [GOALS.md](GOALS.md); key architectural decisions in [docs/decisions.md](docs/decisions.md).
+Current version: 0.2.88, still under active development. Product direction lives in [GOALS.md](GOALS.md); key architectural decisions in [docs/decisions.md](docs/decisions.md).
 
 ## Install and run
 
