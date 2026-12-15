@@ -7,6 +7,7 @@
 - **界面参考（MCP 只读检索）：** 参考 Slapdash 的宽搜索框 + 结果列表、Linear 的紧凑浮层与标题优先行、Notion 的 Quick Find 入口。借鉴两点：结果浮层贴着搜索框展开，按来源标签区分；每行先给标题，再给路径与摘要，不在浮层里堆筛选器。
 - **搜索边界：** 搜索范围是配置的知识库根 `~/OmniDesk/库` 下的 Markdown/文本笔记，覆盖 `知识库/`、`inbox/`、`raw/`、`governance/`；不读取 DOCX/PDF 附件正文，不搜索工作记录、任务、项目与写作任务。
 - **验证（script，实际执行）：** `npm run build` 通过（447 modules，首屏 691.93 kB）；`npm test` 211/211；`cargo test --lib --offline -- --test-threads=1` 1566 passed / 0 failed / 2 ignored；`python3 -m pytest tests -q` 483/483；`cargo check --bins --offline` 0 warning；`git diff --check` 通过。
+- **发布（file fact）：** Release run 49420152197 全绿（test / macos / windows / publish），v0.2.87 含 universal dmg（294,351,532 字节）、x64 exe（55,434,698 字节）与 SHA256SUMS。
 - **未验证：** 未在真实 Tauri 窗口走查写作导入与搜索结果点击；未测超大知识库下的实际检索耗时。
 
 ## 0.2.86：工作记录入口清理、死代码清理与数据文档收口（2026-12-14）
