@@ -5,7 +5,7 @@
   - [docs/AUDIT_REPORT_0.2.77.md](AUDIT_REPORT_0.2.77.md)（全仓技术审计报告）
   - [docs/PROJECT_ASSET_LEDGER.md](PROJECT_ASSET_LEDGER.md)（六张持续维护资产台账）
   - [docs/OD-WT-900-WRITING-STUDIO-REDESIGN.md](OD-WT-900-WRITING-STUDIO-REDESIGN.md)（文案写作「书房与共创态」体验重构专项任务书）
-- **执行方式**：严格遵循 `AGENTS.md`（主 Agent 统筹 + `OpenDesign/deepseek-v4.1-flash-eco` 高思考执行；分阶段、分批次独立提交，每批可回滚）。
+- **执行方式**：严格遵循 `AGENTS.md`（主 Agent 统筹 + `OpenKodo/deepseek-v4.1-flash-1214` 高思考执行；分阶段、分批次独立提交，每批可回滚）。
 - **硬边界（不可违反）**：
   1. 绝不修改 `runtime/` 下 DSH Runtime 核心代码。
   2. 绝不触碰用户实机数据（`~/OmniDesk/`、`用户成果/` 等）；所有测试只使用 `/tmp` 隔离根与合成数据。

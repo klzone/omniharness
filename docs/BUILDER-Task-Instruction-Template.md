@@ -1,7 +1,7 @@
 # 子代理任务指令模板
 
 > 用途：主 Agent 向执行子 Agent 派工时使用。简单任务可直接给一段自包含指令；需要明确边界、跨文件改动或独立验证时使用本模板。
-> 默认模型：OpenDesign/deepseek-v4.1-flash-eco，思考等级 High。仅当 Eco 出现明确能力瓶颈时升级到 OpenDesign/deepseek-v4.1-flash，思考等级 High。
+> 执行模型：OpenKodo/deepseek-v4.1-flash-1214，思考等级 High。所有执行子 Agent 统一使用该模型。
 
 ## 必备信息
 

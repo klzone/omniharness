@@ -14,6 +14,7 @@
 ## 正在做的事
 
 - 0.2.88 发布验证与推送：Rust 全量单测、前端构建/单测、Python 全量测试、Gateway 静态探针与 Release 工作流。
+- 子 Agent 执行模型已统一为 `OpenKodo/deepseek-v4.1-flash-1214`（High），同步到 `~/.codex/config.toml` 与 `AGENTS.md`。
 
 ## 数据落点速查
 

@@ -13,8 +13,7 @@
 
 - 采用单主 Agent 持续指挥、按需调度子 Agent 的模式。不再使用固定双会话，不再区分独立的规划、实施、审核会话。
 - 主 Agent：OpenDesign/glm-5.3-flash，思考等级 High。负责需求理解、关键技术决策、任务规划、子 Agent 调度、疑难处理、关键审核与最终验收。
-- 默认执行 Agent：OpenKodo/deepseek-v4.1-flash-1017，思考等级 High。承担代码调查、功能开发、多文件修改、Bug 修复、重构、性能优化、文档、测试、Git 检查、Commit 与 Push。
-- 升级执行 Agent：OpenDesign/deepseek-v4.1-flash，思考等级 High。仅在默认执行 Agent 出现明确能力瓶颈时使用。
+- 执行子 Agent：OpenKodo/deepseek-v4.1-flash-1214，思考等级 High。承担代码调查、功能开发、多文件修改、Bug 修复、重构、性能优化、文档、测试、Git 检查、Commit 与 Push。所有执行子 Agent 统一使用此模型。
 - 模型配置以 Codex 当前配置为准。当前会话由哪个模型承载不影响本规则的执行方式。
 
 ## 8 条长期原则
@@ -30,12 +29,12 @@
 
 ## 子 Agent 调度
 
-- Eco 优先执行。只要工作可以由 Eco 完成，就优先委派，不因任务简单而让主 Agent 直接执行。
-- 优先用一个 Eco Agent 完成完整任务。只有多个任务相互独立且并行确有收益时，才启动多个 Agent。
+- 执行子 Agent 优先执行。只要工作可以由执行子 Agent 完成，就优先委派，不因任务简单而让主 Agent 直接执行。
+- 优先用一个执行子 Agent 完成完整任务。只有多个任务相互独立且并行确有收益时，才启动多个 Agent。
 - 并行任务使用互不重叠的写入范围。禁止多个 Agent 重复调查相同代码、重复修改相同文件或输出大量无价值报告。
-- 主 Agent 保留需求判断、关键决策、关键审核、最终验收和当前关键路径上的即时阻塞处理；其余执行工作尽量交给 Eco。
-- 委派时显式指定 model=OpenKodo/deepseek-v4.1-flash-1017 与 reasoning_effort=high。仅在升级时改为 OpenDesign/deepseek-v4.1-flash。
-- Eco 失败时先判断原因。属于实施问题，优先让 Eco 修正；属于明确能力瓶颈，再升级 DeepSeek Flash；升级只针对困难环节，不重做已完成工作；复杂问题由主 Agent 决策。
+- 主 Agent 保留需求判断、关键决策、关键审核、最终验收和当前关键路径上的即时阻塞处理；其余执行工作尽量交给执行子 Agent。
+- 委派时显式指定 model=OpenKodo/deepseek-v4.1-flash-1214 与 reasoning_effort=high，所有执行子 Agent 统一使用该模型。
+- 执行子 Agent 失败时先判断原因。属于实施问题，优先让同一执行子 Agent 修正；确属能力瓶颈时由主 Agent 决策处理方式，只针对困难环节调整，不重做已完成工作；复杂问题由主 Agent 决策。
 
 ## 工作循环
 
