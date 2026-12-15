@@ -33,7 +33,7 @@ prune() {
 
 say "裁剪 $RUNTIME 中的非运行时文件…"
 prune "$RUNTIME"
-if [ -x "$SCRIPT_DIR/runtime-prune-packages.sh" ]; then
+if [ -f "$SCRIPT_DIR/runtime-prune-packages.sh" ]; then
   say "裁剪第一批/第二批未使用插件包…"
   bash "$SCRIPT_DIR/runtime-prune-packages.sh" "$RUNTIME" >&2
 fi
