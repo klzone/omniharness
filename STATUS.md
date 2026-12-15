@@ -7,6 +7,7 @@
 - **移动端（file fact）：** 来源搜索/上传/粘贴/批量加入/移除、来源正文注入 AI 搭档；DOCX/PDF 导出面板与 `gateway_export.py`；结果行改为显式 grid，渠道标签不换行；静态资源版本 `20261215b`。
 - **打包（file fact）：** `runtime-prune-packages.sh` 补执行权限并把调用条件改为 `-f`，避免 CI 漏掉约 485 MB 应裁剪依赖。
 - **验证（script，实际执行）：** `cargo test --lib --offline -- --test-threads=1` 1568 passed / 0 failed / 2 ignored（含 `artifact_open` 4/4 与 `bundled_python_vendor_makes_docx_importable`）；`npm run build` 通过；`npm test` 211/211；`python3 -m pytest tests -q` 487/487；`node --check desktop/web/app.js` 通过；真实导出「党委中心组学习体会」DOCX/PDF 均 `simplified=false`。
+- **发布（file fact）：** Release run 49601702403 全绿（test / macos / windows / publish），v0.2.88 含 universal dmg（128,458,599 字节）与 x64 exe（55,440,629 字节）；首次 run 49586622632 因后续 docs 提交触发更高优先级 run 被并发策略取消。
 - **未验证：** 桌面端真实窗口点击导出后「打开文件」尚未在安装包内走查；手机端导出下载链接尚未实机点击。
 
 ## 移动端写作来源与导出：搜索、上传、粘贴、来源注入与 DOCX/PDF（2026-12-15）
