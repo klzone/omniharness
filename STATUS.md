@@ -1,11 +1,13 @@
 # 执行状态
 
-## 移动端写作来源：搜索、上传、粘贴与来源正文注入（2026-12-15）
+## 移动端写作来源与导出：搜索、上传、粘贴、来源注入与 DOCX/PDF（2026-12-15）
 
 - **改动（file fact）：** 新增 `engine/omnidesk_engine/gateway_materials.py`，把移动端来源写成桌面兼容的 `work/素材篮/<id>.md` 并挂到写作任务 `selected_material_ids`；`gateway_writing.py` 增加保留其余字段的 `set_selected_material_ids`；`web_gateway.py` 增加 `GET/POST /api/writing/tasks/<id>/sources` 与 `POST .../sources/remove`。移动端 `desktop/web/index.html`、`app.js`、`style.css` 增加「来源」面板：搜索全网/知识库/随记/任务、批量勾选加入、上传文本文件、粘贴正文、移除来源、基于来源开始写作。
 - **提示词（file fact）：** 移动端 AI 搭档现在会把已选来源正文附在提示词后，单条最多 12k 字、总量最多 60k 字；当前章节上限从 4k 提到 12k，选中片段从 2k 提到 4k。
-- **验证（script，实际执行）：** `python3 -m pytest tests -q` 486/486；`tests/gateway/test_writing_api.py` 14/14（含真实 HTTP 来源增删流程）；`node --check desktop/web/app.js` 通过；本机 Gateway 已重启并实测 `/`、`/app.js` 返回 200。
-- **未验证：** 未在真实手机浏览器逐步点击来源搜索、上传、批量加入和 AI 写作；移动端没有 DOCX/PDF 正文解析，只支持文本文件与粘贴。
+- **验证（script，实际执行）：** `python3 -m pytest tests -q` 487/487；`tests/gateway/test_writing_api.py` 15/15（含真实 HTTP 来源增删与 DOCX/PDF 导出测试）；`node --check desktop/web/app.js` 通过；本机 Gateway 已重启并实测 `/`、`/app.js` 返回 200；静态资源版本为 `20261215b`。
+- **导出（file fact）：** 新增 `gateway_export.py` 与 `POST /api/writing/tasks/<id>/export`，DOCX 走桌面同款 python-docx 脚本（textutil 兜底），PDF 走 LibreOffice headless（cupsfilter 纯文本兜底）；移动端「导出」改为生成面板，不再直接跳到文件页。
+- **真实导出（script）：** 用正在写的「党委中心组学习体会-这几个字原来我读成了排序」（`w-1797327635-93578-0`）实际生成 `app/exports/写作/w-1797327635-93578-0/` 下 DOCX 40,444 字节、PDF 37,841 字节，`simplified=false`。
+- **未验证：** 未在真实手机浏览器点击导出按钮与下载链接；移动端没有 DOCX/PDF 正文解析，只支持文本文件与粘贴。
 
 ## 0.2.87：写作导入重构 + 首页知识库搜索（2026-12-15）
 

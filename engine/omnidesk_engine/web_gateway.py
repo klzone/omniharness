@@ -65,7 +65,7 @@ from .gateway_kb import (
     vault_read,
     vault_search,
 )
-from . import gateway_materials, gateway_writing
+from . import gateway_export, gateway_materials, gateway_writing
 from . import gateway_websearch
 from .gateway_tasks import (
     TaskStoreError,
@@ -1170,6 +1170,8 @@ def resolve_route(segments: list[str]) -> Optional[_Route]:
             return _Route("writing-delete", frozenset({"POST"}), {"writing_id": writing_id})
         if segments[4] == "sources":
             return _Route("writing-sources", frozenset({"GET", "POST"}), {"writing_id": writing_id})
+        if segments[4] == "export":
+            return _Route("writing-export", frozenset({"POST"}), {"writing_id": writing_id})
         return None
     if len(segments) == 6 and segments[0] == "api" and segments[1] == "writing" and segments[2] == "tasks":
         writing_id = segments[3]
@@ -1819,6 +1821,32 @@ class GatewayRequestHandler(BaseHTTPRequestHandler):
                     ),
                 )
                 return
+            if kind == "writing-export":
+                app_root = self._app_root()
+                if app_root is None:
+                    raise GatewayError(400, "invalid_argument", "应用数据根未配置")
+                detail = gateway_writing.task_detail(root, writing_id)
+                task = detail.get("task") or {}
+                gate_gateway_write_fields(
+                    self.app.config,
+                    [task.get("title")]
+                    + [
+                        section.get("content")
+                        for section in (detail.get("sections") or [])
+                        if isinstance(section, dict)
+                    ],
+                )
+                self._send_json(
+                    200,
+                    gateway_export.export_writing(
+                        root,
+                        app_root,
+                        writing_id,
+                        str(body.get("format") or ""),
+                        time.time(),
+                    ),
+                )
+                return
             if kind == "writing-assistant":
                 if self.command == "GET":
                     self._send_json(200, gateway_writing.list_assistant_messages(root, writing_id))
@@ -1836,6 +1864,8 @@ class GatewayRequestHandler(BaseHTTPRequestHandler):
         except (gateway_writing.WritingStoreError, ValueError) as exc:
             raise GatewayError(400, "invalid_argument", str(exc))
         except gateway_materials.MaterialError as exc:
+            raise GatewayError(400, "invalid_argument", str(exc))
+        except gateway_export.ExportError as exc:
             raise GatewayError(400, "invalid_argument", str(exc))
         except FileNotFoundError as exc:
             raise GatewayError(404, "NOT_FOUND", str(exc))

@@ -4,7 +4,7 @@ from pathlib import Path
 
 import pytest
 
-from omnidesk_engine import gateway_materials, gateway_writing, gateway_websearch
+from omnidesk_engine import gateway_export, gateway_materials, gateway_writing, gateway_websearch
 from omnidesk_engine.web_gateway import resolve_route
 from .conftest import launch, make_config
 
@@ -159,6 +159,34 @@ def test_writing_sources_reject_empty_body(tmp_path: Path) -> None:
     assert result["failed"]
 
 
+def test_writing_export_docx_and_pdf(tmp_path: Path) -> None:
+    writing_root = tmp_path / "写作"
+    app_root = tmp_path / "app"
+    detail = gateway_writing.quick_start(
+        writing_root,
+        {"seed_text": "导出测试", "title": "导出测试材料"},
+        now=1_780_600_000.0,
+    )
+    writing_id = detail["task"]["writing_id"]
+    gateway_writing.save_draft(
+        writing_root,
+        writing_id,
+        {"base_version": 1, "sections": [{"section_no": 1, "content": "第一段导出正文。\n\n第二段导出正文。"}]},
+    )
+    docx = gateway_export.export_writing(
+        writing_root, app_root, writing_id, "docx", now=1_780_600_100.0
+    )
+    docx_path = app_root / "exports" / "写作" / docx["rel_path"]
+    assert docx_path.is_file() and docx_path.stat().st_size > 0
+    assert docx_path.suffix == ".docx"
+    pdf = gateway_export.export_writing(
+        writing_root, app_root, writing_id, "pdf", now=1_780_600_200.0
+    )
+    pdf_path = app_root / "exports" / "写作" / pdf["rel_path"]
+    assert pdf_path.is_file() and pdf_path.stat().st_size > 0
+    assert pdf_path.suffix == ".pdf"
+
+
 def test_list_tasks_has_preview_and_words(tmp_path: Path) -> None:
     detail = gateway_writing.quick_start(tmp_path / "写作", {}, now=1_780_600_000.0)
     writing_id = detail["task"]["writing_id"]
@@ -212,6 +240,8 @@ def test_writing_routes_resolve() -> None:
     assert route is not None and route.kind == "writing-sources"
     route = resolve_route(["api", "writing", "tasks", "w-1-2-3", "sources", "remove"])
     assert route is not None and route.kind == "writing-source-remove"
+    route = resolve_route(["api", "writing", "tasks", "w-1-2-3", "export"])
+    assert route is not None and route.kind == "writing-export"
     assert resolve_route(["api", "writing", "search"]).kind == "writing-search"
     assert resolve_route(["api", "writing", "tasks", "../escape"]) is None
 

@@ -4,8 +4,8 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>OmniDesk 远程工作台</title>
-  <link rel="stylesheet" href="/style.css?v=20261215a">
-  <script src="/app.js?v=20261215a" defer></script>
+  <link rel="stylesheet" href="/style.css?v=20261215b">
+  <script src="/app.js?v=20261215b" defer></script>
 </head>
 <body>
   <!-- 启动过渡视图：等待 /api/auth/csrf 确认身份，避免公网通道闪现或误停在 Token 表单 -->
@@ -358,6 +358,27 @@
                   <button id="writing-sources-write" class="btn-accent" type="button" disabled>基于来源开始写作</button>
                 </div>
                 <input id="writing-sources-file" type="file" multiple hidden accept=".md,.txt,.csv,.json,.html,.htm" />
+              </section>
+            </div>
+
+            <div id="writing-export-layer" class="wa-layer" hidden>
+              <button id="writing-export-mask" class="wa-mask" type="button" aria-label="收起导出"></button>
+              <section class="wa-sheet wexport-sheet" role="dialog" aria-modal="true" aria-label="导出写作">
+                <header class="wa-head">
+                  <span class="wa-title">导出</span>
+                  <button id="writing-export-close" class="quiet" type="button">收起</button>
+                </header>
+                <p class="hint">导出文件会保存到「已导出文件」，可在手机上直接下载。</p>
+                <div class="wexport-actions">
+                  <button id="writing-export-docx" class="btn-accent" type="button">Word (.docx)</button>
+                  <button id="writing-export-pdf" class="btn-accent" type="button">PDF</button>
+                </div>
+                <div id="writing-export-status" class="hint" role="status"></div>
+                <div id="writing-export-result" class="wexport-result" hidden>
+                  <div id="writing-export-name" class="wexport-name"></div>
+                  <a id="writing-export-download" class="btn-accent wexport-download" href="#" download>下载文件</a>
+                  <button id="writing-export-files" class="quiet" type="button">打开已导出文件</button>
+                </div>
               </section>
             </div>
           </div>

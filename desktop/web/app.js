@@ -59,6 +59,7 @@
     writingSourcesFor: null,
     writingSourceResults: [],
     writingSourceSearchOpen: false,
+    writingExportBusy: false,
     models: [],
     profiles: null,
     profileCurrent: "",
@@ -1851,6 +1852,66 @@
     var search = $("files-search-input");
     if (search) search.value = "";
     applyFileFilter();
+  }
+
+  function openWritingExport() {
+    var detail = state.writingDetail;
+    if (!detail || !detail.task) { showToast("先打开一篇稿子", "error"); return; }
+    closeWritingAssistant();
+    closeWritingSources();
+    var layer = $("writing-export-layer");
+    if (layer) layer.hidden = false;
+    var status = $("writing-export-status");
+    if (status) { status.textContent = ""; status.className = "hint"; }
+    var result = $("writing-export-result");
+    if (result) result.hidden = true;
+  }
+
+  function closeWritingExport() {
+    var layer = $("writing-export-layer");
+    if (layer) layer.hidden = true;
+  }
+
+  async function exportWritingTask(format) {
+    var detail = state.writingDetail;
+    if (!detail || !detail.task || state.writingExportBusy) return;
+    var label = format === "pdf" ? "PDF" : "Word";
+    var status = $("writing-export-status");
+    var result = $("writing-export-result");
+    var docxButton = $("writing-export-docx");
+    var pdfButton = $("writing-export-pdf");
+    state.writingExportBusy = true;
+    if (docxButton) docxButton.disabled = true;
+    if (pdfButton) pdfButton.disabled = true;
+    if (result) result.hidden = true;
+    if (status) { status.textContent = "正在生成 " + label + "…"; status.className = "hint"; }
+    try {
+      var data = await request(
+        "POST",
+        "/api/writing/tasks/" + encodeURIComponent(detail.task.writing_id) + "/export",
+        { format: format }
+      );
+      var name = $("writing-export-name");
+      var link = $("writing-export-download");
+      if (name) name.textContent = data.file_name || (label + " 文件");
+      if (link) {
+        link.href = data.download_url || "#";
+        link.setAttribute("download", data.file_name || "");
+      }
+      if (result) result.hidden = false;
+      if (status) {
+        status.textContent = "已生成 " + (data.file_name || label) + (data.simplified ? "（简化版）" : "");
+        status.className = "hint";
+      }
+      state.filesLoaded = false;
+      showToast("已生成 " + (data.file_name || label));
+    } catch (error) {
+      if (status) { status.textContent = "导出失败：" + error.message; status.className = "hint error"; }
+    } finally {
+      state.writingExportBusy = false;
+      if (docxButton) docxButton.disabled = false;
+      if (pdfButton) pdfButton.disabled = false;
+    }
   }
 
   async function pickWorkRecordForWriting() {
@@ -3896,11 +3957,18 @@
       if (event.key === "Escape" && state.writingAssistant.open) closeWritingAssistant();
       var sources = $("writing-sources");
       if (event.key === "Escape" && sources && !sources.hidden) closeWritingSources();
+      var exportLayer = $("writing-export-layer");
+      if (event.key === "Escape" && exportLayer && !exportLayer.hidden) closeWritingExport();
     });
     on("writing-exports-link", "click", showWritingExports);
-    on("writing-export-button", "click", function () {
+    on("writing-export-button", "click", openWritingExport);
+    on("writing-export-close", "click", closeWritingExport);
+    on("writing-export-mask", "click", closeWritingExport);
+    on("writing-export-docx", "click", function () { exportWritingTask("docx"); });
+    on("writing-export-pdf", "click", function () { exportWritingTask("pdf"); });
+    on("writing-export-files", "click", function () {
+      closeWritingExport();
       showWritingExports();
-      showToast("手机可下载已导出的文件；Word/PDF 生成请在桌面端完成。");
     });
     on("writing-delete-button", "click", function () {
       var detail = state.writingDetail;
