@@ -258,6 +258,97 @@ def _rewrite_task(
     return rebuilt
 
 
+def _replace_frontmatter_list(front: str, key: str, values: list[str]) -> str:
+    lines = front.split("\n")
+    output: list[str] = []
+    skipping = False
+    found = False
+    for line in lines:
+        if line.startswith(key + ":"):
+            found = True
+            if values:
+                output.append(key + ":")
+                output.extend("  - " + _yaml(value) for value in values)
+            else:
+                output.append(key + ": []")
+            skipping = True
+            continue
+        if skipping:
+            if line.startswith("  - "):
+                continue
+            skipping = False
+        output.append(line)
+    if not found:
+        if values:
+            output.append(key + ":")
+            output.extend("  - " + _yaml(value) for value in values)
+        else:
+            output.append(key + ": []")
+    return "\n".join(output)
+
+
+def _replace_frontmatter_scalar(front: str, key: str, value: str) -> str:
+    lines = front.split("\n")
+    found = False
+    for index, line in enumerate(lines):
+        if line.startswith(key + ":"):
+            lines[index] = key + ": " + value
+            found = True
+            break
+    if not found:
+        lines.append(key + ": " + value)
+    return "\n".join(lines)
+
+
+def _append_status_record(body: str, record: str) -> str:
+    lines = body.split("\n") if body else []
+    try:
+        start = lines.index("## 状态记录")
+    except ValueError:
+        lines.extend(["", "## 状态记录", ""])
+        start = len(lines) - 2
+    insert_at = start + 1
+    for index in range(start + 1, len(lines)):
+        if lines[index].strip().startswith("- "):
+            insert_at = index + 1
+        elif lines[index].startswith("## "):
+            break
+    lines.insert(insert_at, record)
+    return "\n".join(lines).rstrip("\n")
+
+
+def set_selected_material_ids(
+    root: Path,
+    writing_id: str,
+    material_ids: list[str],
+    now: float,
+    reason: str = "",
+) -> dict[str, Any]:
+    """更新写作任务的已选素材，保留其余 frontmatter 与状态记录。"""
+    writing_id = _assert_id(writing_id)
+    seen: set[str] = set()
+    normalized: list[str] = []
+    for value in material_ids:
+        material_id = str(value or "").strip()
+        if not material_id or material_id in seen:
+            continue
+        if not re.match(r"^[A-Za-z0-9_-]{1,200}$", material_id):
+            raise WritingStoreError("素材编号不合法：" + material_id)
+        seen.add(material_id)
+        normalized.append(material_id)
+    raw = _read_text(_task_path(root, writing_id), "写作任务")
+    front, body = _split_frontmatter(raw)
+    at = utc_iso8601(now)
+    front = _replace_frontmatter_list(front, "selected_material_ids", normalized)
+    front = _replace_frontmatter_scalar(front, "updated_at", _yaml(at))
+    if reason.strip():
+        body = _append_status_record(body, "- %s | 编辑 | %s" % (at, reason.strip()))
+    rebuilt = "---\n" + front + "\n---\n\n" + body.strip("\n") + "\n"
+    write_replace_atomically(_task_path(root, writing_id), rebuilt.encode("utf-8"))
+    fields, _body, _raw = read_task(root, writing_id)
+    return {"selected_material_ids": normalized, "updated_at": fields.get("updated_at")}
+
+
 def read_task(root: Path, writing_id: str) -> tuple[dict[str, Any], str, str]:
     writing_id = _assert_id(writing_id)
     raw = _read_text(_task_path(root, writing_id), "写作任务")

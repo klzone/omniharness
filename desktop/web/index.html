@@ -276,6 +276,7 @@
               <button id="writing-mode-chip" class="chip" type="button">轻写作</button>
               <select id="writing-chapters" class="session-category-select" aria-label="章节" hidden></select>
               <span id="writing-words" class="view-meta">0 字</span>
+              <button id="writing-sources-button" class="ghost sm" type="button">来源 <span id="writing-sources-count" class="count">0</span></button>
               <button id="writing-ai-button" class="ghost sm" type="button">AI 搭档</button>
               <button id="writing-export-button" class="ghost sm" type="button">导出</button>
               <button id="writing-delete-button" class="danger sm" type="button" hidden>删除</button>
@@ -315,6 +316,48 @@
                     <button id="writing-assistant-send" class="btn-accent wa-send" type="submit">发送</button>
                   </div>
                 </form>
+              </section>
+            </div>
+
+            <div id="writing-sources" class="wa-layer" hidden>
+              <button id="writing-sources-mask" class="wa-mask" type="button" aria-label="收起来源"></button>
+              <section class="wa-sheet wsrc-sheet" role="dialog" aria-modal="true" aria-label="写作来源">
+                <header class="wa-head">
+                  <span class="wa-title">本稿来源</span>
+                  <span id="writing-sources-summary" class="hint"></span>
+                  <button id="writing-sources-close" class="quiet" type="button">收起</button>
+                </header>
+                <div id="writing-sources-list" class="wsrc-list"></div>
+                <div class="wsrc-actions">
+                  <button id="writing-sources-search-toggle" class="btn-accent" type="button">搜索来源</button>
+                  <button id="writing-sources-upload" class="quiet" type="button">上传文件</button>
+                  <button id="writing-sources-paste-toggle" class="quiet" type="button">粘贴文本</button>
+                </div>
+                <div id="writing-sources-search" class="wsrc-panel" hidden>
+                  <div class="wsrc-search-row">
+                    <input id="writing-sources-query" type="search" placeholder="输入主题、关键词或链接" autocomplete="off" />
+                    <button id="writing-sources-search-run" class="btn-accent" type="button">搜索</button>
+                  </div>
+                  <div class="wsrc-channels">
+                    <label><input type="checkbox" data-wsrc-channel="web" checked /> 全网</label>
+                    <label><input type="checkbox" data-wsrc-channel="knowledge" checked /> 知识库</label>
+                    <label><input type="checkbox" data-wsrc-channel="work" checked /> 随记</label>
+                    <label><input type="checkbox" data-wsrc-channel="task" /> 任务</label>
+                  </div>
+                  <div id="writing-sources-search-status" class="hint"></div>
+                  <div id="writing-sources-results" class="wsrc-results"></div>
+                  <button id="writing-sources-adopt" class="btn-accent" type="button" disabled>加入所选来源</button>
+                </div>
+                <div id="writing-sources-paste" class="wsrc-panel" hidden>
+                  <input id="writing-sources-paste-title" type="text" placeholder="来源标题（可留空）" />
+                  <textarea id="writing-sources-paste-body" rows="4" placeholder="粘贴正文…"></textarea>
+                  <button id="writing-sources-paste-add" class="btn-accent" type="button">加入来源</button>
+                </div>
+                <div id="writing-sources-status" class="hint" role="status"></div>
+                <div class="wsrc-footer">
+                  <button id="writing-sources-write" class="btn-accent" type="button" disabled>基于来源开始写作</button>
+                </div>
+                <input id="writing-sources-file" type="file" multiple hidden accept=".md,.txt,.csv,.json,.html,.htm" />
               </section>
             </div>
           </div>

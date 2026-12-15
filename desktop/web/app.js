@@ -54,6 +54,11 @@
       raf: null,
       writingId: null
     },
+    writingSources: [],
+    writingSourcesBusy: false,
+    writingSourcesFor: null,
+    writingSourceResults: [],
+    writingSourceSearchOpen: false,
     models: [],
     profiles: null,
     profileCurrent: "",
@@ -1723,6 +1728,11 @@
       if (state.writingAssistant.writingId && state.writingAssistant.writingId !== writingId) {
         resetWritingAssistant();
       }
+      if (state.writingSourcesFor && state.writingSourcesFor !== writingId) {
+        state.writingSources = [];
+        state.writingSourcesFor = null;
+        closeWritingSources();
+      }
       state.writingDetail = detail;
       state.writingSectionNo = detail.sections && detail.sections[0] ? detail.sections[0].section_no : 1;
       state.writingMode = detail.task.quick_start ? "light" : "formal";
@@ -1730,6 +1740,7 @@
       state.writingConflict = Boolean(detail.has_conflict);
       renderWritingEditor();
       if (!state.writingAssistant.busy) void loadWritingAssistantHistory();
+      void loadWritingSources(true);
     } catch (error) {
       if (error.status !== 401) showToast("打开稿件失败：" + error.message, "error");
     }
@@ -1738,6 +1749,7 @@
   async function showWritingEntry() {
     await flushWritingSave();
     resetWritingAssistant();
+    resetWritingSources();
     state.writingDetail = null;
     state.writingSectionNo = null;
     state.writingDirty = false;
@@ -2088,15 +2100,417 @@
     if (detail && detail.task && detail.task.requirements) {
       chunks.push("作者最初的想法：" + String(detail.task.requirements).slice(0, 600));
     }
-    chunks.push("当前正文：\n" + (body ? body.slice(0, 4000) : "（还没有正文）"));
+    chunks.push("当前正文：\n" + (body ? body.slice(0, 12000) : "（还没有正文）"));
     if (selection) {
-      chunks.push("作者选中的片段（只改这一段，保持其余不动）：\n" + selection.text.slice(0, 2000));
+      chunks.push("作者选中的片段（只改这一段，保持其余不动）：\n" + selection.text.slice(0, 4000));
     }
     chunks.push("作者的请求：" + userText);
     chunks.push(
-      "输出要求：直接给出可用的中文正文或具体改法，不要解释你的思考过程；保持作者原有语气；不确定的事实要标明，不要编造。"
+      "输出要求：直接给出可用的中文正文或具体改法，不要解释你的思考过程；保持作者原有语气；优先使用下方「本稿已选来源正文」，不确定的事实要标明，不要编造。"
     );
     return chunks.join("\n\n");
+  }
+
+  function writingSourceLabel(type) {
+    if (type === "knowledge") return "知识库";
+    if (type === "work_record") return "随记";
+    if (type === "task") return "任务";
+    if (type === "project") return "项目";
+    return "用户";
+  }
+
+  function writingSourceChannelLabel(channel) {
+    if (channel === "knowledge") return "知识库";
+    if (channel === "work") return "随记";
+    if (channel === "task") return "任务";
+    return "全网";
+  }
+
+  function writingSourcesContext() {
+    var sources = state.writingSources || [];
+    if (!sources.length) return "";
+    var limit = 60000;
+    var perSource = 12000;
+    var used = 0;
+    var blocks = [];
+    var truncated = false;
+    sources.forEach(function (source, index) {
+      var body = String(source.content || "").trim();
+      if (!body) return;
+      var block = "### [S" + (index + 1) + "] " + (source.title || "未命名来源") +
+        "（" + writingSourceLabel(source.source_type) + " · " + (source.source_location || "来源未知") + "）\n" +
+        body.slice(0, perSource);
+      if (used + block.length > limit) {
+        truncated = true;
+        return;
+      }
+      blocks.push(block);
+      used += block.length;
+    });
+    if (!blocks.length) return "";
+    return "【本稿已选来源正文】\n" + blocks.join("\n\n") +
+      (truncated ? "\n\n（来源较多，已按移动端上下文预算截断。）" : "");
+  }
+
+  function renderWritingSources() {
+    var list = $("writing-sources-list");
+    var count = $("writing-sources-count");
+    var summary = $("writing-sources-summary");
+    var write = $("writing-sources-write");
+    var sources = state.writingSources || [];
+    if (count) count.textContent = String(sources.length);
+    if (summary) summary.textContent = sources.length ? sources.length + " 份" : "还没有来源";
+    if (write) write.disabled = state.writingSourcesBusy || sources.length === 0;
+    if (!list) return;
+    list.textContent = "";
+    if (!sources.length) {
+      list.appendChild(el("p", "wsrc-empty", "从搜索、上传或粘贴加入来源；AI 搭档会读到这些正文。"));
+      return;
+    }
+    sources.forEach(function (source) {
+      var item = el("div", "wsrc-item");
+      var main = el("div", "wsrc-item-main");
+      main.appendChild(el("span", "wsrc-item-title", source.title || "未命名来源"));
+      main.appendChild(el("span", "wsrc-item-meta",
+        writingSourceLabel(source.source_type) + " · " + (source.source_location || source.source_id || "来源未知")));
+      if (source.excerpt) main.appendChild(el("span", "wsrc-item-excerpt", source.excerpt));
+      item.appendChild(main);
+      var remove = el("button", "quiet wsrc-remove", "移除");
+      remove.type = "button";
+      remove.addEventListener("click", function () { removeWritingSource(source.material_id); });
+      item.appendChild(remove);
+      list.appendChild(item);
+    });
+  }
+
+  async function loadWritingSources(force) {
+    var detail = state.writingDetail;
+    if (!detail || !detail.task) return;
+    var writingId = detail.task.writing_id;
+    if (!force && state.writingSourcesFor === writingId) {
+      renderWritingSources();
+      return;
+    }
+    state.writingSourcesBusy = true;
+    renderWritingSources();
+    try {
+      var data = await request("GET", "/api/writing/tasks/" + encodeURIComponent(writingId) + "/sources");
+      if (state.writingDetail && state.writingDetail.task.writing_id === writingId) {
+        state.writingSources = Array.isArray(data.sources) ? data.sources : [];
+        state.writingSourcesFor = writingId;
+      }
+    } catch (error) {
+      if (error.status !== 401) showToast("读取来源失败：" + error.message, "error");
+    } finally {
+      state.writingSourcesBusy = false;
+      renderWritingSources();
+    }
+  }
+
+  function resetWritingSources() {
+    state.writingSources = [];
+    state.writingSourcesFor = null;
+    state.writingSourceResults = [];
+    state.writingSourceSearchOpen = false;
+    closeWritingSources();
+    renderWritingSources();
+    renderWritingSourceResults();
+  }
+
+  function openWritingSources() {
+    closeWritingAssistant();
+    var layer = $("writing-sources");
+    if (layer) layer.hidden = false;
+    renderWritingSources();
+    void loadWritingSources(true);
+  }
+
+  function closeWritingSources() {
+    var layer = $("writing-sources");
+    if (layer) layer.hidden = true;
+  }
+
+  async function addWritingSources(items) {
+    var detail = state.writingDetail;
+    if (!detail || !detail.task || !items.length) return false;
+    var writingId = detail.task.writing_id;
+    state.writingSourcesBusy = true;
+    renderWritingSources();
+    try {
+      var data = await request(
+        "POST",
+        "/api/writing/tasks/" + encodeURIComponent(writingId) + "/sources",
+        items.length === 1 ? items[0] : { sources: items }
+      );
+      state.writingSources = Array.isArray(data.sources) ? data.sources : [];
+      state.writingSourcesFor = writingId;
+      var added = Array.isArray(data.added) ? data.added.length : items.length;
+      var skipped = Array.isArray(data.skipped) ? data.skipped.length : 0;
+      var failed = Array.isArray(data.failed) ? data.failed.length : 0;
+      var note = "已加入 " + added + " 份来源";
+      if (skipped) note += "，跳过 " + skipped + " 份重复";
+      if (failed) note += "，" + failed + " 份失败";
+      showToast(note, failed ? "error" : undefined);
+      return added > 0;
+    } catch (error) {
+      showToast("加入来源失败：" + error.message, "error");
+      return false;
+    } finally {
+      state.writingSourcesBusy = false;
+      renderWritingSources();
+    }
+  }
+
+  async function removeWritingSource(materialId) {
+    var detail = state.writingDetail;
+    if (!detail || !detail.task || !materialId) return;
+    try {
+      var data = await request(
+        "POST",
+        "/api/writing/tasks/" + encodeURIComponent(detail.task.writing_id) + "/sources/remove",
+        { material_id: materialId }
+      );
+      state.writingSources = Array.isArray(data.sources) ? data.sources : [];
+      renderWritingSources();
+      showToast("已移除来源");
+    } catch (error) {
+      showToast("移除来源失败：" + error.message, "error");
+    }
+  }
+
+  function renderWritingSourceResults() {
+    var root = $("writing-sources-results");
+    var adopt = $("writing-sources-adopt");
+    var results = state.writingSourceResults || [];
+    var selected = results.filter(function (item) { return item.selected; }).length;
+    if (adopt) {
+      adopt.disabled = selected === 0;
+      adopt.textContent = selected ? "加入所选 " + selected + " 份来源" : "加入所选来源";
+    }
+    if (!root) return;
+    root.textContent = "";
+    results.forEach(function (result) {
+      var row = el("label", "wsrc-result");
+      var box = document.createElement("input");
+      box.type = "checkbox";
+      box.checked = Boolean(result.selected);
+      box.addEventListener("change", function () {
+        result.selected = box.checked;
+        renderWritingSourceResults();
+      });
+      row.appendChild(box);
+      var main = el("span", "wsrc-result-main");
+      main.appendChild(el("span", "wsrc-result-title", result.title || "未命名来源"));
+      main.appendChild(el("span", "wsrc-result-meta", writingSourceChannelLabel(result.channel)));
+      if (result.excerpt) main.appendChild(el("span", "wsrc-result-meta", result.excerpt));
+      row.appendChild(main);
+      root.appendChild(row);
+    });
+    if (!results.length) root.appendChild(el("div", "hint", "还没有搜索结果。"));
+  }
+
+  async function searchWritingSourceCandidates() {
+    var queryInput = $("writing-sources-query");
+    var query = queryInput ? queryInput.value.trim() : "";
+    if (!query) { showToast("先输入检索词", "error"); return; }
+    var channels = [];
+    document.querySelectorAll("[data-wsrc-channel]").forEach(function (box) {
+      if (box.checked) channels.push(box.dataset.wsrcChannel);
+    });
+    if (!channels.length) { showToast("至少选择一个检索渠道", "error"); return; }
+    var status = $("writing-sources-search-status");
+    if (status) status.textContent = "正在检索…";
+    var results = [];
+    var failures = [];
+    if (channels.indexOf("web") >= 0) {
+      try {
+        var web = await request("POST", "/api/writing/search", { query: query.slice(0, 200), max_results: 8 });
+        (web.items || []).forEach(function (item) {
+          results.push({
+            selected: false,
+            channel: "web",
+            title: item.title || item.url || "网页来源",
+            excerpt: item.snippet || "",
+            content: [item.title || "", item.snippet || "", item.url || ""].filter(Boolean).join("\n"),
+            source_type: "user",
+            source_id: item.url || "web",
+            source_location: item.url || "全网搜索"
+          });
+        });
+      } catch (error) { failures.push("全网：" + error.message); }
+    }
+    if (channels.indexOf("knowledge") >= 0) {
+      try {
+        var kb = await request("GET", "/api/knowledge?q=" + encodeURIComponent(query.slice(0, 80)));
+        (kb.results || []).forEach(function (item) {
+          results.push({
+            selected: false,
+            channel: "knowledge",
+            rel_path: item.rel_path || item.path || "",
+            title: item.title || item.rel_path || "知识库条目",
+            excerpt: item.excerpt || "",
+            content: item.excerpt || "",
+            source_type: "knowledge",
+            source_id: item.rel_path || item.path || "knowledge",
+            source_location: item.rel_path || item.path || "知识库"
+          });
+        });
+      } catch (error) { failures.push("知识库：" + error.message); }
+    }
+    if (channels.indexOf("work") >= 0) {
+      try {
+        if (!state.workRecords.length) await loadWorkRecords();
+        var needle = query.slice(0, 24);
+        (state.workRecords || []).filter(function (record) {
+          var text = String((record.title || "") + " " + (record.body || ""));
+          return record && record.id && text.indexOf(needle) >= 0;
+        }).slice(0, 6).forEach(function (record) {
+          var content = String(record.body || record.title || "").trim();
+          results.push({
+            selected: false,
+            channel: "work",
+            title: record.title || record.id,
+            excerpt: content.slice(0, 180),
+            content: content,
+            source_type: "work_record",
+            source_id: record.id,
+            source_location: record.record_date ? "随记 " + record.record_date : "随记"
+          });
+        });
+      } catch (error) { failures.push("随记：" + error.message); }
+    }
+    if (channels.indexOf("task") >= 0) {
+      try {
+        if (!state.taskItems.length) await loadTaskItems();
+        var taskNeedle = query.slice(0, 24);
+        (state.taskItems || []).filter(function (task) {
+          return task && task.id && String(task.title || "").indexOf(taskNeedle) >= 0;
+        }).slice(0, 6).forEach(function (task) {
+          var content = [task.title || "", task.state ? "状态：" + task.state : "", task.due_date ? "截止：" + task.due_date : ""].filter(Boolean).join("\n");
+          results.push({
+            selected: false,
+            channel: "task",
+            title: task.title || task.id,
+            excerpt: content.slice(0, 180),
+            content: content,
+            source_type: "task",
+            source_id: task.id,
+            source_location: "工作任务"
+          });
+        });
+      } catch (error) { failures.push("任务：" + error.message); }
+    }
+    state.writingSourceResults = results;
+    renderWritingSourceResults();
+    if (status) {
+      status.textContent = results.length
+        ? "找到 " + results.length + " 条" + (failures.length ? "；部分渠道失败：" + failures.join("；") : "")
+        : "没有找到结果" + (failures.length ? "；" + failures.join("；") : "");
+    }
+  }
+
+  async function adoptSelectedWritingSources() {
+    var selected = (state.writingSourceResults || []).filter(function (item) { return item.selected; });
+    if (!selected.length) { showToast("先勾选要加入的来源", "error"); return; }
+    var payloads = [];
+    for (var index = 0; index < selected.length; index += 1) {
+      var item = selected[index];
+      var content = String(item.content || item.excerpt || "").trim();
+      if (item.channel === "knowledge" && item.rel_path) {
+        try {
+          var data = await request("GET", "/api/knowledge/" + encodeURIComponent(item.rel_path));
+          var note = data && data.note ? data.note : null;
+          if (note && note.body) content = String(note.body);
+        } catch (error) {
+          // 单条正文抓取失败时保留搜索摘要。
+        }
+      }
+      if (!content) continue;
+      payloads.push({
+        title: item.title || "未命名来源",
+        content: content.slice(0, 200000),
+        source_type: item.source_type || "user",
+        source_id: item.source_id || "user",
+        source_location: item.source_location || "",
+        source_quote: content.slice(0, 2000),
+        tags: ["移动端来源"]
+      });
+    }
+    if (!payloads.length) { showToast("所选来源没有正文", "error"); return; }
+    var ok = await addWritingSources(payloads);
+    if (ok) {
+      state.writingSourceResults = [];
+      renderWritingSourceResults();
+    }
+  }
+
+  function readTextFile(file) {
+    return new Promise(function (resolve, reject) {
+      var reader = new FileReader();
+      reader.onload = function () { resolve(String(reader.result || "")); };
+      reader.onerror = function () { reject(reader.error || new Error("读取文件失败")); };
+      reader.readAsText(file);
+    });
+  }
+
+  async function uploadWritingSourceFiles(files) {
+    if (!files || !files.length) return;
+    var allowed = /^(md|markdown|txt|csv|json|html|htm)$/i;
+    var payloads = [];
+    for (var index = 0; index < files.length; index += 1) {
+      var file = files[index];
+      var ext = (file.name.split(".").pop() || "").toLowerCase();
+      if (!allowed.test(ext)) {
+        showToast("跳过不支持的文件：" + file.name, "error");
+        continue;
+      }
+      try {
+        var text = await readTextFile(file);
+        if (!text.trim()) continue;
+        payloads.push({
+          title: file.name,
+          content: text.slice(0, 200000),
+          source_type: "user",
+          source_id: "upload:" + file.name,
+          source_location: "本地上传 · " + file.name,
+          source_quote: text.slice(0, 2000),
+          tags: ["本地上传"]
+        });
+      } catch (error) {
+        showToast("读取失败 " + file.name + "：" + error.message, "error");
+      }
+    }
+    if (payloads.length) await addWritingSources(payloads);
+  }
+
+  async function addPastedWritingSource() {
+    var titleInput = $("writing-sources-paste-title");
+    var bodyInput = $("writing-sources-paste-body");
+    var content = bodyInput ? bodyInput.value.trim() : "";
+    if (!content) { showToast("先粘贴正文", "error"); return; }
+    var title = titleInput && titleInput.value.trim() ? titleInput.value.trim() : content.slice(0, 30);
+    var ok = await addWritingSources([{
+      title: title,
+      content: content.slice(0, 200000),
+      source_type: "user",
+      source_id: "paste:" + Date.now(),
+      source_location: "用户粘贴",
+      source_quote: content.slice(0, 2000),
+      tags: ["手工来源"]
+    }]);
+    if (ok) {
+      if (bodyInput) bodyInput.value = "";
+      if (titleInput) titleInput.value = "";
+      var paste = $("writing-sources-paste");
+      if (paste) paste.hidden = true;
+    }
+  }
+
+  async function startWritingFromSources() {
+    if (!(state.writingSources || []).length) { showToast("先加入来源", "error"); return; }
+    closeWritingSources();
+    openWritingAssistant("");
+    await sendWritingAssistant("请先通读本稿已选来源，提炼可用的信息和结构，然后直接开始写正文。只使用来源中出现的事实和数字，不要编造。");
   }
 
   async function searchWritingMaterials() {
@@ -2187,7 +2601,10 @@
     assistant.taskId = null;
     assistant.writingId = state.writingDetail.task.writing_id;
     renderWritingAssistant();
-    var prompt = writingAssistantPrompt(text) + (extraContext ? "\n\n" + extraContext : "");
+    var sourcesContext = writingSourcesContext();
+    var prompt = writingAssistantPrompt(text) +
+      (sourcesContext ? "\n\n" + sourcesContext : "") +
+      (extraContext ? "\n\n" + extraContext : "");
     var writingModelSelect = $("writing-model-select");
     var writingEffortSelect = $("writing-effort-select");
     var chatMobile = $("model-select-mobile");
@@ -3419,6 +3836,32 @@
     on("writing-back", "click", showWritingEntry);
     on("writing-mode-chip", "click", toggleWritingMode);
     on("writing-ai-button", "click", function () { openWritingAssistant(); });
+    on("writing-sources-button", "click", openWritingSources);
+    on("writing-sources-close", "click", closeWritingSources);
+    on("writing-sources-mask", "click", closeWritingSources);
+    on("writing-sources-search-toggle", "click", function () {
+      var panel = $("writing-sources-search");
+      if (panel) panel.hidden = !panel.hidden;
+    });
+    on("writing-sources-paste-toggle", "click", function () {
+      var panel = $("writing-sources-paste");
+      if (panel) panel.hidden = !panel.hidden;
+    });
+    on("writing-sources-search-run", "click", searchWritingSourceCandidates);
+    on("writing-sources-adopt", "click", adoptSelectedWritingSources);
+    on("writing-sources-paste-add", "click", addPastedWritingSource);
+    on("writing-sources-write", "click", startWritingFromSources);
+    on("writing-sources-upload", "click", function () {
+      var input = $("writing-sources-file");
+      if (input) input.click();
+    });
+    var writingSourceFile = $("writing-sources-file");
+    if (writingSourceFile) {
+      writingSourceFile.addEventListener("change", function () {
+        uploadWritingSourceFiles(Array.from(writingSourceFile.files || []));
+        writingSourceFile.value = "";
+      });
+    }
     on("writing-assistant-close", "click", closeWritingAssistant);
     on("writing-assistant-mask", "click", closeWritingAssistant);
     on("writing-assistant-chat", "click", function () {
@@ -3451,6 +3894,8 @@
     });
     document.addEventListener("keydown", function (event) {
       if (event.key === "Escape" && state.writingAssistant.open) closeWritingAssistant();
+      var sources = $("writing-sources");
+      if (event.key === "Escape" && sources && !sources.hidden) closeWritingSources();
     });
     on("writing-exports-link", "click", showWritingExports);
     on("writing-export-button", "click", function () {

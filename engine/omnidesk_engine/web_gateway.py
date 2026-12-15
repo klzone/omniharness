@@ -65,7 +65,7 @@ from .gateway_kb import (
     vault_read,
     vault_search,
 )
-from . import gateway_writing
+from . import gateway_materials, gateway_writing
 from . import gateway_websearch
 from .gateway_tasks import (
     TaskStoreError,
@@ -1168,6 +1168,15 @@ def resolve_route(segments: list[str]) -> Optional[_Route]:
             return _Route("writing-assistant", frozenset({"GET", "POST"}), {"writing_id": writing_id})
         if segments[4] == "delete":
             return _Route("writing-delete", frozenset({"POST"}), {"writing_id": writing_id})
+        if segments[4] == "sources":
+            return _Route("writing-sources", frozenset({"GET", "POST"}), {"writing_id": writing_id})
+        return None
+    if len(segments) == 6 and segments[0] == "api" and segments[1] == "writing" and segments[2] == "tasks":
+        writing_id = segments[3]
+        if not gateway_writing._ID_RE.match(writing_id):
+            return None
+        if segments[4] == "sources" and segments[5] == "remove":
+            return _Route("writing-source-remove", frozenset({"POST"}), {"writing_id": writing_id})
         return None
     if (
         len(segments) == 3
@@ -1761,6 +1770,55 @@ class GatewayRequestHandler(BaseHTTPRequestHandler):
             if kind == "writing-delete":
                 self._send_json(200, gateway_writing.delete_task(root, writing_id))
                 return
+            if kind in ("writing-sources", "writing-source-remove"):
+                materials_root = resolve_scope_root(self.app.config.paths, "materials")
+                if materials_root is None:
+                    raise GatewayError(400, "invalid_argument", "素材域未配置")
+                if kind == "writing-sources" and self.command == "GET":
+                    self._send_json(
+                        200,
+                        gateway_materials.list_sources(materials_root, root, writing_id),
+                    )
+                    return
+                if kind == "writing-sources":
+                    items = body.get("sources")
+                    if items is None:
+                        items = [body]
+                    gate_fields: list[Any] = []
+                    if isinstance(items, list):
+                        for item in items:
+                            if isinstance(item, dict):
+                                gate_fields.extend(
+                                    [
+                                        item.get("title"),
+                                        item.get("content"),
+                                        item.get("source_quote"),
+                                        item.get("source_location"),
+                                    ]
+                                )
+                    gate_gateway_write_fields(self.app.config, gate_fields)
+                    self._send_json(
+                        200,
+                        gateway_materials.add_sources(
+                            materials_root,
+                            root,
+                            writing_id,
+                            body,
+                            time.time(),
+                        ),
+                    )
+                    return
+                self._send_json(
+                    200,
+                    gateway_materials.remove_source(
+                        materials_root,
+                        root,
+                        writing_id,
+                        str(body.get("material_id") or ""),
+                        time.time(),
+                    ),
+                )
+                return
             if kind == "writing-assistant":
                 if self.command == "GET":
                     self._send_json(200, gateway_writing.list_assistant_messages(root, writing_id))
@@ -1776,6 +1834,8 @@ class GatewayRequestHandler(BaseHTTPRequestHandler):
                 detail={"current_version": exc.current_version},
             )
         except (gateway_writing.WritingStoreError, ValueError) as exc:
+            raise GatewayError(400, "invalid_argument", str(exc))
+        except gateway_materials.MaterialError as exc:
             raise GatewayError(400, "invalid_argument", str(exc))
         except FileNotFoundError as exc:
             raise GatewayError(404, "NOT_FOUND", str(exc))

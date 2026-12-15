@@ -4,7 +4,7 @@ from pathlib import Path
 
 import pytest
 
-from omnidesk_engine import gateway_writing, gateway_websearch
+from omnidesk_engine import gateway_materials, gateway_writing, gateway_websearch
 from omnidesk_engine.web_gateway import resolve_route
 from .conftest import launch, make_config
 
@@ -78,6 +78,87 @@ def test_title_update_preserves_extension_fields(tmp_path: Path) -> None:
     assert "| 编辑 | 标题" in new_raw
 
 
+def test_writing_sources_are_shared_materials(tmp_path: Path) -> None:
+    writing_root = tmp_path / "写作"
+    materials_root = tmp_path / "素材篮"
+    detail = gateway_writing.quick_start(writing_root, {"seed_text": "来源测试"}, now=1_780_600_000.0)
+    writing_id = detail["task"]["writing_id"]
+
+    listing = gateway_materials.add_sources(
+        materials_root,
+        writing_root,
+        writing_id,
+        {
+            "sources": [
+                {
+                    "title": "合成来源一",
+                    "content": "这是移动端加入的合成来源正文。",
+                    "source_type": "knowledge",
+                    "source_id": "kb-1",
+                    "source_location": "知识库/概念/合成.md",
+                    "tags": ["移动端"],
+                },
+                {
+                    "title": "合成来源二",
+                    "content": "第二条合成来源。",
+                    "source_type": "user",
+                    "source_location": "用户粘贴",
+                },
+            ]
+        },
+        now=1_780_600_100.0,
+    )
+    assert listing["total"] == 2
+    material_ids = [item["material_id"] for item in listing["sources"]]
+    assert len(set(material_ids)) == 2
+    for material_id in material_ids:
+        raw = (materials_root / (material_id + ".md")).read_text(encoding="utf-8")
+        assert 'schema: "omnidesk.material.v1"' in raw
+        assert 'review_status: "已确认"' in raw
+    task = gateway_writing.task_detail(writing_root, writing_id)["task"]
+    assert task["selected_material_ids"] == material_ids
+
+    # 同一来源再次加入应跳过，不产生重复素材。
+    again = gateway_materials.add_sources(
+        materials_root,
+        writing_root,
+        writing_id,
+        {
+            "title": "合成来源一",
+            "content": "这是移动端加入的合成来源正文。",
+            "source_type": "knowledge",
+            "source_id": "kb-1",
+            "source_location": "知识库/概念/合成.md",
+        },
+        now=1_780_600_200.0,
+    )
+    assert again["total"] == 2
+    assert again["skipped"] == ["合成来源一"]
+
+    removed = gateway_materials.remove_source(
+        materials_root, writing_root, writing_id, material_ids[0], now=1_780_600_300.0
+    )
+    assert removed["total"] == 1
+    task = gateway_writing.task_detail(writing_root, writing_id)["task"]
+    assert task["selected_material_ids"] == [material_ids[1]]
+
+
+def test_writing_sources_reject_empty_body(tmp_path: Path) -> None:
+    writing_root = tmp_path / "写作"
+    materials_root = tmp_path / "素材篮"
+    detail = gateway_writing.quick_start(writing_root, {}, now=1_780_600_000.0)
+    writing_id = detail["task"]["writing_id"]
+    result = gateway_materials.add_sources(
+        materials_root,
+        writing_root,
+        writing_id,
+        {"title": "空来源", "content": "   "},
+        now=1_780_600_100.0,
+    )
+    assert result["total"] == 0
+    assert result["failed"]
+
+
 def test_list_tasks_has_preview_and_words(tmp_path: Path) -> None:
     detail = gateway_writing.quick_start(tmp_path / "写作", {}, now=1_780_600_000.0)
     writing_id = detail["task"]["writing_id"]
@@ -127,6 +208,10 @@ def test_writing_routes_resolve() -> None:
     assert route is not None and route.kind == "writing-draft"
     route = resolve_route(["api", "writing", "tasks", "w-1-2-3", "assistant"])
     assert route is not None and route.kind == "writing-assistant"
+    route = resolve_route(["api", "writing", "tasks", "w-1-2-3", "sources"])
+    assert route is not None and route.kind == "writing-sources"
+    route = resolve_route(["api", "writing", "tasks", "w-1-2-3", "sources", "remove"])
+    assert route is not None and route.kind == "writing-source-remove"
     assert resolve_route(["api", "writing", "search"]).kind == "writing-search"
     assert resolve_route(["api", "writing", "tasks", "../escape"]) is None
 
@@ -163,6 +248,45 @@ def test_writing_search_http(monkeypatch, tmp_path, fake) -> None:
         )
         assert status == 200
         assert payload["items"][0]["title"] == "网页"
+    finally:
+        harness.close()
+
+
+def test_writing_sources_http_flow(tmp_path, fake) -> None:
+    harness = launch(make_config(tmp_path), fake)
+    client = harness.client()
+    try:
+        assert client.login()[0] == 200
+        status, created, _ = client.request(
+            "POST", "/api/writing/quick-start", {"seed_text": "移动端来源流程"}
+        )
+        assert status == 200
+        writing_id = created["task"]["writing_id"]
+        status, added, _ = client.request(
+            "POST",
+            "/api/writing/tasks/" + writing_id + "/sources",
+            {
+                "title": "合成移动端来源",
+                "content": "这是一段用于移动端来源流程的合成正文。",
+                "source_type": "knowledge",
+                "source_id": "kb-mobile-1",
+                "source_location": "知识库/概念/合成.md",
+            },
+        )
+        assert status == 200
+        assert added["total"] == 1
+        material_id = added["sources"][0]["material_id"]
+        assert added["sources"][0]["content"].startswith("这是一段")
+        status, listing, _ = client.request(
+            "GET", "/api/writing/tasks/" + writing_id + "/sources"
+        )
+        assert status == 200 and listing["total"] == 1
+        status, removed, _ = client.request(
+            "POST",
+            "/api/writing/tasks/" + writing_id + "/sources/remove",
+            {"material_id": material_id},
+        )
+        assert status == 200 and removed["total"] == 0
     finally:
         harness.close()
 
