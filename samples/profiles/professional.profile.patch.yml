@@ -173,6 +173,30 @@
               fetch: true
               search: false
 
+- insert:
+    - id: preset-chat-lite
+      name: '@deepseek-ai/dsh-agent-preset'
+      config:
+        id: chat-lite
+        name: Chat Lite
+        description: 纯文本写作、解析与提炼的轻量无工具面（最小 System Prompt，降低首字延迟）
+        order: 3
+        plugins:
+          - id: persona
+            name: '@deepseek-ai/dsh-persona'
+            config:
+              prefix: 你是 OmniDesk 个人工作台写作与分析搭档：严格依据用户提供的来源与上下文作答，不虚构未提供的事实与数据，回复直接、清晰、少废话。
+          - id: time-context
+            name: '@deepseek-ai/dsh-time-context'
+          - id: compaction
+            name: cordis:group
+            group: true
+            isolate:
+              compaction: true
+            config:
+              - id: compaction-basic
+                name: '@deepseek-ai/dsh-compaction-basic'
+
 # 检索收敛规则（OD-ARCH-147c）：preset-standard 的 persona.suffix 承载三条规则。
 # 本段按上游 dsh-web-app/presets/standard.patch.yml 原样 restate config.plugins，
 # 仅追加 persona.suffix；上游预设增删插件时须同步本段。

@@ -479,6 +479,54 @@ export function ModelPage({ s }: { s: SettingsPageState }) {
           </div>
         ) : null}
         {modelNote ? <p className="hint">{modelNote}</p> : null}
+        <div className="status-card" style={{ marginTop: 12 }}>
+          <div className="field" style={{ marginBottom: 4 }}>
+            <label className="field-label">
+              轻任务极速模型（可选 · 快/慢双模型分工）
+            </label>
+            <select
+              className="text-input"
+              value={
+                form.fast_default?.provider && form.fast_default?.model
+                  ? `${form.fast_default.provider}::${form.fast_default.model}`
+                  : ""
+              }
+              onChange={(e) => {
+                const raw = e.target.value;
+                if (!raw) {
+                  setForm((prev) => ({ ...prev, fast_default: null }));
+                  return;
+                }
+                const idx = raw.indexOf("::");
+                if (idx > 0) {
+                  setForm((prev) => ({
+                    ...prev,
+                    fast_default: {
+                      provider: raw.slice(0, idx),
+                      model: raw.slice(idx + 2),
+                    },
+                  }));
+                }
+              }}
+              data-testid="fast-model-select"
+            >
+              <option value="">跟随默认模型（不区分快慢）</option>
+              {form.providers.flatMap((p) =>
+                p.models
+                  .filter((m) => p.provider.trim() && m.id.trim())
+                  .map((m) => (
+                    <option key={`${p.provider}::${m.id}`} value={`${p.provider}::${m.id}`}>
+                      {(p.display_name.trim() || p.provider) + " / " + (m.name.trim() || m.id)}
+                    </option>
+                  )),
+              )}
+            </select>
+            <p className="hint" style={{ marginTop: 4 }}>
+              配置后，工作记录解析、知识入库、拆检索词等轻任务自动走极速模型；深度对话、长文写作与周期复盘继续使用主力默认模型。修改后点上方「保存模型配置」生效。
+            </p>
+          </div>
+        </div>
+
         <p className="hint">
           保存会写入两个<strong>非机密</strong>文件（模型配置与 DSH 补丁），并停掉当前引擎；
           下次任务按新路由启动。密钥只交给 DSH 凭据服务，不进入这两个文件、日志或界面回显。

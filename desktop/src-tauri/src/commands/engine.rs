@@ -160,6 +160,15 @@ pub(crate) fn engine_submit_params(
     params
 }
 
+/// 判断意图是否属于机械/结构化轻任务；若用户在设置里配置了「轻任务极速模型」，
+/// 且本次调用未显式指定模型，则自动路由到极速模型。
+pub(crate) fn is_fast_task_intent(intent: Option<&str>) -> bool {
+    matches!(
+        intent.map(str::trim),
+        Some("worklog_extract" | "knowledge_ingest" | "habit_consolidation" | "writing_query_plan")
+    )
+}
+
 #[tauri::command]
 pub(crate) async fn engine_submit_task(
     app: tauri::AppHandle,
@@ -271,6 +280,28 @@ pub(crate) async fn engine_submit_task(
             &host_state,
             refusal,
             move |host, _grant, _descriptor| {
+            let mut effective_provider = provider;
+            let mut effective_model = model;
+            let no_explicit_route = effective_provider
+                .as_deref()
+                .map(str::trim)
+                .unwrap_or("")
+                .is_empty()
+                && effective_model
+                    .as_deref()
+                    .map(str::trim)
+                    .unwrap_or("")
+                    .is_empty();
+            if no_explicit_route && is_fast_task_intent(intent.as_deref()) {
+                if let Ok(Some(settings)) = crate::model_settings::load(&host.paths.config) {
+                    if let Some(fast) = settings.fast_default {
+                        if !fast.provider.trim().is_empty() && !fast.model.trim().is_empty() {
+                            effective_provider = Some(fast.provider);
+                            effective_model = Some(fast.model);
+                        }
+                    }
+                }
+            }
             let params = engine_submit_params(
                 prompt_text,
                 intent,
@@ -278,8 +309,8 @@ pub(crate) async fn engine_submit_task(
                 idempotency_key,
                 engine_session_id,
                 reasoning_effort,
-                provider,
-                model,
+                effective_provider,
+                effective_model,
             );
             host.bridge.submit_task(params)
             },

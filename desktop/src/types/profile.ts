@@ -257,6 +257,8 @@ export interface ModelSettings {
   schema: string;
   providers: ProviderSettings[];
   default: DefaultRoute;
+  /** 可选：轻任务极速模型（拆检索词、工作记录解析、知识入库等自动走该路由）。 */
+  fast_default?: DefaultRoute | null;
   /**
    * 旧版遗留字段：任务等待上限（秒）。2026-10-23 起宿主不再向引擎下发等待上限，
    * 任务只在正常完成、底座报错/断流或用户取消时结束。字段保留只为兼容旧配置，

@@ -86,13 +86,27 @@ from .acp_adapter import (
 WORK_REVIEW_PRESET = "work-review-core"
 WORK_REVIEW_INTENTS = ("weekly_report",)
 
+# 纯文本写作、工作记录解析、知识入库与习惯整合均由宿主直接注入上下文，
+# 不需要 bash/fs/ptc 等重型工具定义；走轻量无工具面可大幅压缩首字延迟。
+CHAT_LITE_PRESET = "chat-lite"
+CHAT_LITE_INTENTS = (
+    "material_writing",
+    "worklog_extract",
+    "knowledge_ingest",
+    "habit_consolidation",
+    "writing_query_plan",
+)
+
 
 def preset_for_intent(intent: Optional[str], profile: Optional[str]) -> Optional[str]:
     """意图 → Agent preset。未知意图或非 professional Profile 一律沿用默认。"""
     if (profile or "").strip() != "professional":
         return None
-    if (intent or "").strip() in WORK_REVIEW_INTENTS:
+    normalized = (intent or "").strip()
+    if normalized in WORK_REVIEW_INTENTS:
         return WORK_REVIEW_PRESET
+    if normalized in CHAT_LITE_INTENTS:
+        return CHAT_LITE_PRESET
     return None
 from .process_owner import record_child_group, terminate_group
 from .security.alias_store import AliasStore

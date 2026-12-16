@@ -199,6 +199,9 @@ pub struct ModelSettings {
     pub schema: String,
     pub providers: Vec<ProviderSettings>,
     pub default: DefaultRoute,
+    /// 可选：轻任务极速模型（拆检索词、工作记录解析、知识入库等自动走该路由）。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fast_default: Option<DefaultRoute>,
     /// 旧版遗留字段：任务等待上限（秒）。2026-10-23 起宿主不再向引擎下发任何
     /// 等待上限（任务只在用户取消或底座报错时结束）。字段保留只为兼容已存在的
     /// 配置文件（结构体是 deny_unknown_fields，直接删会让老文件读不出来），
@@ -230,6 +233,7 @@ impl ModelSettings {
                 provider: String::new(),
                 model: String::new(),
             },
+            fast_default: None,
             task_timeout_seconds: DEFAULT_TASK_TIMEOUT_SECONDS,
             search_task_timeout_seconds: DEFAULT_SEARCH_TASK_TIMEOUT_SECONDS,
         }
@@ -277,6 +281,19 @@ impl ModelSettings {
                 "默认模型 {} 不在提供商 {} 的模型列表里",
                 self.default.model, self.default.provider
             ));
+        }
+        if let Some(fast) = self.fast_default.as_ref() {
+            if !fast.provider.trim().is_empty() || !fast.model.trim().is_empty() {
+                let fast_target = self.find(&fast.provider).ok_or_else(|| {
+                    format!("轻任务极速路由指向不存在的提供商：{}", fast.provider)
+                })?;
+                if !fast_target.models.iter().any(|m| m.id == fast.model) {
+                    return Err(format!(
+                        "轻任务极速模型 {} 不在提供商 {} 的模型列表里",
+                        fast.model, fast.provider
+                    ));
+                }
+            }
         }
         Ok(())
     }
@@ -576,6 +593,7 @@ impl LegacySettings {
                 provider: self.provider,
                 model: self.default_model,
             },
+            fast_default: None,
             task_timeout_seconds: DEFAULT_TASK_TIMEOUT_SECONDS,
             search_task_timeout_seconds: DEFAULT_SEARCH_TASK_TIMEOUT_SECONDS,
         })
