@@ -372,6 +372,8 @@ export async function runWritingPrompt(
     shouldStop?: () => boolean;
     /** 任务级 / 仅本次模型与引擎会话（OD-WT-812）；缺省保持旧请求形状。 */
     settings?: WritingSubmitSettings;
+    /** 轻任务（如拆检索词）标记：走 writing_query_plan 意图并交由宿主快模型自动路由。 */
+    fast?: boolean;
   } = {},
 ): Promise<string> {
   const workspace = await shell.prepareWorkspaceDir();
@@ -381,13 +383,13 @@ export async function runWritingPrompt(
   const settings = hooks.settings;
   const receipt = await host.submitTask({
     promptText: prompt,
-    intent: "material_writing",
+    intent: hooks.fast ? "writing_query_plan" : "material_writing",
     workspaceDir: workspace.workspace_dir,
-    engineSessionId: settings?.engineSessionId ?? null,
-    provider: settings?.provider ?? null,
-    model: settings?.model ?? null,
-    reasoningEffort: settings?.reasoningEffort ?? null,
-    effortEvidence: settings?.effortEvidence ?? null,
+    engineSessionId: hooks.fast ? null : (settings?.engineSessionId ?? null),
+    provider: hooks.fast ? null : (settings?.provider ?? null),
+    model: hooks.fast ? null : (settings?.model ?? null),
+    reasoningEffort: hooks.fast ? null : (settings?.reasoningEffort ?? null),
+    effortEvidence: hooks.fast ? null : (settings?.effortEvidence ?? null),
   });
   if (receipt.engine_session_id) settings?.onEngineSession?.(receipt.engine_session_id);
   settings?.onSubmitStarted?.();
@@ -666,7 +668,12 @@ export function WritingAssistantRail({
     }
   }
 
-  async function modelCall(prompt: string, label: string, streamToChat = false): Promise<string> {
+  async function modelCall(
+    prompt: string,
+    label: string,
+    streamToChat = false,
+    options?: { fast?: boolean },
+  ): Promise<string> {
     chatStreamRef.current = streamToChat;
     if (streamToChat) {
       streamRawRef.current = "";
@@ -676,6 +683,7 @@ export function WritingAssistantRail({
     try {
       const raw = await runWritingPrompt(prompt, {
         settings: submitSettings,
+        fast: options?.fast,
         shouldStop: () => stopRef.current,
         onTask: (taskId) => {
           if (runTokenRef.current === token) taskIdRef.current = taskId;
@@ -1897,7 +1905,7 @@ export function WritingAssistantRail({
             <WritingResearchPanel
               writingId={writingId}
               initialTopic={researchTopicSeed}
-              onRunModel={modelCall}
+              onRunModel={(prompt, label, options) => modelCall(prompt, label, false, options)}
               onNotice={onNotice}
               onRefreshWriting={onRefreshWriting}
               onSaveAndGenerateOutline={async () => {

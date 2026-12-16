@@ -931,6 +931,30 @@ mod tests {
     }
 
     #[test]
+    fn fast_default_validation_accepts_known_and_rejects_unknown() {
+        let mut s = sample();
+        assert!(s.validate().is_ok());
+
+        s.fast_default = Some(DefaultRoute {
+            provider: "agnescn".to_string(),
+            model: "agnescn-flash".to_string(),
+        });
+        assert!(s.validate().is_ok());
+
+        s.fast_default = Some(DefaultRoute {
+            provider: "unknown-provider".to_string(),
+            model: "agnescn-flash".to_string(),
+        });
+        assert!(s.validate().is_err());
+
+        s.fast_default = Some(DefaultRoute {
+            provider: "agnescn".to_string(),
+            model: "nonexistent-model".to_string(),
+        });
+        assert!(s.validate().is_err());
+    }
+
+    #[test]
     fn multi_route_merge_keeps_profile_route() {
         let mut s = sample();
         let mut own = provider("opendesign");

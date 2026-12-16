@@ -17,7 +17,7 @@ export interface WritingResearchPanelProps {
   writingId: string;
   initialTopic?: string;
   /** 助手侧栏的统一模型调用：轮询、停止与模型设置都在那里。 */
-  onRunModel: (prompt: string, label: string) => Promise<string>;
+  onRunModel: (prompt: string, label: string, options?: { fast?: boolean }) => Promise<string>;
   onNotice: (kind: "ok" | "err", text: string) => void;
   /** 把简报带回助手对话，由用户决定是否拟大纲或改正文。 */
   onUseBrief: (text: string) => void;
@@ -135,6 +135,7 @@ export function WritingResearchPanel({
 
   // 本稿已采纳来源清单（NotebookLM 风格 Sources 列表）
   const [adoptedList, setAdoptedList] = useState<WritingCollectItem[]>([]);
+  const [adoptedUrls, setAdoptedUrls] = useState<Set<string>>(new Set());
   const [adoptedLoading, setAdoptedLoading] = useState(false);
   const [removingId, setRemovingId] = useState<string | null>(null);
 
@@ -184,6 +185,7 @@ export function WritingResearchPanel({
     setUrlInput("");
     setPasteTitle("");
     setPasteBody("");
+    setAdoptedUrls(new Set());
     void loadAdoptedSources();
   }, [writingId, loadAdoptedSources]);
 
@@ -196,10 +198,6 @@ export function WritingResearchPanel({
   const adoptedTitles = useMemo(
     () => new Set(adoptedList.map((item) => normKey(item.title)).filter(Boolean)),
     [adoptedList],
-  );
-  const adoptedUrls = useMemo(
-    () => new Set<string>(),
-    [],
   );
   const isAlreadyAdopted = useCallback(
     (source: SourceItem) =>
@@ -418,7 +416,7 @@ export function WritingResearchPanel({
         topic: topicText,
         stage: "plan",
       });
-      const raw = await onRunModel(prompt.prompt, "分析写作要求并规划检索");
+      const raw = await onRunModel(prompt.prompt, "分析写作要求并规划检索", { fast: true });
       const applied = await shell.writingResearchApply(raw, "plan");
       planQueries = (applied.plan?.queries ?? []).map((q) => q.trim()).filter(Boolean);
       if (planQueries.length === 0) {
@@ -602,6 +600,17 @@ export function WritingResearchPanel({
             adoptedKeys.has(item.key) ? { ...item, adopted: true, selected: false } : item,
           ),
         );
+        const newlyAdoptedUrls = targets
+          .filter((t) => adoptedKeys.has(t.key) && t.url)
+          .map((t) => normKey(t.url))
+          .filter(Boolean);
+        if (newlyAdoptedUrls.length > 0) {
+          setAdoptedUrls((prev) => {
+            const next = new Set(prev);
+            newlyAdoptedUrls.forEach((u) => next.add(u));
+            return next;
+          });
+        }
         await loadAdoptedSources();
         onRefreshWriting?.();
         const added = createdIds.length + knowledgeIds.length;
@@ -708,6 +717,11 @@ export function WritingResearchPanel({
       await shell.writingSelectMaterials({
         writing_id: writingId,
         adopt_material_ids: [created.material_id],
+      });
+      setAdoptedUrls((prev) => {
+        const next = new Set(prev);
+        next.add(normKey(raw));
+        return next;
       });
       setUrlInput("");
       setAddMode(null);
