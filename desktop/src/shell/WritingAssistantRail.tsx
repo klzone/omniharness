@@ -393,11 +393,11 @@ export async function runWritingPrompt(
   settings?.onSubmitStarted?.();
   hooks.onTask?.(receipt.omni_task_id);
   let status = await host.taskStatus(receipt.omni_task_id);
-  for (let second = 1; second <= 900 && !TERMINAL_STATES.includes(status.status); second += 1) {
-    await sleep(1000);
+  for (let tick = 1; tick <= 3600 && !TERMINAL_STATES.includes(status.status); tick += 1) {
+    await sleep(250);
     if (hooks.shouldStop?.()) throw new Error("已停止生成。");
     status = await host.taskStatus(receipt.omni_task_id);
-    hooks.onTick?.(second);
+    if (tick % 4 === 0) hooks.onTick?.(tick / 4);
   }
   if (hooks.shouldStop?.()) throw new Error("已停止生成。");
   if (status.status !== "succeeded") {

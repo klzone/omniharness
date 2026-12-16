@@ -242,40 +242,49 @@ export function WritingResearchPanel({
     setSources([]);
     setBrief(null);
     setRawBrief(null);
+    setSearchStage(`正在并发全网搜索（${cleanQueries.length} 组关键词）…`);
     const failures: string[] = [];
     const collected: SourceItem[] = [];
     const seenUrls = new Set<string>();
     const seenTitles = new Set<string>();
 
-    for (let queryIndex = 0; queryIndex < cleanQueries.length; queryIndex += 1) {
-      const query = cleanQueries[queryIndex];
-      setSearchStage(`正在全网搜索（${queryIndex + 1}/${cleanQueries.length}）：${query}`);
-      try {
-        const outcome = await shell.writingWebSearch({ query, max_results: 6 });
-        outcome.items.forEach((item, itemIndex) => {
-          const normUrl = (item.url ?? "").trim().toLowerCase();
-          const normTitle = (item.title ?? "").trim().toLowerCase();
-          if (normUrl && seenUrls.has(normUrl)) return;
-          if (!normUrl && normTitle && seenTitles.has(normTitle)) return;
-          if (normUrl) seenUrls.add(normUrl);
-          if (normTitle) seenTitles.add(normTitle);
-          const already =
-            (normUrl && adoptedUrls.has(normUrl)) || (normTitle && adoptedTitles.has(normTitle));
-          const key = "S" + (queryIndex + 1) + "-" + (itemIndex + 1);
-          collected.push({
-            ...item,
-            key,
-            sourceId: key,
-            query,
-            selected: false,
-            adopted: Boolean(already),
-            fullText: null,
-            channel: "web",
-          });
-        });
-      } catch (error) {
-        failures.push(query + "：" + errText(error));
+    const settled = await Promise.all(
+      cleanQueries.map(async (query, queryIndex) => {
+        try {
+          const outcome = await shell.writingWebSearch({ query, max_results: 6 });
+          return { ok: true as const, query, queryIndex, items: outcome.items };
+        } catch (error) {
+          return { ok: false as const, query, queryIndex, error: errText(error) };
+        }
+      }),
+    );
+
+    for (const res of settled) {
+      if (!res.ok) {
+        failures.push(res.query + "：" + res.error);
+        continue;
       }
+      res.items.forEach((item, itemIndex) => {
+        const normUrl = (item.url ?? "").trim().toLowerCase();
+        const normTitle = (item.title ?? "").trim().toLowerCase();
+        if (normUrl && seenUrls.has(normUrl)) return;
+        if (!normUrl && normTitle && seenTitles.has(normTitle)) return;
+        if (normUrl) seenUrls.add(normUrl);
+        if (normTitle) seenTitles.add(normTitle);
+        const already =
+          (normUrl && adoptedUrls.has(normUrl)) || (normTitle && adoptedTitles.has(normTitle));
+        const key = "S" + (res.queryIndex + 1) + "-" + (itemIndex + 1);
+        collected.push({
+          ...item,
+          key,
+          sourceId: key,
+          query: res.query,
+          selected: false,
+          adopted: Boolean(already),
+          fullText: null,
+          channel: "web",
+        });
+      });
     }
 
     setSources(collected.slice(0, 36));
@@ -469,9 +478,38 @@ export function WritingResearchPanel({
     const skippedKeys = new Set<string>();
     let failedCount = 0;
 
+    // 并发预抓取网页正文（最多 4 路并发），显著缩短批量导入等待时间
+    const webTargets = targets.filter(
+      (item) => (!item.channel || item.channel === "web") && !item.fullText && Boolean(item.url),
+    );
+    const extractedMap = new Map<string, string>();
+    if (webTargets.length > 0) {
+      setBatchProgress(`正在并发抓取 ${webTargets.length} 篇网页正文…`);
+      let cursor = 0;
+      const workerCount = Math.min(4, webTargets.length);
+      await Promise.all(
+        Array.from({ length: workerCount }, async () => {
+          while (cursor < webTargets.length) {
+            const idx = cursor;
+            cursor += 1;
+            const current = webTargets[idx];
+            if (!current?.url) continue;
+            try {
+              const page = await shell.writingWebExtract(current.url);
+              if (page.text && page.text.trim()) {
+                extractedMap.set(current.key, page.text.trim().slice(0, 20_000));
+              }
+            } catch {
+              // 抓取失败自动回退摘要
+            }
+          }
+        }),
+      );
+    }
+
     for (let i = 0; i < targets.length; i += 1) {
       const item = targets[i];
-      setBatchProgress(`正在读取并加入第 ${i + 1}/${targets.length} 条：${(item.title || item.url || "").slice(0, 22)}`);
+      setBatchProgress(`正在入库第 ${i + 1}/${targets.length} 条：${(item.title || item.url || "").slice(0, 22)}`);
       try {
         if (item.channel === "knowledge" && item.knowledgeId) {
           knowledgeIds.push(item.knowledgeId);
@@ -522,18 +560,12 @@ export function WritingResearchPanel({
           continue;
         }
 
+        const prefetched = extractedMap.get(item.key);
         let body = item.fullText?.trim() || item.snippet?.trim() || item.title;
         let extracted = Boolean(item.fullText);
-        if (!extracted && item.url) {
-          try {
-            const page = await shell.writingWebExtract(item.url);
-            if (page.text && page.text.trim().length > body.length) {
-              body = page.text.trim().slice(0, 20_000);
-              extracted = true;
-            }
-          } catch {
-            // 抓取失败自动回退摘要
-          }
+        if (prefetched && prefetched.length > body.length) {
+          body = prefetched;
+          extracted = true;
         }
         const created = await shell.materialCreate({
           title: (item.title || hostOf(item.url) || "联网来源").slice(0, 200),

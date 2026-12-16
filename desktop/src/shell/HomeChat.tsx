@@ -1684,7 +1684,7 @@ export function HomeChat({
         i < 600 && !(TERMINAL_STATES as readonly string[]).includes(String(status.status));
         i += 1
       ) {
-        await new Promise((resolve) => window.setTimeout(resolve, 1000));
+        await new Promise((resolve) => window.setTimeout(resolve, 250));
         status = await host.taskStatus(receipt.omni_task_id);
       }
       if (status.status !== "succeeded") {
@@ -2654,7 +2654,7 @@ export function HomeChat({
       setSlowStarting(false);
       return;
     }
-    const timer = window.setTimeout(() => setSlowStarting(true), 120_000);
+    const timer = window.setTimeout(() => setSlowStarting(true), 45_000);
     return () => window.clearTimeout(timer);
   }, [starting]);
 
