@@ -5,6 +5,7 @@
 - **时段口径（file fact）：** 按 DeepSeek 官方 API 2026-08-17 起规则：忙时为北京时间周一至周五（不含中国法定节假日）09:00–12:00、14:00–18:00；其余时间、周末及法定节假日全天为闲时，闲时为忙时价格的 50%。节假日表内置 2026、2027 年国务院办公厅放假日期。
 - **实现（file fact）：** 新增 `desktop/src/deepseekPricing.ts` 与 `desktop/src/shell/DeepSeekPricingBadge.tsx`；`HomeChat` 上报当前 `provider/model/endpoint_host`，`HomeCanvas` → `App` → `TopNav` 传递；顶栏仅在首页显示。官方通道显示“闲时 · 5 折/忙时”、倒计时和规则弹层；OpenDesign/火山等第三方通道显示“按通道计费”。每 30 秒刷新，固定使用 `Asia/Shanghai`。
 - **验证（script，实际执行）：** `npm run build` 通过（449 modules）；`npm test` 215/215，其中 `deepseekPricing.test.mjs` 4/4 覆盖工作日边界、周末/节假日、倒计时、官方/第三方通道区分；`git diff --check` 通过。
+- **发布（file fact）：** Release run 49780854317 全绿（test / macos / windows / publish），v0.2.89 含 universal dmg（128,458,927 字节）、x64 exe（55,444,777 字节）与 SHA256SUMS。
 - **未验证：** 未在真实 Tauri 窗口查看顶栏弹层布局与 hover/click 交互；未核对第三方通道实际计费规则。
 
 ## 0.2.88：移动端来源与导出、本机导出打开与 python-docx 探测修复（2026-12-16）
