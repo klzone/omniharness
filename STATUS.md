@@ -5,6 +5,7 @@
 - **改动（file fact）：** 顶栏状态改为一个无文字的小圆点，绿色表示 DeepSeek 官方闲时、橙色表示忙时；不使用模型/Provider/通道判断，也不再展示“按通道计费”文字。鼠标悬停或键盘聚焦显示官方时段、北京时间、下一时段倒计时和 50% 折扣说明。每 30 秒刷新，固定 `Asia/Shanghai`，保留 2026–2027 法定节假日表。
 - **清理（file fact）：** 删除 `ModelIdentity`、`HomeChat` 上报考模型事实、`HomeCanvas`/`App` 透传与 `TopNav` 的模型身份属性；`deepseekPricing.ts` 只保留时间计算。
 - **验证（script，实际执行）：** `npm run build` 通过（449 modules）；`npm test` 214/214，其中 `deepseekPricing.test.mjs` 3/3 覆盖工作日边界、周末/节假日、倒计时；`git diff --check` 通过。
+- **发布（file fact）：** Release run 49798252091 全绿（test / macos / windows / publish），v0.2.90 含 universal dmg（128,421,686 字节）、x64 exe（55,441,326 字节）与 SHA256SUMS。
 - **未验证：** 未在真实 Tauri 窗口验证悬停/聚焦弹层的实际位置与遮挡。
 
 ## 0.2.89：首页顶栏 DeepSeek 闲时/忙时状态标记（2026-12-16）
