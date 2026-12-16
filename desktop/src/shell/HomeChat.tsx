@@ -45,7 +45,6 @@ import {
   type KnowledgeCitation,
 } from "../knowledgeRetrieval";
 import { contextToPayload, knowledgeContextStore } from "../knowledgeContextStore";
-import type { ModelIdentity } from "../deepseekPricing";
 // removed: requestKnowledgeFocus // "../knowledgeNavigation";
 import { HomeChatComposer } from "./HomeChatComposer";
 import { HomeChatMessages } from "./HomeChatMessages";
@@ -319,8 +318,6 @@ export interface HomeChatProps {
   searchQuery?: string;
   searchCurrentIndex?: number;
   onSearchMatchesChange?: (count: number) => void;
-  /** 当前实际模型与通道；供顶栏峰谷标记判断是否 DeepSeek 官方 API。 */
-  onModelIdentityChange?: (identity: ModelIdentity | null) => void;
   /**
    * 预填到输入框的草稿（OD-ARCH-091）：从场景页「转周报」过来时带上，
    * 只填不发，用户仍要自己按发送。
@@ -337,7 +334,6 @@ export function HomeChat({
   searchQuery = "",
   searchCurrentIndex = 0,
   onSearchMatchesChange,
-  onModelIdentityChange,
   sceneOptions = null,
   activeTag = "plain",
   onChangeTag,
@@ -973,18 +969,6 @@ export function HomeChat({
     void refreshAdmission();
   }, [refreshAdmission]);
 
-  useEffect(() => {
-    if (!onModelIdentityChange) return;
-    if (!facts?.provider || !facts?.model) {
-      onModelIdentityChange(null);
-      return;
-    }
-    onModelIdentityChange({
-      provider: facts.provider,
-      model: facts.model,
-      endpointHost: facts.endpoint_host ?? null,
-    });
-  }, [facts?.provider, facts?.model, facts?.endpoint_host, onModelIdentityChange]);
 
   // 可引用的来源根（只用于把候选标成「成果目录」或「库根」）。
   // 路径是否能读，仍由宿主逐次校验；这里不据此放行任何文件。

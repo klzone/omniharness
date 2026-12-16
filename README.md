@@ -73,7 +73,7 @@ OmniDesk 不是通用聊天工具，也不是 DSH 的换皮界面。它围绕「
 
 ## 当前状态
 
-当前版本 0.2.89。功能仍在迭代，产品方向以 [GOALS.md](GOALS.md) 为准，关键架构决策见 [docs/decisions.md](docs/decisions.md)。
+当前版本 0.2.90。功能仍在迭代，产品方向以 [GOALS.md](GOALS.md) 为准，关键架构决策见 [docs/decisions.md](docs/decisions.md)。
 
 ## 安装与运行
 

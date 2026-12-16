@@ -12,7 +12,6 @@ import { EnvironmentCheck } from "./shell/EnvironmentCheck";
 import { WindowResizeHandles } from "./shell/WindowChrome";
 import { HoverHint } from "./shell/HoverHint";
 import { engineSummaryLabel } from "./engineLabels";
-import type { ModelIdentity } from "./deepseekPricing";
 import type { EngineDescriptor, EnvironmentReport, ProfileDeclPayload } from "./types";
 
 // 知识库分页只在用户第一次点进来时才加载（OD-KB-001 P2-S04）：它是目前最大的
@@ -84,7 +83,6 @@ export default function App() {
   const [searchQuery, setSearchQuery] = useState("");
   const [searchCurrentIndex, setSearchCurrentIndex] = useState(0);
   const [searchMatchCount, setSearchMatchCount] = useState(0);
-  const [modelIdentity, setModelIdentity] = useState<ModelIdentity | null>(null);
   // 知识库的草稿只存在于分页组件内存里（OD-KB-001 P2-S04）：
   // 离开分页会丢弃它，因此切换入口前必须先明确确认。
   const [knowledgeDirty, setKnowledgeDirty] = useState(false);
@@ -363,7 +361,6 @@ export default function App() {
           setSearchCurrentIndex(0);
           setSearchMatchCount(0);
         }}
-        modelIdentity={modelIdentity}
         showPricingBadge={scene === "home"}
       />
 
@@ -433,7 +430,6 @@ export default function App() {
             declFailed={Boolean(declError)}
             searchQuery={searchQuery}
             searchCurrentIndex={searchCurrentIndex}
-            onModelIdentityChange={setModelIdentity}
             onSearchMatchesChange={(count) => {
               setSearchMatchCount(count);
               setSearchCurrentIndex((prev) => {

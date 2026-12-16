@@ -4,12 +4,6 @@
  * 闲时：其余全部时间，含周末和法定节假日全天；闲时价格为忙时的 50%。
  */
 
-export interface ModelIdentity {
-  provider: string;
-  model: string;
-  endpointHost?: string | null;
-}
-
 export type DeepSeekPeriod = "peak" | "offpeak";
 
 export interface DeepSeekTimeStatus {
@@ -20,19 +14,6 @@ export interface DeepSeekTimeStatus {
   dateKey: string;
   timeLabel: string;
 }
-
-export interface DeepSeekPricingStatus extends DeepSeekTimeStatus {
-  kind: "official";
-  model: string;
-}
-
-export interface DeepSeekChannelPricingStatus {
-  kind: "channel";
-  model: string;
-  provider: string;
-}
-
-export type DeepSeekPricingView = DeepSeekPricingStatus | DeepSeekChannelPricingStatus;
 
 function addRange(target: Set<string>, start: string, end: string): void {
   const cursor = new Date(start + "T00:00:00Z");
@@ -141,30 +122,5 @@ export function deepseekTimeStatus(
     minutesUntilChange: minutesUntil,
     dateKey: parts.dateKey,
     timeLabel: `${String(parts.hour).padStart(2, "0")}:${String(parts.minute).padStart(2, "0")}`,
-  };
-}
-
-export function isOfficialDeepSeek(identity: ModelIdentity): boolean {
-  const host = String(identity.endpointHost || "").trim().toLowerCase();
-  if (host) {
-    return host === "api.deepseek.com" || host.endsWith(".deepseek.com");
-  }
-  const provider = String(identity.provider || "").trim().toLowerCase();
-  return provider === "deepseek" || provider.startsWith("deepseek-") || provider.includes("deepseek");
-}
-
-export function deepseekPricingForModel(
-  identity: ModelIdentity | null | undefined,
-  date: Date,
-  holidays: ReadonlySet<string> = CHINA_HOLIDAYS,
-): DeepSeekPricingView | null {
-  if (!identity || !/deepseek/i.test(identity.model || "")) return null;
-  if (!isOfficialDeepSeek(identity)) {
-    return { kind: "channel", model: identity.model, provider: identity.provider };
-  }
-  return {
-    kind: "official",
-    model: identity.model,
-    ...deepseekTimeStatus(date, holidays),
   };
 }

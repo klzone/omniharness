@@ -27,7 +27,6 @@ import type {
 import { useThreadCategories, type ThreadCategory } from "../threadCategories";
 import type { Scene } from "./Dock";
 import { HomeChat, type ChatPreset } from "./HomeChat";
-import type { ModelIdentity } from "../deepseekPricing";
 import { HabitHomeNotice } from "./HabitHomeNotice";
 import { SceneScaffold } from "./SceneScaffold";
 
@@ -240,7 +239,6 @@ export interface HomeCanvasProps {
   searchQuery?: string;
   searchCurrentIndex?: number;
   onSearchMatchesChange?: (count: number) => void;
-  onModelIdentityChange?: (identity: ModelIdentity | null) => void;
 }
 
 export function HomeCanvas({
@@ -250,7 +248,6 @@ export function HomeCanvas({
   searchQuery = "",
   searchCurrentIndex = 0,
   onSearchMatchesChange,
-  onModelIdentityChange,
 }: HomeCanvasProps) {
   const now = new Date();
 
@@ -616,7 +613,6 @@ export function HomeCanvas({
           searchQuery={searchQuery}
           searchCurrentIndex={searchCurrentIndex}
           onSearchMatchesChange={onSearchMatchesChange}
-          onModelIdentityChange={onModelIdentityChange}
         />
             {conversationStarted ? null : (
               /* 阅读统计只在空白首页显示；有对话后像标语一样隐藏，不占版面。 */

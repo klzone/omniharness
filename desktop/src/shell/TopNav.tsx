@@ -21,7 +21,6 @@ import { WindowControls } from "./WindowChrome";
 import { NotificationCenter } from "./NotificationCenter";
 import { HabitsOverlayHost } from "./HabitCardsPage";
 import { DeepSeekPricingBadge } from "./DeepSeekPricingBadge";
-import type { ModelIdentity } from "../deepseekPricing";
 import { openHabitWorkspace } from "../habitNotice";
 import type { Scene } from "./Dock";
 import { requestKnowledgeFocus } from "../knowledgeNavigation";
@@ -1008,7 +1007,6 @@ export interface TopNavProps {
   onSearchPrev?: () => void;
   onSearchNext?: () => void;
   onSearchClear?: () => void;
-  modelIdentity?: ModelIdentity | null;
   showPricingBadge?: boolean;
 }
 
@@ -1025,7 +1023,6 @@ export function TopNav({
   onSearchPrev,
   onSearchNext,
   onSearchClear,
-  modelIdentity = null,
   showPricingBadge = true,
 }: TopNavProps) {
   const searchInputRef = useRef<HTMLInputElement | null>(null);
@@ -1353,7 +1350,7 @@ export function TopNav({
 
         {/* 右侧功能簇 */}
         <div className="flex items-center space-x-2.5 sm:space-x-3 shrink-0" data-tauri-drag-region>
-          {showPricingBadge ? <DeepSeekPricingBadge identity={modelIdentity} /> : null}
+          {showPricingBadge ? <DeepSeekPricingBadge /> : null}
           <DateFlip now={now} />
 
           <button
