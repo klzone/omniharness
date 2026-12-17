@@ -359,10 +359,14 @@ export function WritingCanvas({
         data-writing-canvas=""
         data-writing-review-mode={reviewMode ? "" : undefined}
       >
-        <section className="wd-canvas-paper" data-writing-paper="">
-          <h1>{title}</h1>
-          <div className="sub">{subtitle}</div>
-          <div className="rule" />
+        <section className={"wd-canvas-paper" + (minimal ? " is-minimal" : "")} data-writing-paper="">
+          {minimal ? null : (
+            <>
+              <h1>{title}</h1>
+              <div className="sub">{subtitle}</div>
+              <div className="rule" />
+            </>
+          )}
           <div className="wd-canvas-empty">
             <h2>这份稿件还没有结构化</h2>
             <p>
@@ -396,10 +400,14 @@ export function WritingCanvas({
           </button>
         </div>
       ) : null}
-      <section className="wd-canvas-paper" data-writing-paper="">
-        <h1>{title}</h1>
-        <div className="sub">{subtitle}</div>
-        <div className="rule" />
+      <section className={"wd-canvas-paper" + (minimal ? " is-minimal" : "")} data-writing-paper="">
+        {minimal ? null : (
+          <>
+            <h1>{title}</h1>
+            <div className="sub">{subtitle}</div>
+            <div className="rule" />
+          </>
+        )}
         {sectionsLoading ? (
           <p className="wd-canvas-loading">正在读取正文…</p>
         ) : null}

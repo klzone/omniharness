@@ -7444,6 +7444,15 @@ button.wr-backlink:hover {
   background: var(--od-neu-line-strong);
 }
 
+/* 轻写作由顶栏直接显示稿件标题，正文纸面不再重复标题/副标题，给正文让出空间。 */
+.wd-canvas-paper.is-minimal {
+  padding-top: 28px;
+}
+
+.wd-canvas-paper.is-minimal .wd-canvas-section:first-of-type {
+  margin-top: 0;
+}
+
 .wd-canvas-section {
   margin-top: 32px;
   padding-bottom: 8px;

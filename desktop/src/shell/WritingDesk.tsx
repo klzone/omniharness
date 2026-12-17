@@ -2660,9 +2660,13 @@ export function WritingDesk({
                 画布需要新宿主，当前显示只读纸面。草稿保存与专注编辑在升级宿主后可用。
               </div>
               <article className="wd-paper" data-writing-paper="">
-                <h1>{outline?.outline.title || task.title}</h1>
-                <div className="sub">{task.writing_period || task.document_type}</div>
-                <div className="rule" />
+                {writingMode === "light" ? null : (
+                  <>
+                    <h1>{titleDraft.trim() || task.title}</h1>
+                    <div className="sub">{task.writing_period || task.document_type}</div>
+                    <div className="rule" />
+                  </>
+                )}
                 {outline?.outline.sections.map((section) => {
                   const state = sectionStates[section.no];
                   const active = section.no === activeSectionNo;
@@ -2698,7 +2702,7 @@ export function WritingDesk({
             <p className="wd-canvas-loading">正在打开正文画布…</p>
           ) : (
             <WritingCanvas
-              title={outline?.outline.title || task.title}
+              title={titleDraft.trim() || task.title || outline?.outline.title || ""}
               subtitle={task.writing_period || task.document_type}
               outline={outline}
               sectionStates={sectionStates}

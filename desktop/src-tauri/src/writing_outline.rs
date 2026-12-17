@@ -1275,6 +1275,33 @@ pub fn read_confirmed_outline(
     })
 }
 
+/// 同步已确认大纲的标题：顶部稿件标题是主标题，改名后保证大纲、画布与导出名称一致。
+pub fn sync_title(root: &Path, writing_id: &str, title: &str, now: f64) -> Result<(), String> {
+    let writing_id = writing_id.trim();
+    let title = title.trim();
+    if writing_id.is_empty() || title.is_empty() {
+        return Ok(());
+    }
+    let Some(markdown) = document_store::read_outline(root, writing_id)? else {
+        return Ok(());
+    };
+    let mut outline = parse_outline_markdown(&markdown)?;
+    if outline.title.trim() == title {
+        return Ok(());
+    }
+    outline.title = title.to_string();
+    let markdown = render_outline_markdown(&outline);
+    let spec = SnapshotSpec {
+        scope: VersionScope::Outline,
+        source: VersionSource::User,
+        label: "title-sync",
+        note: "同步稿件标题",
+    };
+    document_store::save_with_snapshot(root, writing_id, &spec, &markdown, now)
+        .map_err(|error| format!("同步大纲标题失败：{error}"))?;
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -2016,5 +2043,30 @@ mod tests {
         let template = template_for_document_type(&templates, &task.document_type).unwrap();
         let without = build_outline_prompt_with_style(&task, template, &[], &[], None);
         assert!(!without.contains("## 风格"), "没有风格内容时不得注入该段");
+    }
+
+    #[test]
+    fn sync_title_updates_confirmed_outline_title() {
+        let fixture = Fixture::new("sync-title");
+        let task = writing_task(fixture.work(), vec![], vec![]);
+        let task = to_status(fixture.work(), &task.writing_id, STATUS_OUTLINE_PENDING);
+        let outline = sample_outline(&task);
+        confirm_outline(
+            fixture.work(),
+            &OutlineConfirmRequest {
+                writing_id: task.writing_id.clone(),
+                outline,
+                note: None,
+            },
+            NOW + 20.0,
+        )
+        .unwrap();
+        sync_title(fixture.work(), &task.writing_id, "把“做人的工作”做到心坎上", NOW + 21.0).unwrap();
+        let confirmed = read_confirmed_outline(fixture.work(), &task.writing_id).unwrap();
+        assert_eq!(confirmed.outline.title, "把“做人的工作”做到心坎上");
+        let stored = document_store::read_outline(fixture.work(), &task.writing_id)
+            .unwrap()
+            .unwrap();
+        assert!(stored.starts_with("# 把“做人的工作”做到心坎上\n"), "{stored}");
     }
 }

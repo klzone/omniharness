@@ -523,11 +523,16 @@ fn normalize_mode(format: &str, raw: Option<&str>) -> Result<&'static str, Strin
 
 fn load_source(root: &Path, writing_id: &str) -> Result<ExportSource, String> {
     let confirmed = writing_outline::read_confirmed_outline(root, writing_id)?;
+    let task = writing_store::read_writing_task(root, writing_id)?;
     let markdown = writing_section::compose_full_text_for(root, writing_id)?;
     let citations = writing_records::list_citations(root, writing_id)?;
     let checks = writing_records::list_fact_checks(root, writing_id)?;
     Ok(ExportSource {
-        title: confirmed.outline.title.trim().to_string(),
+        title: if task.title.trim().is_empty() {
+            confirmed.outline.title.trim().to_string()
+        } else {
+            task.title.trim().to_string()
+        },
         markdown,
         citations,
         checks,

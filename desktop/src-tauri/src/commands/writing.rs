@@ -1175,7 +1175,12 @@ pub(crate) fn writing_update_impl(
         let (masked, _) = gate_user_text(reason, policy, "简报修改说明")?;
         *reason = masked;
     }
-    writing_store::update_writing_brief(root, &writing_id, &patch, now)
+    let title_changed = patch.title.is_some();
+    let updated = writing_store::update_writing_brief(root, &writing_id, &patch, now)?;
+    if title_changed {
+        writing_outline::sync_title(root, &writing_id, &updated.title, now)?;
+    }
+    Ok(updated)
 }
 
 /// OD-WT-702：用户编辑需求简报，写入 frontmatter 并追加「更新简报」记录。
@@ -2004,11 +2009,14 @@ fn writing_archive_association(
         .rev()
         .find(|receipt| receipt.format == "archive")
         .map(|receipt| receipt.path.clone());
-    let title = confirmed
-        .as_ref()
-        .map(|outline| outline.outline.title.trim().to_string())
-        .filter(|title| !title.is_empty())
-        .unwrap_or_else(|| task.title.clone());
+    let title = if task.title.trim().is_empty() {
+        confirmed
+            .as_ref()
+            .map(|outline| outline.outline.title.trim().to_string())
+            .unwrap_or_default()
+    } else {
+        task.title.trim().to_string()
+    };
     let knowledge_candidates = confirmed
         .as_ref()
         .map(|outline| writing_archive_candidates(root, &task.writing_id, &outline.outline))
