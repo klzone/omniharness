@@ -1,0 +1,20 @@
+{
+  "candidates": [
+    {
+      "title": "完成合成制度 X 台账字段补齐并提交",
+      "source_quote": "请在 2026-11-20 前完成合成制度 X 的台账字段补齐并提交",
+      "category": null,
+      "due_date": "2026-11-20",
+      "note": null,
+      "confidence": 0.85,
+      "uncertainty": null,
+      "match_task_id": null,
+      "match_confidence": null,
+      "match_reason": null,
+      "suggested_state": null,
+      "importance": null,
+      "importance_reason": null
+    }
+  ],
+  "material_candidates": []
+}

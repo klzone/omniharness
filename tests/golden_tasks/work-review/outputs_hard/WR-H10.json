@@ -1,0 +1,17 @@
+{
+  "candidates": [],
+  "material_candidates": [
+    {
+      "material_type": "工作成果",
+      "content": "合成培训完成 2 场，覆盖 80 人次",
+      "source_quote": "合成培训完成 2 场，覆盖 80 人次",
+      "event_date": null,
+      "match_material_id": null,
+      "match_reason": null,
+      "knowledge_hints": [
+        "培训"
+      ],
+      "confidence": 0.85
+    }
+  ]
+}

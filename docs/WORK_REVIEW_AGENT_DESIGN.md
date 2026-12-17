@@ -3,7 +3,7 @@
 > 状态：OD-ARCH-150 规划成果（只设计，不实施）。首个 Multi-Agent 试点。
 > 关联：[Harness 设计](OMNIDESK_HARNESS_ARCHITECTURE.md) · [Graph 设计](OMNIDESK_MULTI_AGENT_GRAPH_DESIGN.md) · [路线图](OMNIDESK_HARNESS_ROADMAP.md)
 >
-> 实施进度（2026-11-13）：历史检索、场景→Agent 声明、verdict、事件、12 项合成基准与测量脚本均已建立；工具面为「可写文件、无 shell」（D-097），删除文件由宿主回收站负责。真实模型评测未做。
+> 实施进度（2026-11-13）：历史检索、场景→Agent 声明、verdict、事件、12 项合成基准与测量脚本均已建立；工具面为「可写文件、无 shell」（D-097），删除文件由宿主回收站负责。2026-12-17 已跑首轮真实模型合成基线、WR-H01~H12 困难集与 DSH 端到端冒烟（见 [评测报告](OMNIDESK_WORK_REVIEW_EVAL_REPORT.md)）；真实业务评测未做。
 
 ## 一、定位与职责边界
 

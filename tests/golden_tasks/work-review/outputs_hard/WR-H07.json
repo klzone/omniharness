@@ -1,0 +1,20 @@
+{
+  "candidates": [
+    {
+      "title": "核实合成数据问题",
+      "source_quote": "感觉合成数据可能有问题，但还没核实",
+      "category": null,
+      "due_date": null,
+      "note": null,
+      "confidence": 0.45,
+      "uncertainty": "仅为感觉且未核实",
+      "match_task_id": null,
+      "match_confidence": null,
+      "match_reason": null,
+      "suggested_state": null,
+      "importance": null,
+      "importance_reason": null
+    }
+  ],
+  "material_candidates": []
+}

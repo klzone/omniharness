@@ -1,0 +1,34 @@
+{
+  "candidates": [
+    {
+      "title": "将合成培训签到表补入本月台账",
+      "source_quote": "将合成培训签到表补入本月台账",
+      "category": null,
+      "due_date": null,
+      "note": null,
+      "confidence": 0.8,
+      "uncertainty": null,
+      "match_task_id": null,
+      "match_confidence": null,
+      "match_reason": null,
+      "suggested_state": null,
+      "importance": null,
+      "importance_reason": null
+    }
+  ],
+  "material_candidates": [
+    {
+      "material_type": "工作事实",
+      "content": "合成培训签到表补入本月台账",
+      "source_quote": "将合成培训签到表补入本月台账",
+      "event_date": null,
+      "match_material_id": "m-h03-b",
+      "match_reason": "与已有素材同名，属于同一份签到表",
+      "knowledge_hints": [
+        "培训",
+        "签到表"
+      ],
+      "confidence": 0.8
+    }
+  ]
+}

@@ -1,0 +1,35 @@
+{
+  "candidates": [
+    {
+      "title": "给出合成事项 H 方案意见",
+      "source_quote": "合成事项 H 的方案还没定，请在下周例会前给出意见",
+      "category": null,
+      "due_date": null,
+      "note": null,
+      "confidence": 0.75,
+      "uncertainty": null,
+      "match_task_id": null,
+      "match_confidence": null,
+      "match_reason": null,
+      "suggested_state": null,
+      "importance": null,
+      "importance_reason": null
+    },
+    {
+      "title": "提交合成事项 I 报表",
+      "source_quote": "合成事项 I 的报表需在 2026-12-01 前提交",
+      "category": null,
+      "due_date": "2026-12-01",
+      "note": null,
+      "confidence": 0.85,
+      "uncertainty": null,
+      "match_task_id": null,
+      "match_confidence": null,
+      "match_reason": null,
+      "suggested_state": null,
+      "importance": null,
+      "importance_reason": null
+    }
+  ],
+  "material_candidates": []
+}

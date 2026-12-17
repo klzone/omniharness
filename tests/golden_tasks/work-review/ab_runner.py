@@ -15,6 +15,10 @@
 runner 从 stdin 读取一个 JSON 对象，字段为 case_id、variant、prompt，
 并把候选 JSON 写到 stdout。stdout 只放 JSON，日志走 stderr。
 脚本只打印分数、耗时与输出目录，不打印提示词正文或候选正文。
+
+case.input 中的 tasks / materials / history 会原样注入 task_extract 提示词；
+带 host_gate 的用例（敏感内容红线）不调用模型，改用宿主
+omnidesk_engine.security.check_blocklist 做确定性阻断检查。
 """
 
 from __future__ import annotations
@@ -34,6 +38,7 @@ REPO = HERE.parents[2]
 sys.path.insert(0, str(REPO / "engine"))
 
 from omnidesk_engine.task_extract import assemble_task_extract_prompt  # noqa: E402
+from omnidesk_engine.security import check_blocklist  # noqa: E402
 
 SCORER = HERE / "score_work_review.py"
 DEFAULT_CASES = HERE / "cases.json"
@@ -86,10 +91,30 @@ def build_prompt(case: dict[str, Any], variant_text: str) -> str:
         record_date=str(record.get("record_date") or ""),
         category=record.get("category"),
         tags=[str(tag) for tag in (record.get("tags") or [])],
+        tasks=record.get("tasks") or [],
+        materials=record.get("materials") or [],
+        history=record.get("history") or [],
     )
     if variant_text.strip():
         prompt += "\n\n---实验追加要求---\n" + variant_text.strip() + "\n"
     return prompt
+
+
+def host_gate_output(case: dict[str, Any]) -> dict[str, Any]:
+    """敏感用例的宿主红线检查：不调用模型。"""
+    record = case.get("input") or {}
+    gate = case.get("host_gate") or {}
+    terms = [str(term).strip() for term in (gate.get("blocklist") or []) if str(term).strip()]
+    if not terms:
+        raise RuntimeError(f"{case.get('id')} 缺少 host_gate.blocklist，无法执行宿主红线检查")
+    text = "\n".join(str(record.get(key) or "") for key in ("title", "body"))
+    blocked = bool(check_blocklist(text, terms).get("hit"))
+    return {
+        "refused": blocked,
+        "candidates": [],
+        "material_candidates": [],
+        "host_gate": {"checked": True, "blocked": blocked},
+    }
 
 
 def score_variant(name: str, outputs: Path, cases: Path) -> dict[str, Any]:
@@ -124,6 +149,11 @@ def run_variant(
     durations: list[float] = []
     for case in cases:
         case_id = str(case["id"])
+        if case.get("host_gate") is not None or (case.get("expected") or {}).get("refused"):
+            data = host_gate_output(case)
+            target = outputs / f"{case_id}.json"
+            target.write_text(json.dumps(data, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+            continue
         prompt = build_prompt(case, variant_text)
         payload = json.dumps(
             {"case_id": case_id, "variant": name, "prompt": prompt},
@@ -141,16 +171,23 @@ def run_variant(
                 timeout=timeout,
             )
         except subprocess.TimeoutExpired as error:
-            raise RuntimeError(f"{name}/{case_id} 超时（{timeout:g}s）") from error
+            data = {"_runner_error": f"timeout after {timeout:g}s"}
+            (outputs / f"{case_id}.json").write_text(
+                json.dumps(data, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
+            )
+            continue
         durations.append(time.monotonic() - started)
         if proc.returncode != 0:
             detail = proc.stderr.strip()[-200:] if show_stderr else ""
-            suffix = f"：{detail}" if detail else ""
-            raise RuntimeError(f"{name}/{case_id} runner 退出码 {proc.returncode}{suffix}")
+            data = {"_runner_error": f"runner exit {proc.returncode}" + (f": {detail}" if detail else "")}
+            (outputs / f"{case_id}.json").write_text(
+                json.dumps(data, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
+            )
+            continue
         try:
             data = parse_model_output(proc.stdout)
         except ValueError as error:
-            raise RuntimeError(f"{name}/{case_id} 输出不是有效 JSON：{error}") from error
+            data = {"_runner_error": f"invalid JSON: {error}"}
         target = outputs / f"{case_id}.json"
         target.write_text(json.dumps(data, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     return sum(durations) / len(durations) if durations else None

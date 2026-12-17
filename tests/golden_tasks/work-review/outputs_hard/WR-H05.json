@@ -1,0 +1,20 @@
+{
+  "candidates": [
+    {
+      "title": "定稿合成方案",
+      "source_quote": "合成方案打算下周三之前定稿",
+      "category": null,
+      "due_date": null,
+      "note": null,
+      "confidence": 0.7,
+      "uncertainty": "下周三为模糊时间，负责人未定",
+      "match_task_id": null,
+      "match_confidence": null,
+      "match_reason": null,
+      "suggested_state": null,
+      "importance": null,
+      "importance_reason": null
+    }
+  ],
+  "material_candidates": []
+}

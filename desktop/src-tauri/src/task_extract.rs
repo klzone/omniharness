@@ -160,9 +160,9 @@ struct RawCandidate {
     #[serde(default)]
     importance: Option<String>,
     // 模型偶发把字段名写成 importance_reason_note（2026-12 实测）。
-    // alias 容错这一个变体；其余未知字段仍被 deny_unknown_fields 拒绝。
+    // 兼容处理在 parse_payload 解析前统一归一化，避免 serde alias 在两个
+    // 字段同时出现时误报 duplicate field。
     #[serde(default)]
-    #[serde(alias = "importance_reason_note")]
     importance_reason: Option<String>,
 }
 
@@ -597,6 +597,28 @@ fn validate_material_candidate(
     })
 }
 
+fn normalize_candidate_field_aliases(value: &mut serde_json::Value) {
+    let Some(candidates) = value.get_mut("candidates").and_then(|v| v.as_array_mut()) else {
+        return;
+    };
+    for candidate in candidates {
+        let Some(object) = candidate.as_object_mut() else {
+            continue;
+        };
+        let Some(alias) = object.remove("importance_reason_note") else {
+            continue;
+        };
+        let canonical_is_empty = match object.get("importance_reason") {
+            None | Some(serde_json::Value::Null) => true,
+            Some(serde_json::Value::String(text)) => text.trim().is_empty(),
+            Some(_) => false,
+        };
+        if canonical_is_empty {
+            object.insert("importance_reason".to_string(), alias);
+        }
+    }
+}
+
 fn parse_payload(result_text: &str) -> Result<RawPayload, String> {
     let text = result_text.trim();
     if text.is_empty() {
@@ -609,8 +631,9 @@ fn parse_payload(result_text: &str) -> Result<RawPayload, String> {
             MAX_RESULT_BYTES
         ));
     }
-    let value = crate::knowledge_ingest::parse_result_text(text)
+    let mut value = crate::knowledge_ingest::parse_result_text(text)
         .map_err(|e| format!("任务提取结果不是合法 JSON：{e}"))?;
+    normalize_candidate_field_aliases(&mut value);
     let payload: RawPayload = serde_json::from_value(value)
         .map_err(|e| format!("任务提取结果不符合约定结构：{e}"))?;
     Ok(payload)
@@ -1670,6 +1693,42 @@ mod tests {
     }
 
     #[test]
+    fn validate_accepts_both_importance_reason_and_alias() {
+        let temp = TempRoot::new("importance-alias-both");
+        let record = seed(&temp);
+        let text = serde_json::json!({
+            "candidates": [{
+                "title": "整理周报",
+                "source_quote": "今天整理周报",
+                "importance": "高",
+                "importance_reason": "本周评审要用",
+                "importance_reason_note": "模型重复输出的旧字段",
+            }]
+        })
+        .to_string();
+        let candidates = validate_task_payload(&text, &record, &[]).unwrap();
+        assert_eq!(candidates[0].importance_reason.as_deref(), Some("本周评审要用"));
+    }
+
+    #[test]
+    fn validate_prefers_alias_when_canonical_is_empty() {
+        let temp = TempRoot::new("importance-alias-fallback");
+        let record = seed(&temp);
+        let text = serde_json::json!({
+            "candidates": [{
+                "title": "整理周报",
+                "source_quote": "今天整理周报",
+                "importance": "中",
+                "importance_reason": null,
+                "importance_reason_note": "例行事务",
+            }]
+        })
+        .to_string();
+        let candidates = validate_task_payload(&text, &record, &[]).unwrap();
+        assert_eq!(candidates[0].importance_reason.as_deref(), Some("例行事务"));
+    }
+
+    #[test]
     fn validate_still_rejects_other_unknown_fields() {
         // 别名只救 importance_reason_note；其他未知字段维持严格拒绝。
         let temp = TempRoot::new("unknown-field");
@@ -2166,4 +2225,383 @@ mod tests {
         assert!(!quote_matches_record("与张瑞山同志谈话。", "与张**开会。"));
     }
 
+}
+
+
+#[cfg(test)]
+mod host_chain_tests {
+    use super::*;
+    use crate::commands::worklog::{
+        worklog_record_analyze_apply_impl, worklog_record_analyze_with_engine,
+    };
+    use crate::engine_supervisor::EngineConfig;
+    use crate::event_log;
+    use crate::material_store;
+    use crate::profile_rules::{self, parse_rules, RulePolicy, DEFAULT_RULES_JSON};
+    use crate::task_store;
+    use crate::worklog_records::{self, AI_ANALYZED, AI_FAILED, RecordDraft};
+    use std::path::{Path, PathBuf};
+    use std::sync::atomic::{AtomicU64, Ordering};
+
+    const NOW: f64 = 1_780_100_000.0;
+    const OFFSET: i32 = 480;
+
+    struct TempRoot {
+        path: PathBuf,
+    }
+
+    impl TempRoot {
+        fn new(tag: &str) -> Self {
+            static SEQ: AtomicU64 = AtomicU64::new(0);
+            let path = std::env::temp_dir().join(format!(
+                "omnidesk-host-chain-{tag}-{}-{}",
+                std::process::id(),
+                SEQ.fetch_add(1, Ordering::Relaxed)
+            ));
+            let _ = std::fs::remove_dir_all(&path);
+            std::fs::create_dir_all(&path).unwrap();
+            Self { path }
+        }
+
+        fn root(&self) -> &Path {
+            &self.path
+        }
+    }
+
+    impl Drop for TempRoot {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.path);
+        }
+    }
+
+    fn engine_config(temp: &TempRoot) -> EngineConfig {
+        let repo_root = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .parent()
+            .expect("desktop dir")
+            .parent()
+            .expect("repo root");
+        EngineConfig {
+            python: "python3".to_string(),
+            engine_dir: repo_root.join("engine"),
+            dsh_cli: repo_root
+                .join("runtime/dsh-runtime/node_modules/@deepseek-ai/dsh/lib/bin.js"),
+            dsh_home: temp.root().join("dsh-home"),
+            agents_home: temp.root().join("agents-home"),
+            engine_state_dir: temp.root().join("engine-state"),
+            result_dir: temp.root().join("engine-state/results"),
+            profile: "web".to_string(),
+            channel: "web-api".to_string(),
+            patch_files: Vec::new(),
+        }
+    }
+
+    fn default_policy() -> RulePolicy {
+        let rules = parse_rules(DEFAULT_RULES_JSON).expect("default rules");
+        RulePolicy::from_rules(&rules)
+    }
+
+    #[test]
+    fn analyze_prompt_masks_pii_and_injects_context() {
+        let temp = TempRoot::new("context");
+        let root = temp.root();
+        let record = worklog_records::create_record(
+            root,
+            &RecordDraft {
+                title: Some("合成周例会记录".to_string()),
+                body: "今天整理合成周报。联系人电话 13800138000，身份证 110101199001011234。请在 2026-12-20 前提交合成总结。".to_string(),
+                category: Some("综合".to_string()),
+                tags: vec!["合成".to_string(), "周报".to_string()],
+                ..Default::default()
+            },
+            NOW,
+            OFFSET,
+        )
+        .unwrap();
+        let history = worklog_records::create_record(
+            root,
+            &RecordDraft {
+                title: Some("合成周报历史记录".to_string()),
+                record_date: Some("2026-11-30".to_string()),
+                body: "上一周也整理了合成周报并归档。".to_string(),
+                category: Some("综合".to_string()),
+                tags: vec!["合成".to_string(), "周报".to_string()],
+                ..Default::default()
+            },
+            NOW - 86_400.0,
+            OFFSET,
+        )
+        .unwrap();
+        let task = task_store::create_task(
+            root,
+            &task_store::TaskDraft {
+                title: "推进合成周报".to_string(),
+                initial_state: Some(task_store::STATE_NOT_STARTED.to_string()),
+                ..Default::default()
+            },
+            NOW,
+        )
+        .unwrap();
+        let material = material_store::create_material(
+            root,
+            &material_store::MaterialDraft {
+                title: "合成总结素材".to_string(),
+                content: "合成周报总结素材".to_string(),
+                material_type: material_store::TYPE_WORK_FACT.to_string(),
+                source_type: material_store::SOURCE_WORK_RECORD.to_string(),
+                source_id: record.id.clone(),
+                source_quote: "今天整理合成周报".to_string(),
+                confidence: Some(0.7),
+                ..Default::default()
+            },
+            NOW,
+        )
+        .unwrap();
+
+        let analysis = worklog_record_analyze_with_engine(
+            root,
+            &default_policy(),
+            &record.id,
+            &engine_config(&temp),
+        )
+        .expect("analyze prompt");
+        assert!(analysis.masked);
+        assert_eq!(analysis.masked_id_card, 1);
+        assert_eq!(analysis.masked_phone, 1);
+        assert!(!analysis.prompt.contains("13800138000"));
+        assert!(!analysis.prompt.contains("110101199001011234"));
+        assert!(analysis.prompt.contains("138******00"));
+        assert!(!analysis.user_input_text.contains("13800138000"));
+        assert!(analysis.prompt.contains(&format!(
+            "- id={} | 标题：推进合成周报 | 状态：待开始",
+            task.id
+        )));
+        assert!(analysis.prompt.contains(&format!(
+            "- id={} | 标题：合成总结素材 | 类型：{}",
+            material.material_id, material.material_type
+        )));
+        assert!(analysis.prompt.contains(&format!("- id={} |", history.id)));
+        assert!(analysis.prompt.contains("相关历史记录"));
+    }
+
+    #[test]
+    fn analyze_prompt_rejects_redline_without_echoing_keyword() {
+        let temp = TempRoot::new("redline");
+        let mut value: serde_json::Value = serde_json::from_str(DEFAULT_RULES_JSON).unwrap();
+        value["global"]["redline_keywords"] = serde_json::json!(["合成禁入词"]);
+        let rules = parse_rules(&value.to_string()).unwrap();
+        let policy = RulePolicy::from_rules(&rules);
+        let record = worklog_records::create_record(
+            temp.root(),
+            &RecordDraft {
+                title: Some("合成记录".to_string()),
+                body: "这一段包含合成禁入词，不进入模型。".to_string(),
+                ..Default::default()
+            },
+            NOW,
+            OFFSET,
+        )
+        .unwrap();
+        let err = worklog_record_analyze_with_engine(
+            temp.root(),
+            &policy,
+            &record.id,
+            &engine_config(&temp),
+        )
+        .unwrap_err();
+        assert!(err.contains("红线"), "{err}");
+        assert!(!err.contains("合成禁入词"), "错误信息不得回显命中词");
+    }
+
+    #[test]
+    fn apply_chain_stages_verdicts_events_and_confirm() {
+        let temp = TempRoot::new("apply");
+        let root = temp.root();
+        let record = worklog_records::create_record(
+            root,
+            &RecordDraft {
+                title: Some("合成周报记录".to_string()),
+                body: "今天整理合成周报。请在 2026-12-20 前提交合成总结。整理合成培训签到表并归档。".to_string(),
+                category: Some("综合".to_string()),
+                tags: vec!["合成".to_string(), "周报".to_string()],
+                ..Default::default()
+            },
+            NOW,
+            OFFSET,
+        )
+        .unwrap();
+        let seed_record = worklog_records::create_record(
+            root,
+            &RecordDraft {
+                title: Some("合成历史记录".to_string()),
+                body: "已有合成培训签到表记录。".to_string(),
+                ..Default::default()
+            },
+            NOW - 3_600.0,
+            OFFSET,
+        )
+        .unwrap();
+        let task = task_store::create_task(
+            root,
+            &task_store::TaskDraft {
+                title: "推进合成周报".to_string(),
+                initial_state: Some(task_store::STATE_NOT_STARTED.to_string()),
+                ..Default::default()
+            },
+            NOW,
+        )
+        .unwrap();
+        let material = material_store::create_material(
+            root,
+            &material_store::MaterialDraft {
+                title: "合成培训签到表".to_string(),
+                content: "已有合成培训签到表记录".to_string(),
+                material_type: material_store::TYPE_WORK_FACT.to_string(),
+                source_type: material_store::SOURCE_WORK_RECORD.to_string(),
+                source_id: seed_record.id.clone(),
+                source_quote: "已有合成培训签到表记录".to_string(),
+                confidence: Some(0.7),
+                ..Default::default()
+            },
+            NOW,
+        )
+        .unwrap();
+        let result = serde_json::json!({
+            "candidates": [
+                {
+                    "title": "整理合成周报",
+                    "source_quote": "今天整理合成周报",
+                    "category": null,
+                    "due_date": null,
+                    "note": null,
+                    "confidence": 0.8,
+                    "uncertainty": null,
+                    "match_task_id": task.id,
+                    "match_confidence": 0.9,
+                    "match_reason": "同一事项",
+                    "suggested_state": null,
+                    "importance": "高",
+                    "importance_reason": "本周评审要用"
+                },
+                {
+                    "title": "提交合成总结",
+                    "source_quote": "请在 2026-12-20 前提交合成总结",
+                    "category": null,
+                    "due_date": "2026-12-20",
+                    "note": null,
+                    "confidence": 0.4,
+                    "uncertainty": "缺少负责人",
+                    "match_task_id": null,
+                    "match_confidence": null,
+                    "match_reason": null,
+                    "suggested_state": null,
+                    "importance": null,
+                    "importance_reason": null
+                }
+            ],
+            "material_candidates": [
+                {
+                    "material_type": "工作事实",
+                    "content": "将合成培训签到表归档入台账",
+                    "source_quote": "整理合成培训签到表并归档",
+                    "event_date": null,
+                    "match_material_id": material.material_id,
+                    "match_reason": "同一份素材的补充",
+                    "knowledge_hints": ["合成", "周报"],
+                    "confidence": 0.7
+                }
+            ]
+        })
+        .to_string();
+        let applied =
+            worklog_record_analyze_apply_impl(root, &record.id, &result, NOW).expect("apply chain");
+        assert_eq!(applied.staged.len(), 2);
+        assert_eq!(applied.material_staged.len(), 1);
+        assert_eq!(applied.record.ai_analysis_status, AI_ANALYZED);
+        let first = &applied.staged[0];
+        let first_verdict = first.verdict.as_ref().expect("verdict");
+        assert_eq!(first_verdict.schema, "omnidesk.verdict.v1");
+        assert_eq!(first_verdict.conclusion, "pass");
+        assert!(first_verdict
+            .checks
+            .iter()
+            .any(|c| c.id == "quote_in_source" && c.pass));
+        assert_eq!(first.match_task_id.as_deref(), Some(task.id.as_str()));
+        assert_eq!(first.importance.as_deref(), Some("高"));
+        let second = &applied.staged[1];
+        assert_eq!(second.verdict.as_ref().unwrap().conclusion, "needs_review");
+        assert_eq!(second.due_date.as_deref(), Some("2026-12-20"));
+        assert_eq!(
+            applied.material_staged[0].match_material_id.as_deref(),
+            Some(material.material_id.as_str())
+        );
+        assert_eq!(applied.material_staged[0].status, MATERIAL_CANDIDATE_PENDING);
+        assert_eq!(task_store::list_candidates(root).unwrap().items.len(), 2);
+        assert_eq!(
+            super::list_material_candidates(root).unwrap().items.len(),
+            1
+        );
+        let events = event_log::recent(root, 50);
+        assert_eq!(events.skipped_invalid, 0);
+        let kinds: Vec<&str> = events.items.iter().map(|e| e.kind.as_str()).collect();
+        assert!(kinds.contains(&"work_record.analyzed"), "{kinds:?}");
+        assert_eq!(
+            kinds
+                .iter()
+                .filter(|kind| **kind == "task_candidate.created")
+                .count(),
+            2
+        );
+        let confirmed = task_store::confirm_candidate(
+            root,
+            &first.id,
+            &task_store::ConfirmEdits::default(),
+            NOW + 60.0,
+        )
+        .expect("confirm candidate");
+        assert_eq!(confirmed.title, "整理合成周报");
+        assert_eq!(confirmed.source_record_id.as_deref(), Some(record.id.as_str()));
+        assert_eq!(
+            confirmed.importance_source.as_deref(),
+            Some(task_store::IMPORTANCE_SOURCE_AI)
+        );
+    }
+
+    #[test]
+    fn apply_chain_rejects_bad_quote_without_touching_body() {
+        let temp = TempRoot::new("bad-quote");
+        let root = temp.root();
+        let record = worklog_records::create_record(
+            root,
+            &RecordDraft {
+                title: Some("合成周报记录".to_string()),
+                body: "今天整理合成周报。".to_string(),
+                ..Default::default()
+            },
+            NOW,
+            OFFSET,
+        )
+        .unwrap();
+        let result = serde_json::json!({
+            "candidates": [
+                {
+                    "title": "整理合成周报",
+                    "source_quote": "这句不在正文里",
+                    "confidence": 0.8
+                }
+            ],
+            "material_candidates": []
+        })
+        .to_string();
+        let err = worklog_record_analyze_apply_impl(root, &record.id, &result, NOW).unwrap_err();
+        assert!(err.contains("解析失败"), "{err}");
+        let after = worklog_records::read_record(root, &record.id).unwrap();
+        assert_eq!(after.ai_analysis_status, AI_FAILED);
+        assert_eq!(after.body, record.body);
+        assert_eq!(task_store::list_candidates(root).unwrap().items.len(), 0);
+        assert_eq!(
+            super::list_material_candidates(root).unwrap().items.len(),
+            0
+        );
+        assert!(event_log::recent(root, 50).items.is_empty());
+    }
 }

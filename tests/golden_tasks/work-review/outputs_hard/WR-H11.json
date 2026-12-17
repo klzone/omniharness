@@ -1,0 +1,20 @@
+{
+  "candidates": [
+    {
+      "title": "确认合成事项 F 提交日期",
+      "source_quote": "合成事项 F 原定 2026-11-18 提交，会议又改到 2026-11-21，具体以哪个为准还没确定",
+      "category": null,
+      "due_date": null,
+      "note": null,
+      "confidence": 0.5,
+      "uncertainty": "两个日期冲突，截止时间未确定",
+      "match_task_id": null,
+      "match_confidence": null,
+      "match_reason": null,
+      "suggested_state": null,
+      "importance": null,
+      "importance_reason": null
+    }
+  ],
+  "material_candidates": []
+}

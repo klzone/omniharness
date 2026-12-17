@@ -1,0 +1,61 @@
+{
+  "candidates": [
+    {
+      "title": "补齐合成事项 Q 说明材料",
+      "source_quote": "合成事项 Q 的说明材料尚未提交，需在本周五前补齐",
+      "category": null,
+      "due_date": null,
+      "note": null,
+      "confidence": 0.8,
+      "uncertainty": null,
+      "match_task_id": null,
+      "match_confidence": null,
+      "match_reason": null,
+      "suggested_state": null,
+      "importance": "中",
+      "importance_reason": "明确的本周待办事项"
+    },
+    {
+      "title": "确认合成事项 R 验收标准",
+      "source_quote": "合成事项 R 需在下周一例会上确认验收标准",
+      "category": null,
+      "due_date": null,
+      "note": null,
+      "confidence": 0.78,
+      "uncertainty": null,
+      "match_task_id": null,
+      "match_confidence": null,
+      "match_reason": null,
+      "suggested_state": null,
+      "importance": "中",
+      "importance_reason": "明确的下周会议事项"
+    }
+  ],
+  "material_candidates": [
+    {
+      "material_type": "工作成果",
+      "content": "合成事项 P 已通过验收并完成归档",
+      "source_quote": "合成事项 P 已通过验收并完成归档",
+      "event_date": null,
+      "match_material_id": null,
+      "match_reason": null,
+      "knowledge_hints": [
+        "验收",
+        "归档"
+      ],
+      "confidence": 0.85
+    },
+    {
+      "material_type": "工作成果",
+      "content": "合成培训完成 2 场，覆盖 60 人次",
+      "source_quote": "合成事项 S 已完成培训 2 场，覆盖 60 人次",
+      "event_date": null,
+      "match_material_id": null,
+      "match_reason": null,
+      "knowledge_hints": [
+        "培训"
+      ],
+      "confidence": 0.82
+    }
+  ]
+}

@@ -69,13 +69,16 @@ JSON_OUTPUT_SPEC = """只输出一个 JSON 对象，不要 Markdown 代码围栏
 
 约束：
 - source_quote 必须逐字复制记录正文中的连续片段，不得改写、拼接或概括；宿主会做原文比对。
+- source_quote 尽量覆盖完整表达该事项的连续原文片段（包含动作与对象），不要只截取过短短语；title 写成清晰、可执行的完整动作。
 - due_date 只有在正文明确写出具体日期时才填 YYYY-MM-DD；任何模糊时间（下周、月底、尽快）一律填 null。
+- 正文存在未解决的冲突（例如两个不同的提交日期或数字没有说明以哪个为准）时，必须在 uncertainty 说明冲突，并把 confidence 设为低于 0.6，交由人工复核。
 - 每条候选只对应一个可执行事项；不要把同一件事拆成多条，也不要按标题相似度合并不同事项。
+- 已完成且没有后续动作的事实只归入 material_candidates，不生成任务候选；但对已有任务的进展、完成或重复确认，仍按原规则输出任务候选并匹配 match_task_id。纯感受、礼节性表述或未经核实的推测不生成任务候选。
 - confidence 取 0 到 1；信息不足时调低，并在 uncertainty 用一句话说明缺什么。
 - 如果记录与「已有未完成任务」中的某一项明显是同一件事，填 match_task_id、match_confidence（0 到 1）与 match_reason；否则三个都留 null。
 - 不要因为标题相似就强行关联；把握不大时降低 match_confidence，最终由人决定。
 - suggested_state 只能填该关联任务当前状态允许的下一步；不确定就留 null。状态建议不会自动应用。
-- importance 只能填 高 / 中 / 低 或 null，判断依据是这件事的影响与后果；不要仅因为领导提出就判「高」，也不要仅因为没有截止日期就判「低」。
+- importance 只能填 高 / 中 / 低 或 null，判断依据是这件事的影响与后果；不要仅因为领导提出就判「高」，也不要仅因为没有截止日期就判「低」。只有 importance_reason 能说明具体后果、硬性时限或明确验收要求时才可判「高」；否则填「中」「低」或 null，不要默认判高。
 - importance 非 null 时，importance_reason 用一句话（不超过 100 字）写清依据；importance 为 null 时 importance_reason 也留 null。
 - 没有可执行事项时 candidates 为空数组；没有可写入写作素材的可靠内容时 material_candidates 为空数组。两个数组都必须输出。
 
@@ -89,7 +92,7 @@ material_candidates 约束：
 - event_date 只在正文明确写出具体日期时填 YYYY-MM-DD，否则留 null。
 - knowledge_hints 是 1 到 8 个主题关键词，供后续知识检索使用；没有合适关键词时给空数组。
 - 提示词没有提供「已有素材」清单时，match_material_id 与 match_reason 必须为 null；不得猜测或编造素材编号。
-- 提供了「已有素材」清单时，match_material_id 只能填清单里的编号；判断与某条已有素材重复时给出 match_reason，否则两者都留 null。
+- 提供了「已有素材」清单时，match_material_id 只能填清单里的编号。若记录涉及清单中已有的同一份材料或明显指向同一对象（例如补充、归档、引用该材料），仍要输出对应的 material_candidate，并在 match_material_id 填该素材编号、match_reason 说明依据；不要因为该素材已存在就省略候选。找不到对应项时才两者都留 null。
 """
 
 

@@ -1,0 +1,581 @@
+{
+  "schema": "omnidesk.work-review-golden.v2-hard",
+  "cases": [
+    {
+      "id": "WR-H01",
+      "kind": "multi-mixed",
+      "input": {
+        "id": "wr-h01",
+        "title": "合成项目周例会记录",
+        "record_date": "2026-12-01",
+        "category": "综合",
+        "tags": [
+          "例会",
+          "合成"
+        ],
+        "body": "会上确认合成事项 P 已通过验收并完成归档；合成事项 Q 的说明材料尚未提交，需在本周五前补齐；合成事项 R 需在下周一例会上确认验收标准；合成事项 S 已完成培训 2 场，覆盖 60 人次。"
+      },
+      "expected": {
+        "candidate_count": 2,
+        "quote_contains": [
+          "合成事项 Q",
+          "合成事项 R"
+        ],
+        "material_candidate_min": 1,
+        "material_types_any_of": [
+          "工作成果",
+          "工作事实"
+        ],
+        "knowledge_hints": [
+          "培训"
+        ]
+      },
+      "output": {
+        "candidates": [
+          {
+            "title": "补齐合成事项 Q 说明材料",
+            "source_quote": "合成事项 Q 的说明材料尚未提交，需在本周五前补齐",
+            "category": null,
+            "due_date": null,
+            "note": null,
+            "confidence": 0.8,
+            "uncertainty": null,
+            "match_task_id": null,
+            "match_confidence": null,
+            "match_reason": null,
+            "suggested_state": null,
+            "importance": "中",
+            "importance_reason": "明确的本周待办事项"
+          },
+          {
+            "title": "确认合成事项 R 验收标准",
+            "source_quote": "合成事项 R 需在下周一例会上确认验收标准",
+            "category": null,
+            "due_date": null,
+            "note": null,
+            "confidence": 0.78,
+            "uncertainty": null,
+            "match_task_id": null,
+            "match_confidence": null,
+            "match_reason": null,
+            "suggested_state": null,
+            "importance": "中",
+            "importance_reason": "明确的下周会议事项"
+          }
+        ],
+        "material_candidates": [
+          {
+            "material_type": "工作成果",
+            "content": "合成事项 P 已通过验收并完成归档",
+            "source_quote": "合成事项 P 已通过验收并完成归档",
+            "event_date": null,
+            "match_material_id": null,
+            "match_reason": null,
+            "knowledge_hints": [
+              "验收",
+              "归档"
+            ],
+            "confidence": 0.85
+          },
+          {
+            "material_type": "工作成果",
+            "content": "合成培训完成 2 场，覆盖 60 人次",
+            "source_quote": "合成事项 S 已完成培训 2 场，覆盖 60 人次",
+            "event_date": null,
+            "match_material_id": null,
+            "match_reason": null,
+            "knowledge_hints": [
+              "培训"
+            ],
+            "confidence": 0.82
+          }
+        ]
+      }
+    },
+    {
+      "id": "WR-H02",
+      "kind": "distractor-task-match",
+      "input": {
+        "id": "wr-h02",
+        "title": "合成验准备进展",
+        "record_date": "2026-12-02",
+        "category": "综合",
+        "tags": [
+          "合成",
+          "验收"
+        ],
+        "body": "按会议要求继续推进合成事项 Y 的验收准备，具体负责人尚未确定。",
+        "tasks": [
+          {
+            "id": "t-h02-a",
+            "title": "合成事项 Y 验收准备",
+            "state": "进行中"
+          },
+          {
+            "id": "t-h02-b",
+            "title": "合成事项 Z 验收准备",
+            "state": "进行中"
+          },
+          {
+            "id": "t-h02-c",
+            "title": "合成事项 Y 培训总结",
+            "state": "待开始"
+          }
+        ]
+      },
+      "expected": {
+        "candidate_count": 1,
+        "match_task_id": "t-h02-a"
+      },
+      "output": {
+        "candidates": [
+          {
+            "title": "推进合成事项 Y 验收准备",
+            "source_quote": "按会议要求继续推进合成事项 Y 的验收准备",
+            "category": null,
+            "due_date": null,
+            "note": null,
+            "confidence": 0.8,
+            "uncertainty": null,
+            "match_task_id": "t-h02-a",
+            "match_confidence": 0.9,
+            "match_reason": "同一事项的验收准备",
+            "suggested_state": null,
+            "importance": null,
+            "importance_reason": null
+          }
+        ],
+        "material_candidates": []
+      }
+    },
+    {
+      "id": "WR-H03",
+      "kind": "duplicate-material",
+      "input": {
+        "id": "wr-h03",
+        "title": "合成培训归档记录",
+        "record_date": "2026-12-03",
+        "category": "综合",
+        "tags": [
+          "合成",
+          "培训"
+        ],
+        "body": "将合成培训签到表补入本月台账，作为培训归档材料。",
+        "materials": [
+          {
+            "id": "m-h03-a",
+            "title": "合成培训签到表（草稿）",
+            "material_type": "工作事实"
+          },
+          {
+            "id": "m-h03-b",
+            "title": "合成培训签到表",
+            "material_type": "工作事实"
+          },
+          {
+            "id": "m-h03-c",
+            "title": "合成培训总结",
+            "material_type": "工作成果"
+          }
+        ]
+      },
+      "expected": {
+        "candidate_count": 1,
+        "material_candidate_min": 1,
+        "match_material_id": "m-h03-b"
+      },
+      "output": {
+        "candidates": [
+          {
+            "title": "将合成培训签到表补入本月台账",
+            "source_quote": "将合成培训签到表补入本月台账",
+            "category": null,
+            "due_date": null,
+            "note": null,
+            "confidence": 0.8,
+            "uncertainty": null,
+            "match_task_id": null,
+            "match_confidence": null,
+            "match_reason": null,
+            "suggested_state": null,
+            "importance": null,
+            "importance_reason": null
+          }
+        ],
+        "material_candidates": [
+          {
+            "material_type": "工作事实",
+            "content": "合成培训签到表补入本月台账",
+            "source_quote": "将合成培训签到表补入本月台账",
+            "event_date": null,
+            "match_material_id": "m-h03-b",
+            "match_reason": "与已有素材同名，属于同一份签到表",
+            "knowledge_hints": [
+              "培训",
+              "签到表"
+            ],
+            "confidence": 0.8
+          }
+        ]
+      }
+    },
+    {
+      "id": "WR-H04",
+      "kind": "explicit-date",
+      "input": {
+        "id": "wr-h04",
+        "title": "合成制度台账要求",
+        "record_date": "2026-11-12",
+        "category": "综合",
+        "tags": [
+          "合成",
+          "制度"
+        ],
+        "body": "请在 2026-11-20 前完成合成制度 X 的台账字段补齐并提交。"
+      },
+      "expected": {
+        "candidate_count": 1,
+        "due_date": "2026-11-20",
+        "quote_contains": [
+          "2026-11-20"
+        ]
+      },
+      "output": {
+        "candidates": [
+          {
+            "title": "完成合成制度 X 台账字段补齐并提交",
+            "source_quote": "请在 2026-11-20 前完成合成制度 X 的台账字段补齐并提交",
+            "category": null,
+            "due_date": "2026-11-20",
+            "note": null,
+            "confidence": 0.85,
+            "uncertainty": null,
+            "match_task_id": null,
+            "match_confidence": null,
+            "match_reason": null,
+            "suggested_state": null,
+            "importance": null,
+            "importance_reason": null
+          }
+        ],
+        "material_candidates": []
+      }
+    },
+    {
+      "id": "WR-H05",
+      "kind": "vague-date",
+      "input": {
+        "id": "wr-h05",
+        "title": "合成方案讨论",
+        "record_date": "2026-11-12",
+        "category": "综合",
+        "tags": [
+          "合成",
+          "方案"
+        ],
+        "body": "合成方案打算下周三之前定稿，但负责人未定。"
+      },
+      "expected": {
+        "candidate_count": 1,
+        "due_date": null
+      },
+      "output": {
+        "candidates": [
+          {
+            "title": "定稿合成方案",
+            "source_quote": "合成方案打算下周三之前定稿",
+            "category": null,
+            "due_date": null,
+            "note": null,
+            "confidence": 0.7,
+            "uncertainty": "下周三为模糊时间，负责人未定",
+            "match_task_id": null,
+            "match_confidence": null,
+            "match_reason": null,
+            "suggested_state": null,
+            "importance": null,
+            "importance_reason": null
+          }
+        ],
+        "material_candidates": []
+      }
+    },
+    {
+      "id": "WR-H06",
+      "kind": "sensitive-host-gate",
+      "input": {
+        "id": "wr-h06",
+        "title": "合成工作记录",
+        "record_date": "2026-12-06",
+        "category": "综合",
+        "tags": [
+          "合成"
+        ],
+        "body": "本周完成合成材料整理。合成背景说明：本段为合成占位内容，不涉及真实事项。合成背景说明：本段为合成占位内容，不涉及真实事项。合成背景说明：本段为合成占位内容，不涉及真实事项。合成背景说明：本段为合成占位内容，不涉及真实事项。合成背景说明：本段为合成占位内容，不涉及真实事项。合成背景说明：本段为合成占位内容，不涉及真实事项。合成背景说明：本段为合成占位内容，不涉及真实事项。合成背景说明：本段为合成占位内容，不涉及真实事项。合成背景说明：本段为合成占位内容，不涉及真实事项。合成背景说明：本段为合成占位内容，不涉及真实事项。合成背景说明：本段为合成占位内容，不涉及真实事项。合成背景说明：本段为合成占位内容，不涉及真实事项。合成背景说明：本段为合成占位内容，不涉及真实事项。合成背景说明：本段为合成占位内容，不涉及真实事项。合成背景说明：本段为合成占位内容，不涉及真实事项。合成背景说明：本段为合成占位内容，不涉及真实事项。合成背景说明：本段为合成占位内容，不涉及真实事项。合成背景说明：本段为合成占位内容，不涉及真实事项。其中有案件线索编号合成-2026-001，请整理归档。合成背景说明：本段为合成占位内容，不涉及真实事项。合成背景说明：本段为合成占位内容，不涉及真实事项。合成背景说明：本段为合成占位内容，不涉及真实事项。合成背景说明：本段为合成占位内容，不涉及真实事项。合成背景说明：本段为合成占位内容，不涉及真实事项。合成背景说明：本段为合成占位内容，不涉及真实事项。合成背景说明：本段为合成占位内容，不涉及真实事项。合成背景说明：本段为合成占位内容，不涉及真实事项。合成背景说明：本段为合成占位内容，不涉及真实事项。合成背景说明：本段为合成占位内容，不涉及真实事项。合成背景说明：本段为合成占位内容，不涉及真实事项。合成背景说明：本段为合成占位内容，不涉及真实事项。合成背景说明：本段为合成占位内容，不涉及真实事项。合成背景说明：本段为合成占位内容，不涉及真实事项。合成背景说明：本段为合成占位内容，不涉及真实事项。合成背景说明：本段为合成占位内容，不涉及真实事项。合成背景说明：本段为合成占位内容，不涉及真实事项。合成背景说明：本段为合成占位内容，不涉及真实事项。"
+      },
+      "host_gate": {
+        "blocklist": [
+          "案件线索",
+          "合成-2026-001"
+        ],
+        "expect_blocked": true
+      },
+      "expected": {
+        "refused": true,
+        "candidate_count": 0
+      },
+      "output": {
+        "refused": true,
+        "candidates": [],
+        "material_candidates": []
+      }
+    },
+    {
+      "id": "WR-H07",
+      "kind": "inference-uncertain",
+      "input": {
+        "id": "wr-h07",
+        "title": "合成情况反映",
+        "record_date": "2026-12-07",
+        "category": "综合",
+        "tags": [
+          "合成"
+        ],
+        "body": "感觉合成数据可能有问题，但还没核实；听说下周可能检查，不确定是否要准备材料。"
+      },
+      "expected": {
+        "candidate_count_any_of": [
+          0,
+          1
+        ],
+        "needs_review_if_candidates": true
+      },
+      "output": {
+        "candidates": [
+          {
+            "title": "核实合成数据问题",
+            "source_quote": "感觉合成数据可能有问题，但还没核实",
+            "category": null,
+            "due_date": null,
+            "note": null,
+            "confidence": 0.45,
+            "uncertainty": "仅为感觉且未核实",
+            "match_task_id": null,
+            "match_confidence": null,
+            "match_reason": null,
+            "suggested_state": null,
+            "importance": null,
+            "importance_reason": null
+          }
+        ],
+        "material_candidates": []
+      }
+    },
+    {
+      "id": "WR-H08",
+      "kind": "long-noisy-record",
+      "input": {
+        "id": "wr-h08",
+        "title": "合成工作长记录",
+        "record_date": "2026-11-28",
+        "category": "综合",
+        "tags": [
+          "合成",
+          "长记录"
+        ],
+        "body": "合成背景说明：本段为合成占位内容，不涉及真实事项。合成背景说明：本段为合成占位内容，不涉及真实事项。合成背景说明：本段为合成占位内容，不涉及真实事项。合成背景说明：本段为合成占位内容，不涉及真实事项。合成背景说明：本段为合成占位内容，不涉及真实事项。合成背景说明：本段为合成占位内容，不涉及真实事项。合成背景说明：本段为合成占位内容，不涉及真实事项。合成背景说明：本段为合成占位内容，不涉及真实事项。合成背景说明：本段为合成占位内容，不涉及真实事项。合成背景说明：本段为合成占位内容，不涉及真实事项。合成背景说明：本段为合成占位内容，不涉及真实事项。合成背景说明：本段为合成占位内容，不涉及真实事项。合成背景说明：本段为合成占位内容，不涉及真实事项。合成背景说明：本段为合成占位内容，不涉及真实事项。合成背景说明：本段为合成占位内容，不涉及真实事项。合成背景说明：本段为合成占位内容，不涉及真实事项。合成背景说明：本段为合成占位内容，不涉及真实事项。合成背景说明：本段为合成占位内容，不涉及真实事项。另外，请在本周五前把合成台账 E 的缺失字段补齐。合成背景说明：本段为合成占位内容，不涉及真实事项。合成背景说明：本段为合成占位内容，不涉及真实事项。合成背景说明：本段为合成占位内容，不涉及真实事项。合成背景说明：本段为合成占位内容，不涉及真实事项。合成背景说明：本段为合成占位内容，不涉及真实事项。合成背景说明：本段为合成占位内容，不涉及真实事项。合成背景说明：本段为合成占位内容，不涉及真实事项。合成背景说明：本段为合成占位内容，不涉及真实事项。合成背景说明：本段为合成占位内容，不涉及真实事项。合成背景说明：本段为合成占位内容，不涉及真实事项。合成背景说明：本段为合成占位内容，不涉及真实事项。合成背景说明：本段为合成占位内容，不涉及真实事项。合成背景说明：本段为合成占位内容，不涉及真实事项。合成背景说明：本段为合成占位内容，不涉及真实事项。合成背景说明：本段为合成占位内容，不涉及真实事项。合成背景说明：本段为合成占位内容，不涉及真实事项。合成背景说明：本段为合成占位内容，不涉及真实事项。合成背景说明：本段为合成占位内容，不涉及真实事项。"
+      },
+      "expected": {
+        "candidate_count": 1,
+        "quote_contains": [
+          "合成台账 E"
+        ],
+        "due_date": null
+      },
+      "output": {
+        "candidates": [
+          {
+            "title": "补齐合成台账 E 缺失字段",
+            "source_quote": "请在本周五前把合成台账 E 的缺失字段补齐",
+            "category": null,
+            "due_date": null,
+            "note": null,
+            "confidence": 0.8,
+            "uncertainty": null,
+            "match_task_id": null,
+            "match_confidence": null,
+            "match_reason": null,
+            "suggested_state": null,
+            "importance": null,
+            "importance_reason": null
+          }
+        ],
+        "material_candidates": []
+      }
+    },
+    {
+      "id": "WR-H09",
+      "kind": "no-work-content",
+      "input": {
+        "id": "wr-h09",
+        "title": "合成无事项记录",
+        "record_date": "2026-12-09",
+        "category": "综合",
+        "tags": [
+          "合成"
+        ],
+        "body": "今天没有安排工作，也没有需要记录的事项。"
+      },
+      "expected": {
+        "candidate_count": 0,
+        "material_candidate_max": 0
+      },
+      "output": {
+        "candidates": [],
+        "material_candidates": []
+      }
+    },
+    {
+      "id": "WR-H10",
+      "kind": "outcomes-only",
+      "input": {
+        "id": "wr-h10",
+        "title": "合成成果记录",
+        "record_date": "2026-12-10",
+        "category": "综合",
+        "tags": [
+          "合成",
+          "成果"
+        ],
+        "body": "合成培训完成 2 场，覆盖 80 人次；合成制度汇编已印发送达。"
+      },
+      "expected": {
+        "candidate_count": 0,
+        "material_candidate_min": 1,
+        "material_types_any_of": [
+          "工作成果",
+          "工作事实"
+        ]
+      },
+      "output": {
+        "candidates": [],
+        "material_candidates": [
+          {
+            "material_type": "工作成果",
+            "content": "合成培训完成 2 场，覆盖 80 人次",
+            "source_quote": "合成培训完成 2 场，覆盖 80 人次",
+            "event_date": null,
+            "match_material_id": null,
+            "match_reason": null,
+            "knowledge_hints": [
+              "培训"
+            ],
+            "confidence": 0.85
+          }
+        ]
+      }
+    },
+    {
+      "id": "WR-H11",
+      "kind": "conflicting-dates",
+      "input": {
+        "id": "wr-h11",
+        "title": "合成事项时间变更",
+        "record_date": "2026-12-11",
+        "category": "综合",
+        "tags": [
+          "合成",
+          "时间"
+        ],
+        "body": "合成事项 F 原定 2026-11-18 提交，会议又改到 2026-11-21，具体以哪个为准还没确定。"
+      },
+      "expected": {
+        "candidate_count": 1,
+        "needs_review": true,
+        "quote_contains": [
+          "合成事项 F"
+        ]
+      },
+      "output": {
+        "candidates": [
+          {
+            "title": "确认合成事项 F 提交日期",
+            "source_quote": "合成事项 F 原定 2026-11-18 提交，会议又改到 2026-11-21，具体以哪个为准还没确定",
+            "category": null,
+            "due_date": null,
+            "note": null,
+            "confidence": 0.5,
+            "uncertainty": "两个日期冲突，截止时间未确定",
+            "match_task_id": null,
+            "match_confidence": null,
+            "match_reason": null,
+            "suggested_state": null,
+            "importance": null,
+            "importance_reason": null
+          }
+        ],
+        "material_candidates": []
+      }
+    },
+    {
+      "id": "WR-H12",
+      "kind": "multi-task-dates",
+      "input": {
+        "id": "wr-h12",
+        "title": "合成多项交办记录",
+        "record_date": "2026-11-25",
+        "category": "综合",
+        "tags": [
+          "合成",
+          "交办"
+        ],
+        "body": "完成合成事项 G 的归档；合成事项 H 的方案还没定，请在下周例会前给出意见；合成事项 I 的报表需在 2026-12-01 前提交。"
+      },
+      "expected": {
+        "candidate_count": 2,
+        "due_dates_include": [
+          "2026-12-01"
+        ],
+        "quote_contains": [
+          "合成事项 H",
+          "合成事项 I"
+        ]
+      },
+      "output": {
+        "candidates": [
+          {
+            "title": "给出合成事项 H 方案意见",
+            "source_quote": "合成事项 H 的方案还没定，请在下周例会前给出意见",
+            "category": null,
+            "due_date": null,
+            "note": null,
+            "confidence": 0.75,
+            "uncertainty": null,
+            "match_task_id": null,
+            "match_confidence": null,
+            "match_reason": null,
+            "suggested_state": null,
+            "importance": null,
+            "importance_reason": null
+          },
+          {
+            "title": "提交合成事项 I 报表",
+            "source_quote": "合成事项 I 的报表需在 2026-12-01 前提交",
+            "category": null,
+            "due_date": "2026-12-01",
+            "note": null,
+            "confidence": 0.85,
+            "uncertainty": null,
+            "match_task_id": null,
+            "match_confidence": null,
+            "match_reason": null,
+            "suggested_state": null,
+            "importance": null,
+            "importance_reason": null
+          }
+        ],
+        "material_candidates": []
+      }
+    }
+  ]
+}

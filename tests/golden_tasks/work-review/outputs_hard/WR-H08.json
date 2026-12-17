@@ -1,0 +1,20 @@
+{
+  "candidates": [
+    {
+      "title": "补齐合成台账 E 缺失字段",
+      "source_quote": "请在本周五前把合成台账 E 的缺失字段补齐",
+      "category": null,
+      "due_date": null,
+      "note": null,
+      "confidence": 0.8,
+      "uncertainty": null,
+      "match_task_id": null,
+      "match_confidence": null,
+      "match_reason": null,
+      "suggested_state": null,
+      "importance": null,
+      "importance_reason": null
+    }
+  ],
+  "material_candidates": []
+}

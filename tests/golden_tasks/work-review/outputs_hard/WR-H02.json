@@ -1,0 +1,20 @@
+{
+  "candidates": [
+    {
+      "title": "推进合成事项 Y 验收准备",
+      "source_quote": "按会议要求继续推进合成事项 Y 的验收准备",
+      "category": null,
+      "due_date": null,
+      "note": null,
+      "confidence": 0.8,
+      "uncertainty": null,
+      "match_task_id": "t-h02-a",
+      "match_confidence": 0.9,
+      "match_reason": "同一事项的验收准备",
+      "suggested_state": null,
+      "importance": null,
+      "importance_reason": null
+    }
+  ],
+  "material_candidates": []
+}

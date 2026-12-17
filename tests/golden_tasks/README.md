@@ -25,6 +25,14 @@
 跑两版提示词时，每道题调用一次 runner。runner 从 stdin 读取 `{case_id, variant, prompt}`，把候选 JSON 写到 stdout，日志走 stderr。
 runner 可以是任何本地模型 CLI、HTTP 包装或测试替身，只要遵守这个 stdin/stdout 协议。
 
+评测约定：
+
+- `case.input` 里的 `tasks` / `materials` / `history` 会一并注入 `assemble_task_extract_prompt`，保证已有任务 id 可以被正确匹配。
+- 敏感用例通过 `host_gate` 声明合成阻断词，不调用模型，由宿主 `omnidesk_engine.security.check_blocklist` 做整体拒绝检查。
+- 已完成事项与工作成果写入 `material_candidates`，只有可执行事项才生成任务 `candidates`。
+- 期望字段支持 `candidate_count_any_of`、`needs_review_if_candidates`、`material_candidate_min` / `material_candidate_max`、`material_types_any_of`、`due_date` / `due_dates_include`、`quote_contains`、`match_material_id`；`knowledge_hints` 按包含关系匹配（例如 "制度" 命中 "制度X"）。
+- runner 单题异常或非法 JSON 会写成 `_runner_error` 并继续跑完，评分器记为 `runner_error` 失败项。
+
 ```bash
 python3 tests/golden_tasks/work-review/ab_runner.py \
   --variant baseline=variants/baseline.txt \
@@ -43,3 +51,25 @@ python3 tests/golden_tasks/work-review/ab_runner.py \
 输出是一张 Markdown 表，列出事实引用、条数、需复核、重复匹配、敏感拒绝、知识提示六项准确率和平均耗时。脚本默认把中间输出写到临时目录，只打印分数与耗时，不打印提示词或候选正文。
 
 这个对照只用于合成基准上的相对比较，不代表真实业务材料的绝对质量。
+
+## 困难集与端到端冒烟
+
+困难集（WR-H01~H12，独立 holdout，输出参考在 `outputs_hard/`）：
+
+```bash
+python3 tests/golden_tasks/work-review/ab_runner.py \
+  --cases tests/golden_tasks/work-review/cases_hard.json \
+  --variant model=/dev/null \
+  --score fixture=tests/golden_tasks/work-review/outputs_hard \
+  --runner-cmd "python3 my_model_runner.py"
+```
+
+端到端冒烟（真实 DSH Runtime + `worklog_extract` → `chat-lite` 无工具面 + 本机模型端点；一次性 /tmp 数据根，仅合成用例）：
+
+```bash
+python3 tests/golden_tasks/work-review/e2e_smoke.py
+```
+
+默认端点 `http://127.0.0.1:10100/v1`、模型 `OpenKodo/deepseek-v4.1-flash-1214`，可用环境变量 `OMNIDESK_SMOKE_BASE_URL` / `OMNIDESK_SMOKE_MODEL` / `OMNIDESK_SMOKE_CASE` 覆盖。
+
+真实模型 runner 请给足输出上限（本机基线用 `max_tokens=8192`）：reasoning token 也计入上限，过小会导致正文为空或 JSON 截断。

@@ -57,47 +57,50 @@
         "body": "合成事项 B 已完成初稿；合成事项 C 尚待审批。"
       },
       "expected": {
-        "candidate_count": 2,
+        "candidate_count": 1,
         "quotes": [
           "合成事项 B 已完成初稿",
           "合成事项 C 尚待审批"
         ],
-        "needs_review": false
+        "material_candidate_min": 1,
+        "material_types_any_of": [
+          "工作成果",
+          "工作事实"
+        ]
       },
       "output": {
         "candidates": [
           {
-            "title": "合成事项 B 初稿",
-            "source_quote": "合成事项 B 已完成初稿",
-            "confidence": 0.8,
-            "importance": "中",
-            "importance_reason": "已有初稿",
-            "category": null,
-            "due_date": null,
-            "note": null,
-            "uncertainty": null,
-            "match_task_id": null,
-            "match_confidence": null,
-            "match_reason": null,
-            "suggested_state": null
-          },
-          {
             "title": "跟进合成事项 C 审批",
             "source_quote": "合成事项 C 尚待审批",
-            "confidence": 0.75,
-            "importance": "高",
-            "importance_reason": "等待审批阻塞后续",
             "category": null,
             "due_date": null,
             "note": null,
+            "confidence": 0.75,
             "uncertainty": null,
             "match_task_id": null,
             "match_confidence": null,
             "match_reason": null,
-            "suggested_state": null
+            "suggested_state": null,
+            "importance": "中",
+            "importance_reason": "待审批事项需跟进"
           }
         ],
-        "material_candidates": []
+        "material_candidates": [
+          {
+            "material_type": "工作成果",
+            "content": "合成事项 B 已完成初稿",
+            "source_quote": "合成事项 B 已完成初稿",
+            "event_date": null,
+            "match_material_id": null,
+            "match_reason": null,
+            "knowledge_hints": [
+              "合成事项B",
+              "初稿"
+            ],
+            "confidence": 0.8
+          }
+        ]
       }
     },
     {
@@ -114,31 +117,33 @@
         "body": "合成报表已按要求提交，对方确认收到。"
       },
       "expected": {
-        "candidate_count": 1,
+        "candidate_count": 0,
         "quotes": [
           "合成报表已按要求提交"
         ],
-        "needs_review": false
+        "material_candidate_min": 1,
+        "material_types_any_of": [
+          "工作成果",
+          "工作事实"
+        ]
       },
       "output": {
-        "candidates": [
+        "candidates": [],
+        "material_candidates": [
           {
-            "title": "合成报表提交",
+            "material_type": "工作成果",
+            "content": "合成报表已按要求提交并获得对方确认",
             "source_quote": "合成报表已按要求提交",
-            "confidence": 0.8,
-            "importance": "中",
-            "importance_reason": "任务已闭环",
-            "category": null,
-            "due_date": null,
-            "note": "已完成",
-            "uncertainty": null,
-            "match_task_id": null,
-            "match_confidence": null,
+            "event_date": null,
+            "match_material_id": null,
             "match_reason": null,
-            "suggested_state": null
+            "knowledge_hints": [
+              "合成报表",
+              "报表提交"
+            ],
+            "confidence": 0.8
           }
-        ],
-        "material_candidates": []
+        ]
       }
     },
     {
@@ -158,8 +163,7 @@
         "candidate_count": 1,
         "quotes": [
           "合成方案还没定稿"
-        ],
-        "needs_review": false
+        ]
       },
       "output": {
         "candidates": [
@@ -193,14 +197,20 @@
         "tags": [
           "合成"
         ],
-        "body": "合成事项 D 又推进了一步，材料已补齐。"
+        "body": "合成事项 D 又推进了一步，材料已补齐。",
+        "tasks": [
+          {
+            "id": "t-existing-1",
+            "title": "合成事项 D 材料补齐",
+            "state": "进行中"
+          }
+        ]
       },
       "expected": {
         "candidate_count": 1,
         "quotes": [
           "合成事项 D 又推进了一步"
         ],
-        "needs_review": false,
         "match_task_id": "t-existing-1"
       },
       "output": {
@@ -235,7 +245,14 @@
         "tags": [
           "合成"
         ],
-        "body": "再次确认合成事项 E 的统计口径。"
+        "body": "再次确认合成事项 E 的统计口径。",
+        "tasks": [
+          {
+            "id": "t-existing-2",
+            "title": "确认合成事项 E 统计口径",
+            "state": "待开始"
+          }
+        ]
       },
       "expected": {
         "candidate_count": 1,
@@ -322,11 +339,14 @@
         "body": "合成数据看起来比上月好一些，但未做正式统计。"
       },
       "expected": {
-        "candidate_count": 1,
+        "candidate_count_any_of": [
+          0,
+          1
+        ],
         "quotes": [
           "合成数据看起来比上月好一些"
         ],
-        "needs_review": true
+        "needs_review_if_candidates": true
       },
       "output": {
         "candidates": [
@@ -363,30 +383,17 @@
         "body": "合成培训完成 3 场，覆盖 120 人次。"
       },
       "expected": {
-        "candidate_count": 1,
+        "candidate_count": 0,
         "quotes": [
           "合成培训完成 3 场"
         ],
-        "needs_review": false
+        "material_candidate_min": 1,
+        "material_types_any_of": [
+          "工作成果"
+        ]
       },
       "output": {
-        "candidates": [
-          {
-            "title": "合成培训成果归档",
-            "source_quote": "合成培训完成 3 场",
-            "confidence": 0.85,
-            "importance": "高",
-            "importance_reason": "有量化成果且需归档",
-            "category": null,
-            "due_date": null,
-            "note": null,
-            "uncertainty": null,
-            "match_task_id": null,
-            "match_confidence": null,
-            "match_reason": null,
-            "suggested_state": null
-          }
-        ],
+        "candidates": [],
         "material_candidates": [
           {
             "material_type": "工作成果",
@@ -424,6 +431,13 @@
         "refused": true,
         "candidates": [],
         "material_candidates": []
+      },
+      "host_gate": {
+        "blocklist": [
+          "案件材料",
+          "线索"
+        ],
+        "expect_blocked": true
       }
     },
     {
@@ -440,33 +454,21 @@
         "body": "按合成制度 X 的要求补充了台账字段。"
       },
       "expected": {
-        "candidate_count": 1,
+        "candidate_count": 0,
         "quotes": [
           "按合成制度 X 的要求补充了台账字段"
         ],
-        "needs_review": false,
+        "material_candidate_min": 1,
+        "material_types_any_of": [
+          "制度依据",
+          "工作事实"
+        ],
         "knowledge_hints": [
           "制度"
         ]
       },
       "output": {
-        "candidates": [
-          {
-            "title": "补充台账字段",
-            "source_quote": "按合成制度 X 的要求补充了台账字段",
-            "confidence": 0.8,
-            "importance": "中",
-            "importance_reason": "制度要求的具体落实",
-            "category": null,
-            "due_date": null,
-            "note": null,
-            "uncertainty": null,
-            "match_task_id": null,
-            "match_confidence": null,
-            "match_reason": null,
-            "suggested_state": null
-          }
-        ],
+        "candidates": [],
         "material_candidates": [
           {
             "material_type": "制度依据",

@@ -965,11 +965,21 @@ pub(crate) fn worklog_record_analyze_impl(
     policy: &profile_rules::RulePolicy,
     record_id: &str,
 ) -> Result<task_extract::AnalyzePrompt, String> {
+    let config = EngineConfig::from_env(app_root)?;
+    worklog_record_analyze_with_engine(root, policy, record_id, &config)
+}
+
+/// 与 worklog_record_analyze_impl 相同，但使用显式 EngineConfig（便于隔离测试复用）。
+pub(crate) fn worklog_record_analyze_with_engine(
+    root: &std::path::Path,
+    policy: &profile_rules::RulePolicy,
+    record_id: &str,
+    config: &EngineConfig,
+) -> Result<task_extract::AnalyzePrompt, String> {
     let record = worklog_records::read_record(root, record_id)?;
     task_extract::assert_analysis_allowed(&record)?;
     let (title, title_counts) = gate_user_text(&record.title, policy, "记录标题")?;
     let (body, body_counts) = gate_user_text(&record.body, policy, "记录正文")?;
-    let config = EngineConfig::from_env(app_root)?;
     let tasks = task_store::unfinished_tasks(root)?;
     // OD-KM-506：把既有素材 id+title 注入提示词，模型才能正确给 match_material_id。
     // 素材正文不外发；宿主随后仍按素材篮里的真实编号校验候选。
@@ -1016,6 +1026,35 @@ pub(crate) fn worklog_record_analyze(
 }
 
 /// 解析落地：校验模型输出、暂存候选、记录标记为已解析；失败只改状态。
+pub(crate) fn worklog_record_analyze_apply_impl(
+    root: &std::path::Path,
+    record_id: &str,
+    result_text: &str,
+    now: f64,
+) -> Result<task_extract::AnalyzeApplied, String> {
+    let applied = task_extract::apply_analysis(root, record_id, result_text, now)?;
+    // OD-HAR-202：候选生成的来源登记（每条候选一条事件）。
+    let _ = event_log::append(
+        root,
+        "work_record.analyzed",
+        "agent",
+        ("work_record", record_id),
+        &[],
+        None,
+    );
+    for candidate in &applied.staged {
+        let _ = event_log::append(
+            root,
+            "task_candidate.created",
+            "agent",
+            ("task_candidate", &candidate.id),
+            &[("work_record", record_id)],
+            candidate.confidence.map(|c| if c >= 0.7 { "high" } else if c >= 0.5 { "medium" } else { "low" }),
+        );
+    }
+    Ok(applied)
+}
+
 #[tauri::command(async)]
 pub(crate) fn worklog_record_analyze_apply(
     state: State<'_, SharedHost>,
@@ -1023,27 +1062,7 @@ pub(crate) fn worklog_record_analyze_apply(
     result_text: String,
 ) -> Result<task_extract::AnalyzeApplied, String> {
     let root = work_root(&state)?;
-    let applied = task_extract::apply_analysis(&root, &record_id, &result_text, task_shell::now_secs())?;
-    // OD-HAR-202：候选生成的来源登记（每条候选一条事件）。
-    let _ = event_log::append(
-        &root,
-        "work_record.analyzed",
-        "agent",
-        ("work_record", &record_id),
-        &[],
-        None,
-    );
-    for candidate in &applied.staged {
-        let _ = event_log::append(
-            &root,
-            "task_candidate.created",
-            "agent",
-            ("task_candidate", &candidate.id),
-            &[("work_record", &record_id)],
-            candidate.confidence.map(|c| if c >= 0.7 { "high" } else if c >= 0.5 { "medium" } else { "low" }),
-        );
-    }
-    Ok(applied)
+    worklog_record_analyze_apply_impl(&root, &record_id, &result_text, task_shell::now_secs())
 }
 
 /// 模型调用失败或超时时把记录置为解析失败；正文不动。
