@@ -335,9 +335,13 @@ export function KnowledgeIngestPanel({
           >
             <div className="flex items-start justify-between gap-3">
               <div>
-                <p className="text-[14px] font-medium text-on-surface">整理材料</p>
+                <p className="text-[14px] font-medium text-on-surface">
+                  {autoApprove ? "AI 自动整理入库" : "整理材料（人工审阅模式）"}
+                </p>
                 <p className="text-[11px] text-outline">
-                  按修改时间从新到旧，每批最多 {batchLimit} 份；待审核中的材料不会重复选入。
+                  {autoApprove
+                    ? `每批 ${batchLimit} 份自动连续整理并直接写入知识库，支持随时停止或撤销。`
+                    : `按修改时间从新到旧，每批最多 ${batchLimit} 份；待审核中的材料不会重复选入。`}
                 </p>
               </div>
               <button

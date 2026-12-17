@@ -585,6 +585,8 @@ class WebApiAdapter(TaskCoreBase):
         # 会话标题缓存（磁盘解析兜底）；只存 <session_id>: <title>。
         self._session_title_cache: dict = {}
         self._session_title_loaded = False
+        # 已确认当前运行中的 DSH 实例不支持的 agentPreset（自动回退默认 preset，避免重复报错）。
+        self._unavailable_presets: set = set()
 
     # -- 构造便利方法 -------------------------------------------------------
     @classmethod
@@ -1604,11 +1606,30 @@ class WebApiAdapter(TaskCoreBase):
 
         try:
             if session_id is None:
-                session_id = self._create_session(
-                    workspace_dir,
-                    omni_task_id,
-                    preset_for_intent(request.intent, self._engine_profile),
-                )
+                requested_preset = preset_for_intent(request.intent, self._engine_profile)
+                if requested_preset and requested_preset in self._unavailable_presets:
+                    requested_preset = None
+                try:
+                    session_id = self._create_session(
+                        workspace_dir,
+                        omni_task_id,
+                        requested_preset,
+                    )
+                except EngineError as preset_err:
+                    if requested_preset and preset_err.code in (
+                        EngineErrorCode.UNKNOWN_TASK,
+                        EngineErrorCode.INVALID_ARGUMENT,
+                    ):
+                        self._unavailable_presets.add(requested_preset)
+                        print(
+                            f"[OmniDesk][preset] fallback from '{requested_preset}' to default: "
+                            f"{preset_err.message}",
+                            file=sys.stderr,
+                            flush=True,
+                        )
+                        session_id = self._create_session(workspace_dir, omni_task_id, None)
+                    else:
+                        raise
             if follow is None:
                 follow = self._open_follow(session_id, workspace_dir)
             # OD-WT-812：任务级模型与可选档位在 prompt 之前按会话装好。
