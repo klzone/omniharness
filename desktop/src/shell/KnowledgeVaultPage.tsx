@@ -26,7 +26,6 @@ import { KnowledgeIngestPanel } from "./KnowledgeIngestPanel";
 import { KnowledgeStagingInbox } from "./KnowledgeStagingInbox";
 import { KnowledgeOverview } from "./KnowledgeOverview";
 import { KnowledgeExplorer } from "./KnowledgeExplorer";
-import { KnowledgeResearch } from "./KnowledgeResearch";
 import { NoteEditorDrawer } from "./NoteEditorDrawer";
 import { KnowledgeGovernance } from "./KnowledgeGovernance";
 import { buildKnowledgeConflicts } from "./knowledgeHub";
@@ -36,7 +35,8 @@ import { KNOWLEDGE_FOCUS_EVENT, takeKnowledgeFocus } from "../knowledgeNavigatio
 import type { Scene } from "./Dock";
 
 type EditorMode = "edit" | "preview" | "raw";
-type HubPage = "overview" | "explorer" | "research" | "governance";
+// AI-First 知识库精简为 2 个核心视图：资料库（默认，投递+浏览）与维护（低频，图谱/回滚/体检）。
+type HubPage = "explorer" | "governance";
 
 type VaultConfirm = {
   title: string;
@@ -138,8 +138,8 @@ export function KnowledgeVaultPage({
   // 已解析链接的跳转定位：行号在目标笔记加载后滚动并显示。
   const [focus, setFocus] = useState<VaultFocus | null>(null);
   const [focusNotice, setFocusNotice] = useState<string | null>(null);
-  // KUI-02：页内四项导航；图谱入口保留在全景页头。
-  const [hubPage, setHubPage] = useState<HubPage>("overview");
+  // 默认直接落到「资料库」主视图（投递 + 检索浏览），不再展示沉重的 BI 全景页。
+  const [hubPage, setHubPage] = useState<HubPage>("explorer");
   // 上传 raw 后「去治理整理」用它自动打开整理弹窗。
   const [ingestOpenSignal, setIngestOpenSignal] = useState(0);
   const [quickDropOpen, setQuickDropOpen] = useState(false);
@@ -324,17 +324,6 @@ export function KnowledgeVaultPage({
       (isTopic ? "已设为 AI 主题范围：" : "已设为 AI 知识点范围：") + selectedPath,
     );
   }, [selectedPath]);
-
-  /** KUI-05 研究引用：本页内切到 Explorer 定位；source 引用同样只读预览。 */
-  const openResearchCitation = useCallback(
-    (relativePath: string) => {
-      takeKnowledgeFocus();
-      setGraphOpen(false);
-      setHubPage("explorer");
-      void loadNote(relativePath, { openDrawer: false });
-    },
-    [loadNote],
-  );
 
   /** 治理页定位：取走本页刚写入的待处理 focus，直接打开 Explorer 与笔记详情。 */
   const locateFromGovernance = useCallback(
@@ -1084,25 +1073,17 @@ export function KnowledgeVaultPage({
     : 0;
 
   const navSections = [
-    { id: "overview", label: "全景", icon: "grid" },
-    { id: "explorer", label: "探索", icon: "search" },
-    { id: "research", label: "AI 研究", icon: "chat" },
-    { id: "governance", label: "治理", icon: "shield-check" },
+    { id: "explorer", label: "资料库", icon: "search" },
+    { id: "governance", label: "维护", icon: "shield-check" },
   ] as const;
   const activeSection = graphOpen
-    ? "overview"
-    : hubPage === "explorer"
-      ? "explorer"
-      : hubPage === "research"
-        ? "research"
-        : hubPage === "governance"
-          ? "governance"
-          : "overview";
+    ? "governance"
+    : hubPage === "governance"
+      ? "governance"
+      : "explorer";
   const selectSection = (section: (typeof navSections)[number]["id"]) => {
     setGraphOpen(false);
-    if (section === "overview") setHubPage("overview");
     if (section === "explorer") setHubPage("explorer");
-    if (section === "research") setHubPage("research");
     if (section === "governance") setHubPage("governance");
   };
 
@@ -1141,33 +1122,29 @@ export function KnowledgeVaultPage({
       </aside>
       <div className="flex-1 min-w-0 min-h-0 flex flex-col gap-2.5">
       <header className="flex-none rounded-[16px] bg-[color:var(--od-neu-surface)] px-5 py-3.5 shadow-[var(--od-neu-raise-1)]">
-        <div className="flex flex-wrap items-center gap-2">
-          <h1 className="font-headline-md text-[22px] font-bold text-[color:var(--od-neu-ink)]">知识库</h1>
+        <div className="flex flex-wrap items-center gap-2.5">
+          <div className="flex items-baseline gap-2.5">
+            <h1 className="font-headline-md text-[22px] font-bold text-[color:var(--od-neu-ink)]">知识库</h1>
+            {status?.configured && !status.error && scan ? (
+              <span className="text-[11.5px] text-outline" data-testid="vault-root-status">
+                {scan.stats.notes} 篇笔记
+                {scan.stats.attachments > 0 ? ` · ${scan.stats.attachments} 个附件` : ""}
+                {" · AI 对话与写作自动调阅"}
+              </span>
+            ) : status?.configured && status.error ? (
+              <span className="text-[11.5px] text-error" data-testid="vault-root-status">
+                目录不可用：{status.error}
+              </span>
+            ) : status !== null ? (
+              <span className="text-[11.5px] text-outline" data-testid="vault-root-status">
+                未设置目录
+              </span>
+            ) : null}
+          </div>
           <div className="ml-auto flex flex-wrap items-center gap-2">
-            {status?.configured && !status?.error ? (
-              <KnowledgeIngestPanel
-                reviewItems={reviewItems}
-                openSignal={ingestOpenSignal}
-                onApplied={() => {
-                  void loadScan();
-                  void loadReview();
-                  void loadGovernance();
-                }}
-              />
-            ) : null}
-            {hubPage === "explorer" ? (
-              <button
-                className="rounded-lg border border-outline-variant/60 px-3 py-1.5 text-[11.5px] text-on-surface-variant hover:border-primary hover:text-primary disabled:opacity-45"
-                onClick={startNew}
-                disabled={!status?.configured || !!status?.error}
-                data-testid="vault-new-start"
-              >
-                新建笔记
-              </button>
-            ) : null}
             {contextMessage ? (
               <span
-                className="mono max-w-[320px] truncate text-[10px] text-primary"
+                className="mono max-w-[260px] truncate text-[10px] text-primary"
                 role="status"
                 data-testid="vault-ai-scope-message"
               >
@@ -1188,13 +1165,34 @@ export function KnowledgeVaultPage({
               disabled={rawUploadBusy || !status?.configured || !!status?.error}
               data-testid="vault-raw-upload"
             >
-              {rawUploadBusy ? "上传中…" : "上传原始资料"}
+              {rawUploadBusy ? "上传中…" : "上传文件"}
             </button>
+            {status?.configured && !status?.error ? (
+              <KnowledgeIngestPanel
+                reviewItems={reviewItems}
+                openSignal={ingestOpenSignal}
+                onApplied={() => {
+                  void loadScan();
+                  void loadReview();
+                  void loadGovernance();
+                }}
+              />
+            ) : null}
+            {hubPage === "explorer" ? (
+              <button
+                className="rounded-lg px-2.5 py-1.5 text-[11.5px] text-on-surface-variant hover:text-primary disabled:opacity-45"
+                onClick={startNew}
+                disabled={!status?.configured || !!status?.error}
+                data-testid="vault-new-start"
+              >
+                新建笔记
+              </button>
+            ) : null}
             <button
-              className="rounded-lg px-3 py-1.5 text-[11.5px] text-on-surface-variant hover:text-primary"
+              className="rounded-lg px-2.5 py-1.5 text-[11.5px] text-on-surface-variant hover:text-primary"
               onClick={onOpenSettings}
             >
-              知识库设置
+              设置
             </button>
           </div>
         </div>
@@ -1227,39 +1225,6 @@ export function KnowledgeVaultPage({
               </button>
             );
           })}
-        </div>
-        <div
-          className="mt-2 rounded-xl bg-surface-container-low px-3 py-2 text-[11px] leading-relaxed text-on-surface-variant ring-1 ring-outline-variant/30"
-          role="status"
-          aria-live="polite"
-          aria-label={
-            status?.configured
-              ? `知识库根 ${status.root ?? "不可用"}；${
-                  status.error ? `不可用 ${status.error}` : "已配置"
-                }`
-              : "知识库根未设置"
-          }
-          data-testid="vault-root-status"
-        >
-          <span className="k text-outline">库根 </span>
-          <span className="mono break-all">
-            {status === null
-              ? "读取中…"
-              : status.configured
-                ? status.root ?? "不可用"
-                : "未设置"}
-          </span>
-          {status?.configured && status.error ? (
-            <span className="ml-2 text-error">不可用：{status.error}</span>
-          ) : null}
-          {status?.configured && !status.error && scan ? (
-            <span className="ml-2">
-              {scan.stats.files} 个文件（笔记 {scan.stats.notes}、附件 {scan.stats.attachments}），
-              共 {formatBytes(scan.stats.total_bytes)}，跳过 {skippedCount} 项，错误{" "}
-              {scan.stats.errors} 项
-              {scan.stats.truncated ? "（达到扫描上限，结果不完整）" : ""}
-            </span>
-          ) : null}
         </div>
         {statusError ? (
           <p className="mt-2 text-[11.5px] text-error" role="alert">
@@ -1447,7 +1412,7 @@ export function KnowledgeVaultPage({
                 onClick={() => setGraphOpen(false)}
                 data-testid="graph-back-overview"
               >
-                返回全景
+                返回维护页
               </button>
             </div>
             <div className="min-h-0 flex-1">
@@ -1465,39 +1430,38 @@ export function KnowledgeVaultPage({
               />
             </div>
           </section>
-        ) : hubPage === "overview" ? (
-          <KnowledgeOverview
-            scan={scan}
-            index={index}
-            reviewItems={reviewItems}
-            conflicts={conflicts}
-            quality={quality}
-            qualityError={qualityError}
-            audit={audit}
-            auditError={auditError}
-            recentUpdates={recentUpdates}
-            recentUpdatesError={recentUpdatesError}
-            consolidationFailures={consolidationFailures}
-            consolidationFailuresError={consolidationFailuresError}
-            loadingError={governanceError}
-            indexBusy={indexBusy}
-            scanBusy={scanBusy}
-            onOpenReview={() => setHubPage("governance")}
-            onOpenAsset={(path) => {
-              setHubPage("explorer");
-              const file = scan?.files.find((entry) => entry.relative_path === path);
-              if (file && file.kind === "attachment") {
-                void openAttachment(file);
-              } else {
-                void loadNote(path, { openDrawer: true });
-              }
-            }}
-            onOpenGraph={() => setGraphOpen(true)}
-            onRebuildIndex={() => void rebuildIndex()}
-            onRefresh={() => void refreshHubData()}
-          />
         ) : hubPage === "governance" ? (
-          <div className="flex-1 min-h-0 flex flex-col gap-2">
+          <div className="flex-1 min-h-0 flex flex-col gap-2.5 overflow-y-auto">
+            <div className="flex flex-wrap items-center gap-2 rounded-xl bg-surface-container-low/80 px-3.5 py-2.5 text-[11px] text-on-surface-variant ring-1 ring-outline-variant/30">
+              <span className="text-outline">本地仓库（兼容 Obsidian）</span>
+              <span className="mono break-all text-on-surface">
+                {status?.root ?? "未设置"}
+              </span>
+              {scan ? (
+                <span className="text-outline">
+                  · {scan.stats.files} 文件 · {formatBytes(scan.stats.total_bytes)}
+                  {skippedCount > 0 ? ` · 跳过 ${skippedCount}` : ""}
+                </span>
+              ) : null}
+              <div className="ml-auto flex items-center gap-2">
+                <button
+                  type="button"
+                  className="rounded-lg border border-outline-variant/60 px-2.5 py-1 text-[11px] text-on-surface hover:border-primary hover:text-primary"
+                  onClick={() => setGraphOpen(true)}
+                  data-testid="vault-open-graph"
+                >
+                  查看关系图谱
+                </button>
+                <button
+                  type="button"
+                  className="rounded-lg border border-outline-variant/60 px-2.5 py-1 text-[11px] text-on-surface hover:border-primary hover:text-primary"
+                  disabled={indexBusy}
+                  onClick={() => void rebuildIndex()}
+                >
+                  {indexBusy ? "重建中…" : "重建索引"}
+                </button>
+              </div>
+            </div>
             <div ref={stagingRef} className="shrink-0">
               <KnowledgeStagingInbox
                 onChanged={() => {
@@ -1527,8 +1491,45 @@ export function KnowledgeVaultPage({
               onNavigateKnowledge={() => onNavigate?.("knowledge")}
               onLocateKnowledge={locateFromGovernance}
             />
+            <details className="rounded-xl bg-surface-container-low/60 px-3.5 py-2.5 ring-1 ring-outline-variant/30">
+              <summary className="cursor-pointer text-[11.5px] font-medium text-on-surface-variant">
+                知识库全景统计与质量体检（低频折叠）
+              </summary>
+              <div className="mt-3">
+                <KnowledgeOverview
+                  scan={scan}
+                  index={index}
+                  reviewItems={reviewItems}
+                  conflicts={conflicts}
+                  quality={quality}
+                  qualityError={qualityError}
+                  audit={audit}
+                  auditError={auditError}
+                  recentUpdates={recentUpdates}
+                  recentUpdatesError={recentUpdatesError}
+                  consolidationFailures={consolidationFailures}
+                  consolidationFailuresError={consolidationFailuresError}
+                  loadingError={governanceError}
+                  indexBusy={indexBusy}
+                  scanBusy={scanBusy}
+                  onOpenReview={() => setHubPage("governance")}
+                  onOpenAsset={(path) => {
+                    setHubPage("explorer");
+                    const file = scan?.files.find((entry) => entry.relative_path === path);
+                    if (file && file.kind === "attachment") {
+                      void openAttachment(file);
+                    } else {
+                      void loadNote(path, { openDrawer: true });
+                    }
+                  }}
+                  onOpenGraph={() => setGraphOpen(true)}
+                  onRebuildIndex={() => void rebuildIndex()}
+                  onRefresh={() => void refreshHubData()}
+                />
+              </div>
+            </details>
           </div>
-        ) : hubPage === "explorer" ? (
+        ) : (
           <KnowledgeExplorer
             scan={scan}
             scanBusy={scanBusy}
@@ -1563,15 +1564,7 @@ export function KnowledgeVaultPage({
             onCreateNote={() => void createNote()}
             onRollbackVersion={requestEvolutionRollback}
           />
-        ) : hubPage === "research" ? (
-          <KnowledgeResearch
-            index={index}
-            scan={scan}
-            onNavigate={onNavigate}
-            onOpenCitation={openResearchCitation}
-            onOpenGovernance={() => setHubPage("governance")}
-          />
-        ) : null
+        )
       ) : (
         <section className="flex-1 min-h-0 flex items-center justify-center">
           <p className="text-[11.5px] text-outline">正在读取知识库设置…</p>
