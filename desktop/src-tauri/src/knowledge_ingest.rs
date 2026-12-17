@@ -1925,7 +1925,145 @@ pub fn parse_result_text(text: &str) -> Result<Value, String> {
             return Ok(value);
         }
     }
+    let smart = repair_unescaped_quotes_and_escapes(object);
+    if smart != object {
+        if let Ok(value) = serde_json::from_str(&smart) {
+            return Ok(value);
+        }
+        if let Some(value) = first_json_object(&smart) {
+            return Ok(value);
+        }
+    }
     Err(format!("整理结果不是合法 JSON：{direct_error}"))
+}
+
+/// 针对长中文 Markdown 字符串内常见 LLM 语法偏差做更严格的前瞻修复：
+/// 1) 合法 JSON 转义之外的裸反斜杠（如 `\d`、`\s`、`\_`、`C:\Users`）自动转为 `\\`；
+/// 2) 仅在引号后紧跟合法 JSON 结构后继时才判定为字符串闭合，其余裸 `"`（如正文里的
+///    `"fast"，`、`foo=""`、`"key": 中文`）统一转义为 `\"`；
+/// 3) 剥离字符串内裸换行与对象/数组末尾多余逗号。
+fn repair_unescaped_quotes_and_escapes(text: &str) -> String {
+    let chars: Vec<char> = text.chars().collect();
+    let n = chars.len();
+    let mut out = String::with_capacity(text.len() + 32);
+    let mut in_string = false;
+    let mut comma_at: Option<usize> = None;
+    let mut i = 0;
+
+    fn next_non_ws(chars: &[char], mut idx: usize) -> Option<(usize, char)> {
+        while idx < chars.len() {
+            if !chars[idx].is_whitespace() {
+                return Some((idx, chars[idx]));
+            }
+            idx += 1;
+        }
+        None
+    }
+
+    fn is_valid_json_value_start(ch: char) -> bool {
+        matches!(ch, '"' | '{' | '[' | '-' | '0'..='9' | 't' | 'f' | 'n')
+    }
+
+    while i < n {
+        let ch = chars[i];
+        if in_string {
+            if ch == '\\' {
+                if i + 1 < n {
+                    let next = chars[i + 1];
+                    let valid_escape = matches!(next, '"' | '\\' | '/' | 'b' | 'f' | 'n' | 'r' | 't')
+                        || (next == 'u'
+                            && i + 5 < n
+                            && chars[i + 2..i + 6].iter().all(|c| c.is_ascii_hexdigit()));
+                    if valid_escape {
+                        out.push('\\');
+                        out.push(next);
+                        i += 2;
+                        continue;
+                    }
+                }
+                out.push_str("\\\\");
+                i += 1;
+                continue;
+            }
+            if ch == '"' {
+                let closes = match next_non_ws(&chars, i + 1) {
+                    None => true,
+                    Some((pos, ':')) => match next_non_ws(&chars, pos + 1) {
+                        Some((_, val_ch)) => is_valid_json_value_start(val_ch),
+                        None => false,
+                    },
+                    Some((pos, ',')) => match next_non_ws(&chars, pos + 1) {
+                        Some((_, after_comma)) => {
+                            is_valid_json_value_start(after_comma)
+                                || matches!(after_comma, '}' | ']')
+                        }
+                        None => false,
+                    },
+                    Some((pos, '}' | ']')) => match next_non_ws(&chars, pos + 1) {
+                        None => true,
+                        Some((_, after_close)) => matches!(after_close, ',' | '}' | ']'),
+                    },
+                    Some(_) => false,
+                };
+                if closes {
+                    out.push('"');
+                    in_string = false;
+                } else {
+                    out.push_str("\\\"");
+                }
+                i += 1;
+                continue;
+            }
+            if ch == '\n' {
+                out.push_str("\\n");
+                i += 1;
+                continue;
+            }
+            if ch == '\r' {
+                i += 1;
+                continue;
+            }
+            if ch == '\t' {
+                out.push_str("\\t");
+                i += 1;
+                continue;
+            }
+            out.push(ch);
+            i += 1;
+            continue;
+        }
+
+        match ch {
+            '"' => {
+                out.push('"');
+                in_string = true;
+                comma_at = None;
+            }
+            ',' => {
+                comma_at = Some(out.len());
+                out.push(',');
+            }
+            '{' | '[' => {
+                comma_at = None;
+                out.push(ch);
+            }
+            '}' | ']' => {
+                if let Some(at) = comma_at {
+                    out.truncate(at);
+                }
+                comma_at = None;
+                out.push(ch);
+            }
+            other => {
+                if !other.is_whitespace() {
+                    comma_at = None;
+                }
+                out.push(other);
+            }
+        }
+        i += 1;
+    }
+    out
 }
 
 /// 从第一个 `{` 起用流式解析读取首个完整 JSON 对象，容忍尾部附带说明或重复输出的第二段 JSON。
@@ -4142,5 +4280,17 @@ mod tests {
         } else {
             let _ = fs::remove_dir_all(&root);
         }
+    }
+
+    #[test]
+    fn parse_result_text_repairs_unescaped_inner_quotes_and_invalid_escapes() {
+        let broken = r#"{"cards":[{"relative_path":"知识库/方法/速度排查.md","content":"配置里写成 "fast"，且参数 foo="" 与路径 C:\Users\demo 和正则 \d+ 都未转义。"}],"index_lines":["- [[速度排查]]"]}"#;
+        let parsed = parse_result_text(broken).expect("应能自动修复字符串内裸引号与非法转义");
+        let cards = parsed["cards"].as_array().unwrap();
+        assert_eq!(cards.len(), 1);
+        let content = cards[0]["content"].as_str().unwrap();
+        assert!(content.contains("\"fast\""), "{content}");
+        assert!(content.contains(r"C:\Users\demo"), "{content}");
+        assert!(content.contains(r"\d+"), "{content}");
     }
 }

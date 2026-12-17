@@ -183,55 +183,81 @@ export function KnowledgeIngestPanel({
           `第 ${batchNo} 批：AI 正在整理 ${prep.files.length} 份材料（队列剩余 ${remainingTotal} 份）…`,
         );
 
-        const receipt = await host.submitTask({
-          promptText: prep.prompt,
-          intent: "knowledge_ingest",
-          workspaceDir: workspace.workspace_dir,
-          // OD-ARCH-144：红线扫描只针对 inbox 原文；建卡规范本身含边界用词。
-          userInputText: prep.user_input_text,
-        });
-        let status = await host.taskStatus(receipt.omni_task_id);
-        for (let tick = 1; tick <= 3600 && !TERMINAL_STATES.includes(status.status); tick += 1) {
-          await sleep(250);
-          if (stopRef.current) {
-            await host.cancelTask(receipt.omni_task_id, 5).catch(() => {});
-            break;
+        let item: KnowledgeReviewItem | null = null;
+        let lastStageError: unknown = null;
+        for (let attempt = 1; attempt <= 2; attempt += 1) {
+          const promptForAttempt =
+            attempt === 1
+              ? prep.prompt
+              : prep.prompt +
+                "\n\n【重要格式要求】上一轮返回不是合法 JSON，请严格输出单个合法 JSON 对象；正文内的英文双引号请用中文引号「」或转义为 \\\"，不要输出任何额外说明或代码围栏。";
+          if (attempt === 2) {
+            transition("running");
+            setMessage(`第 ${batchNo} 批：模型返回的 JSON 格式有误，正在自动重试一次…`);
           }
-          status = await host.taskStatus(receipt.omni_task_id);
-          if (tick % 40 === 0) {
+          const receipt = await host.submitTask({
+            promptText: promptForAttempt,
+            intent: "knowledge_ingest",
+            workspaceDir: workspace.workspace_dir,
+            // OD-ARCH-144：红线扫描只针对 inbox 原文；建卡规范本身含边界用词。
+            userInputText: prep.user_input_text,
+          });
+          let status = await host.taskStatus(receipt.omni_task_id);
+          for (let tick = 1; tick <= 3600 && !TERMINAL_STATES.includes(status.status); tick += 1) {
+            await sleep(250);
+            if (stopRef.current) {
+              await host.cancelTask(receipt.omni_task_id, 5).catch(() => {});
+              break;
+            }
+            status = await host.taskStatus(receipt.omni_task_id);
+            if (tick % 40 === 0) {
+              setMessage(
+                `第 ${batchNo} 批：模型正在整理 ${prep.files.length} 份材料…已等待 ${tick / 4} 秒`,
+              );
+            }
+          }
+          if (stopRef.current) {
+            transition("done");
             setMessage(
-              `第 ${batchNo} 批：模型正在整理 ${prep.files.length} 份材料…已等待 ${tick / 4} 秒`,
+              totalBatches > 0
+                ? `已停止。本次已自动入库 ${totalBatches} 批、共 ${totalCards} 张知识卡。`
+                : "已停止整理。",
+            );
+            return;
+          }
+          if (status.status !== "succeeded") {
+            throw new Error(
+              `第 ${batchNo} 批整理未完成：${status.status}${status.note ? " · " + status.note : ""}`,
             );
           }
-        }
-        if (stopRef.current) {
-          transition("done");
+          const result = await host.taskResult(receipt.omni_task_id);
+          if (!result.content.trim()) {
+            throw new Error("模型没有返回整理结果。");
+          }
+          transition("applying");
           setMessage(
-            totalBatches > 0
-              ? `已停止。本次已自动入库 ${totalBatches} 批、共 ${totalCards} 张知识卡。`
-              : "已停止整理。",
+            autoApprove
+              ? `第 ${batchNo} 批：正在校验并直接写入知识库…`
+              : `第 ${batchNo} 批：正在校验并送入待审核队列…`,
           );
-          return;
+          try {
+            item = await shell.knowledgeReviewStage(
+              result.content,
+              prep.files.map((file) => file.relative_path),
+            );
+            break;
+          } catch (stageErr) {
+            lastStageError = stageErr;
+            const errMsg = String(stageErr);
+            if (attempt === 1 && errMsg.includes("不是合法 JSON")) {
+              continue;
+            }
+            throw stageErr;
+          }
         }
-        if (status.status !== "succeeded") {
-          throw new Error(
-            `第 ${batchNo} 批整理未完成：${status.status}${status.note ? " · " + status.note : ""}`,
-          );
+        if (!item) {
+          throw lastStageError ?? new Error("整理结果未能通过校验。");
         }
-        const result = await host.taskResult(receipt.omni_task_id);
-        if (!result.content.trim()) {
-          throw new Error("模型没有返回整理结果。");
-        }
-        transition("applying");
-        setMessage(
-          autoApprove
-            ? `第 ${batchNo} 批：正在校验并直接写入知识库…`
-            : `第 ${batchNo} 批：正在校验并送入待审核队列…`,
-        );
-        const item = await shell.knowledgeReviewStage(
-          result.content,
-          prep.files.map((file) => file.relative_path),
-        );
         if (autoApprove) {
           await shell.knowledgeReviewDecide(item.id, "approve");
           totalBatches += 1;
