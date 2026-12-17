@@ -1258,7 +1258,10 @@ mod tests {
         value["cards"].as_array_mut().unwrap().push(serde_json::json!({
             "relative_path": "知识库/方法/长卡.md",
             "title": "长卡",
-            "content": format!("---\ntags: [synthetic]\nsources: [inbox/source.md]\n---\n{}", "长。".repeat(224)),
+            "content": format!(
+                "---\ntags: [synthetic]\nsources: [inbox/source.md]\n---\n{}",
+                "长。".repeat(crate::knowledge_ingest::CARD_MAX_CHARS / 2 + 50)
+            ),
             "sources": ["inbox/source.md"]
         }));
         value["index_lines"].as_array_mut().unwrap().push(serde_json::json!(

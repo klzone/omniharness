@@ -23,6 +23,16 @@ use crate::vault_write;
 pub const KNOWLEDGE_DIR: &str = "知识库";
 pub const CONCEPT_DIR: &str = "知识库/概念";
 pub const METHOD_DIR: &str = "知识库/方法";
+pub const CASE_DIR: &str = "知识库/案例";
+pub const SUMMARY_DIR: &str = "知识库/总结";
+pub const TOPIC_DIR: &str = "知识库/主题";
+pub const CARD_DIRS: &[(&str, &str)] = &[
+    (CONCEPT_DIR, "概念"),
+    (METHOD_DIR, "方法"),
+    (CASE_DIR, "案例"),
+    (SUMMARY_DIR, "总结"),
+    (TOPIC_DIR, "主题"),
+];
 pub const ORIGINAL_DIR: &str = "知识库/原文";
 pub const INBOX_DIR: &str = "inbox";
 /// 原始资料目录（OD-KB-201 S1）。相对知识库根，可存 PDF 等任意文件。
@@ -37,10 +47,12 @@ pub const PARSE_STATUS_EMPTY: &str = "empty";
 pub const PARSE_STATUS_DEFERRED: &str = "deferred";
 pub const PARSE_STATUS_FAILED: &str = "failed";
 pub const INDEX_REL: &str = "知识库/索引.md";
-/// 卡片正文上限。建卡规范提示模型写 320 字内，宿主保留约 100 字容差。
-pub const CARD_MAX_CHARS: usize = 420;
+/// 卡片正文上限（不含 frontmatter）。
+/// 建卡规范按内容密度弹性控制（简单概念 200–400 字，复杂案例/排查/总结 800–1500 字），
+/// 宿主硬上限设为 2000 字，避免机械拆成「（上）（下）」碎片卡。
+pub const CARD_MAX_CHARS: usize = 2_000;
 pub const INDEX_TEMPLATE: &str =
-    "# 知识库索引\n\n## 概念\n\n## 方法\n\n## 原始资料\n\n## Wiki 页\n";
+    "# 知识库索引\n\n## 概念\n\n## 方法\n\n## 案例\n\n## 总结\n\n## 主题\n\n## 原始资料\n\n## Wiki 页\n";
 /// 单批最多整理的材料份数。
 pub const INGEST_BATCH_MAX_FILES: usize = 5;
 
@@ -374,7 +386,7 @@ fn is_card_path(path: &str) -> bool {
     let parts: Vec<&str> = path.split('/').collect();
     parts.len() == 3
         && parts[0] == KNOWLEDGE_DIR
-        && (parts[1] == "概念" || parts[1] == "方法")
+        && CARD_DIRS.iter().any(|(_, section)| *section == parts[1])
         && parts[2].ends_with(".md")
 }
 
@@ -387,7 +399,12 @@ pub(crate) fn normalized_card_body(content: &str) -> String {
 }
 
 fn section_of(path: &str) -> &'static str {
-    if path.starts_with(CONCEPT_DIR) { "概念" } else { "方法" }
+    for (dir, section) in CARD_DIRS {
+        if path.starts_with(dir) {
+            return section;
+        }
+    }
+    "概念"
 }
 
 fn card_file_name(path: &str) -> &str {
@@ -416,7 +433,7 @@ fn index_titles(index: &str) -> Vec<String> {
 fn existing_card_titles(scan: &VaultScan) -> Vec<String> {
     let mut out = Vec::new();
     for file in &scan.files {
-        if file.relative_path.starts_with(CONCEPT_DIR) || file.relative_path.starts_with(METHOD_DIR) {
+        if is_card_path(&file.relative_path) {
             if let Some(stem) = file.file_name.strip_suffix(".md") {
                 out.push(title_key(stem));
             }
@@ -431,6 +448,9 @@ pub fn init_vault(root: &Path) -> Result<IngestInit, String> {
         KNOWLEDGE_DIR,
         CONCEPT_DIR,
         METHOD_DIR,
+        CASE_DIR,
+        SUMMARY_DIR,
+        TOPIC_DIR,
         ORIGINAL_DIR,
         INBOX_DIR,
         RAW_DIR,
@@ -1238,9 +1258,7 @@ pub fn validate_payload(result: &Value, index: &str, scan: &VaultScan) -> Ingest
     known_titles.extend(existing_card_titles(scan));
     let mut existing_bodies: BTreeMap<String, String> = BTreeMap::new();
     for file in scan.files.iter().filter(|file| {
-        file.kind == "note"
-            && (file.relative_path.starts_with("知识库/概念/")
-                || file.relative_path.starts_with("知识库/方法/"))
+        file.kind == "note" && is_card_path(&file.relative_path)
     }) {
         if let Ok(note) = knowledge_vault::read_vault_note(Path::new(&scan.root), &file.relative_path) {
             let body = normalized_card_body(&note.content);
@@ -1276,7 +1294,7 @@ pub fn validate_payload(result: &Value, index: &str, scan: &VaultScan) -> Ingest
         if !is_card_path(&path) {
             report.rejected_cards.push(IngestRejection {
                 relative_path: path,
-                reason: "卡片只能落在 知识库/概念/ 或 知识库/方法/".to_string(),
+                reason: "卡片只能落在 知识库/概念/、方法/、案例/、总结/ 或 主题/".to_string(),
             });
             continue;
         }
@@ -1415,7 +1433,7 @@ fn append_index_lines(index: &str, entries: &[(String, String)]) -> String {
     if lines.is_empty() {
         lines.extend(INDEX_TEMPLATE.lines().map(str::to_string));
     }
-    for section in ["概念", "方法"] {
+    for &(_, section) in CARD_DIRS {
         let heading = format!("## {section}");
         let additions: Vec<String> = entries
             .iter()
@@ -3286,12 +3304,18 @@ mod tests {
         let first = init_vault(&root).unwrap();
         assert!(root.join(CONCEPT_DIR).is_dir());
         assert!(root.join(METHOD_DIR).is_dir());
+        assert!(root.join(CASE_DIR).is_dir());
+        assert!(root.join(SUMMARY_DIR).is_dir());
+        assert!(root.join(TOPIC_DIR).is_dir());
         assert!(root.join(ORIGINAL_DIR).is_dir());
         assert!(root.join(INBOX_DIR).is_dir());
         assert!(root.join(RAW_DIR).is_dir());
         assert!(root.join(INDEX_REL).is_file());
-        assert_eq!(first.created_dirs.len(), 6);
+        assert_eq!(first.created_dirs.len(), 9);
         let template = fs::read_to_string(root.join(INDEX_REL)).unwrap();
+        assert!(template.contains("## 案例"), "{template}");
+        assert!(template.contains("## 总结"), "{template}");
+        assert!(template.contains("## 主题"), "{template}");
         assert!(template.contains("## 原始资料"), "{template}");
         let before = fs::read_to_string(root.join(INDEX_REL)).unwrap();
         let second = init_vault(&root).unwrap();

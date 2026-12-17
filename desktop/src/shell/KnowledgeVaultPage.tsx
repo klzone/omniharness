@@ -65,6 +65,7 @@ function wikiTypeFromPath(relativePath: string): string {
     ["知识库/实体/", "entity"],
     ["知识库/方法/", "method"],
     ["知识库/案例/", "case"],
+    ["知识库/总结/", "summary"],
     ["知识库/问题/", "question"],
     ["知识库/概念/", "concept"],
   ] as const) {

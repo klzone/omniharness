@@ -9,6 +9,7 @@ export const EXPLORER_WIKI_TYPES = [
   "entity",
   "method",
   "case",
+  "summary",
   "question",
   "concept",
 ] as const;
@@ -18,6 +19,7 @@ export const EXPLORER_WIKI_TYPE_LABELS: Record<string, string> = {
   entity: "实体",
   method: "方法",
   case: "案例",
+  summary: "总结",
   question: "问题",
   concept: "概念",
 };

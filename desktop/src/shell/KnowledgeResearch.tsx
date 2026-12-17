@@ -66,13 +66,14 @@ import {
   type KnowledgeVaultSearchResponse,
 } from "../types";
 
-const WIKI_TYPE_OPTIONS = ["topic", "entity", "method", "case", "question", "concept"] as const;
+const WIKI_TYPE_OPTIONS = ["topic", "entity", "method", "case", "summary", "question", "concept"] as const;
 
 const WIKI_TYPE_LABELS: Record<string, string> = {
   topic: "主题",
   entity: "实体",
   method: "方法",
   case: "案例",
+  summary: "总结",
   question: "问题",
   concept: "概念",
 };

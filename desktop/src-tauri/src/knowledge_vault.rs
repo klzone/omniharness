@@ -887,16 +887,18 @@ pub fn discard_staged_cards(
     Ok(report)
 }
 
-/// 暂存卡的相对路径只允许镜像库内位置：`知识库/概念/x.md` 或 `知识库/方法/x.md`。
+/// 暂存卡的相对路径只允许镜像库内位置：`知识库/{概念,方法,案例,总结,主题}/x.md`。
 fn check_staged_card_path(relative: &str) -> Result<(String, String, String), String> {
     let normalized = relative.replace('\\', "/");
     let parts: Vec<&str> = normalized.split('/').collect();
     if parts.len() != 3
         || parts[0] != crate::knowledge_ingest::KNOWLEDGE_DIR
-        || (parts[1] != "概念" && parts[1] != "方法")
+        || !crate::knowledge_ingest::CARD_DIRS
+            .iter()
+            .any(|(_, section)| *section == parts[1])
     {
         return Err(format!(
-            "暂存卡必须放在 staging/kb/知识库/概念/ 或 staging/kb/知识库/方法/：{relative}"
+            "暂存卡必须放在 staging/kb/知识库/概念|方法|案例|总结|主题/ 下：{relative}"
         ));
     }
     let file_name = parts[2];
