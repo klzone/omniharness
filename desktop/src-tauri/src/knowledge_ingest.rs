@@ -4,6 +4,7 @@
 //! 更新索引/归档原文。模型没有文件通道；所有路径、标题、长度和来源都在这里复核。
 
 use std::fs;
+use std::collections::{BTreeMap, BTreeSet};
 use crate::time_fmt::rfc3339_local;
 use std::io::Write;
 use std::path::{Component, Path};
@@ -40,6 +41,8 @@ pub const INDEX_REL: &str = "知识库/索引.md";
 pub const CARD_MAX_CHARS: usize = 420;
 pub const INDEX_TEMPLATE: &str =
     "# 知识库索引\n\n## 概念\n\n## 方法\n\n## 原始资料\n\n## Wiki 页\n";
+/// 单批最多整理的材料份数。
+pub const INGEST_BATCH_MAX_FILES: usize = 5;
 
 /// Plan 2：原子知识暂存目录（vault 根相对路径）。
 pub const ATOM_SCHEMA: &str = "omnidesk.atom.v1";
@@ -198,6 +201,17 @@ pub struct ApplyReport {
 pub struct PrepareFile {
     pub relative_path: String,
     pub chars: usize,
+    /// 修改时间（Unix 秒），供界面按新到旧展示。
+    pub modified: Option<u64>,
+}
+
+/// 整理队列的一项；`status` = selected / queued / pending_review。
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct IngestCandidate {
+    pub relative_path: String,
+    pub status: String,
+    pub modified: Option<u64>,
+    pub bytes: u64,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -209,6 +223,12 @@ pub struct PrepareResult {
     pub index_path: String,
     /// 已有 approve_raw 且哈希未变的 raw 文件数量（不再进入批次）。
     pub skipped_processed: usize,
+    /// 已在待审核批次中、本次不重复选入的材料数量。
+    pub skipped_pending: usize,
+    /// 每批最多材料份数。
+    pub batch_limit: usize,
+    /// 全部可读候选（含本批、排队与待审核），按修改时间新→旧。
+    pub candidates: Vec<IngestCandidate>,
 }
 
 /// 原子知识记录（`omnidesk.atom.v1`）。字段与 engine 提示词输出一一对应。
@@ -356,6 +376,14 @@ fn is_card_path(path: &str) -> bool {
         && parts[0] == KNOWLEDGE_DIR
         && (parts[1] == "概念" || parts[1] == "方法")
         && parts[2].ends_with(".md")
+}
+
+pub(crate) fn normalized_card_body(content: &str) -> String {
+    vault_note::parse_note(content)
+        .body
+        .chars()
+        .filter(|ch| !ch.is_whitespace())
+        .collect()
 }
 
 fn section_of(path: &str) -> &'static str {
@@ -1208,6 +1236,21 @@ pub fn validate_payload(result: &Value, index: &str, scan: &VaultScan) -> Ingest
     };
     let mut known_titles = index_titles(index);
     known_titles.extend(existing_card_titles(scan));
+    let mut existing_bodies: BTreeMap<String, String> = BTreeMap::new();
+    for file in scan.files.iter().filter(|file| {
+        file.kind == "note"
+            && (file.relative_path.starts_with("知识库/概念/")
+                || file.relative_path.starts_with("知识库/方法/"))
+    }) {
+        if let Ok(note) = knowledge_vault::read_vault_note(Path::new(&scan.root), &file.relative_path) {
+            let body = normalized_card_body(&note.content);
+            if !body.is_empty() {
+                existing_bodies
+                    .entry(body)
+                    .or_insert_with(|| file.relative_path.clone());
+            }
+        }
+    }
     let source_paths: Vec<&str> = scan
         .files
         .iter()
@@ -1252,6 +1295,16 @@ pub fn validate_payload(result: &Value, index: &str, scan: &VaultScan) -> Ingest
                 reason: format!("标题重复：{title}"),
             });
             continue;
+        }
+        let body_key = normalized_card_body(&card.content);
+        if !body_key.is_empty() {
+            if let Some(existing) = existing_bodies.get(&body_key) {
+                report.rejected_cards.push(IngestRejection {
+                    relative_path: path,
+                    reason: format!("正文与现有卡片重复：{existing}"),
+                });
+                continue;
+            }
         }
         let body_chars = vault_note::parse_note(&card.content).body.chars().count();
         if body_chars > CARD_MAX_CHARS {
@@ -1578,16 +1631,29 @@ fn rewrite_archived_sources(content: &str, moves: &[ArchiveMove]) -> String {
     out
 }
 
-/// 整理批次选材：inbox/ 全部优先；raw/ 仅可读文本，排除已 approve 且哈希未变的文件；
-/// 其余按修改时间新→旧；最多 5 份。
-fn select_ingest_notes(root: &Path, scan: &VaultScan) -> Result<(Vec<VaultFile>, usize), String> {
-    let mut inbox: Vec<VaultFile> = scan
-        .files
-        .iter()
-        .filter(|file| file.kind == "note" && file.relative_path.starts_with("inbox/"))
-        .cloned()
-        .collect();
-    inbox.sort_by(|a, b| a.relative_path.cmp(&b.relative_path));
+#[derive(Debug, Clone, Default)]
+struct IngestSelection {
+    selected: Vec<VaultFile>,
+    queued: Vec<VaultFile>,
+    pending_review: Vec<VaultFile>,
+    skipped_processed: usize,
+}
+
+fn ingest_priority(a: &VaultFile, b: &VaultFile) -> std::cmp::Ordering {
+    b.modified
+        .unwrap_or(0)
+        .cmp(&a.modified.unwrap_or(0))
+        .then_with(|| a.relative_path.cmp(&b.relative_path))
+}
+
+/// 整理批次选材：inbox/ 与 raw/ 的可读文本统一按修改时间新→旧；
+/// 已在待审核批次中的材料不重复选入；raw 排除已 approve 且哈希未变的文件；
+/// 最多 `INGEST_BATCH_MAX_FILES` 份，其余留在队列。
+fn select_ingest_notes(
+    root: &Path,
+    scan: &VaultScan,
+    pending_sources: &BTreeSet<String>,
+) -> Result<IngestSelection, String> {
     let admissions = knowledge_governance::list_records(root, knowledge_governance::KIND_RAW_ADMISSIONS)
         .map_err(|e| format!("读取 raw 准入台账失败：{e}"))?;
     let decisions = knowledge_governance::list_records(root, knowledge_governance::KIND_REVIEW_DECISIONS)
@@ -1643,51 +1709,52 @@ fn select_ingest_notes(root: &Path, scan: &VaultScan) -> Result<(Vec<VaultFile>,
             }
         }
     }
+    let mut pending_review: Vec<VaultFile> = Vec::new();
+    let mut candidates: Vec<VaultFile> = Vec::new();
     let mut skipped_processed = 0usize;
-    let mut raw: Vec<VaultFile> = scan
-        .files
-        .iter()
-        .filter(|file| file.kind == "note" && file.relative_path.starts_with("raw/"))
-        .cloned()
-        .collect();
-    raw.retain(|file| {
-        let Some((admission_hash, admission_at)) = admitted.get(&file.relative_path) else {
-            return true;
-        };
-        let current = fs::read(root.join(&file.relative_path))
-            .map(|bytes| crate::sha256::sha256_hex(&bytes))
-            .ok();
-        let Some(current) = current else {
-            return true;
-        };
-        let prefix: String = current.chars().take(12).collect();
-        if admission_hash != &prefix {
-            return true;
+    for file in scan.files.iter().filter(|file| {
+        file.kind == "note"
+            && (file.relative_path.starts_with("inbox/")
+                || file.relative_path.starts_with("raw/"))
+    }) {
+        if pending_sources.contains(&file.relative_path) {
+            pending_review.push(file.clone());
+            continue;
         }
-        let approved_hash = approved
-            .get(&file.relative_path)
-            .map(|value| value.as_str() == prefix)
-            .unwrap_or(false);
-        let approved_card = approved_card_sources
-            .get(&file.relative_path)
-            .map(|approved_at| approved_at > admission_at)
-            .unwrap_or(false);
-        if approved_hash || approved_card {
-            skipped_processed += 1;
-            false
-        } else {
-            true
+        if file.relative_path.starts_with("raw/") {
+            if let Some((admission_hash, admission_at)) = admitted.get(&file.relative_path) {
+                if let Ok(bytes) = fs::read(root.join(&file.relative_path)) {
+                    let current = crate::sha256::sha256_hex(&bytes);
+                    let prefix: String = current.chars().take(12).collect();
+                    if admission_hash == &prefix {
+                        let approved_hash = approved
+                            .get(&file.relative_path)
+                            .map(|value| value.as_str() == prefix)
+                            .unwrap_or(false);
+                        let approved_card = approved_card_sources
+                            .get(&file.relative_path)
+                            .map(|approved_at| approved_at > admission_at)
+                            .unwrap_or(false);
+                        if approved_hash || approved_card {
+                            skipped_processed += 1;
+                            continue;
+                        }
+                    }
+                }
+            }
         }
-    });
-    raw.sort_by(|a, b| {
-        b.modified
-            .unwrap_or(0)
-            .cmp(&a.modified.unwrap_or(0))
-            .then_with(|| a.relative_path.cmp(&b.relative_path))
-    });
-    inbox.extend(raw);
-    inbox.truncate(5);
-    Ok((inbox, skipped_processed))
+        candidates.push(file.clone());
+    }
+    candidates.sort_by(ingest_priority);
+    pending_review.sort_by(ingest_priority);
+    let selected_len = candidates.len().min(INGEST_BATCH_MAX_FILES);
+    let queued = candidates.split_off(selected_len);
+    Ok(IngestSelection {
+        selected: candidates,
+        queued,
+        pending_review,
+        skipped_processed,
+    })
 }
 
 pub fn prepare_inbox(
@@ -1696,20 +1763,30 @@ pub fn prepare_inbox(
     python: &str,
     engine_dir: &Path,
     dictionary_path: Option<&Path>,
+    pending_sources: &[String],
 ) -> Result<PrepareResult, String> {
     let scan = knowledge_vault::scan_vault(root, None)?;
-    let (inbox, skipped_processed) = select_ingest_notes(root, &scan)?;
-    if inbox.is_empty() {
-        return Err(if skipped_processed > 0 {
-            format!(
-                "没有新的可整理材料；已处理跳过 {skipped_processed} 份（raw 内容未变，或已审核入卡）。"
-            )
-        } else {
+    let pending: BTreeSet<String> = pending_sources.iter().cloned().collect();
+    let selection = select_ingest_notes(root, &scan, &pending)?;
+    if selection.selected.is_empty() {
+        let mut reasons = Vec::new();
+        if !selection.pending_review.is_empty() {
+            reasons.push(format!("{} 份材料已在待审核批次中", selection.pending_review.len()));
+        }
+        if selection.skipped_processed > 0 {
+            reasons.push(format!("{} 份已处理跳过", selection.skipped_processed));
+        }
+        return Err(if reasons.is_empty() {
             "inbox/ 与 raw/ 没有可整理的 Markdown/文本材料。".to_string()
+        } else {
+            format!(
+                "没有新的可整理材料：{}。请先到「必须人工」处理已有待审核项。",
+                reasons.join("，")
+            )
         });
     }
     let mut files = Vec::new();
-    for file in &inbox {
+    for file in &selection.selected {
         let note = knowledge_vault::read_vault_note(root, &file.relative_path)?;
         files.push((file.relative_path.clone(), note.content));
     }
@@ -1774,18 +1851,44 @@ pub fn prepare_inbox(
         .get("prompt")
         .and_then(Value::as_str)
         .ok_or_else(|| "整理提示词组装结果缺少 prompt".to_string())?;
+    let mut candidates: Vec<IngestCandidate> = Vec::new();
+    for (file, status) in selection
+        .selected
+        .iter()
+        .map(|file| (file, "selected"))
+        .chain(selection.queued.iter().map(|file| (file, "queued")))
+        .chain(selection.pending_review.iter().map(|file| (file, "pending_review")))
+    {
+        candidates.push(IngestCandidate {
+            relative_path: file.relative_path.clone(),
+            status: status.to_string(),
+            modified: file.modified,
+            bytes: file.bytes,
+        });
+    }
+    candidates.sort_by(|a, b| {
+        b.modified
+            .unwrap_or(0)
+            .cmp(&a.modified.unwrap_or(0))
+            .then_with(|| a.relative_path.cmp(&b.relative_path))
+    });
     Ok(PrepareResult {
         prompt: prompt.to_string(),
         files: files
             .iter()
-            .map(|(path, content)| PrepareFile {
+            .zip(selection.selected.iter())
+            .map(|((path, content), file)| PrepareFile {
                 relative_path: path.clone(),
                 chars: content.chars().count(),
+                modified: file.modified,
             })
             .collect(),
         user_input_text: join_inbox_text(&files),
         index_path: index_path.display().to_string(),
-        skipped_processed,
+        skipped_processed: selection.skipped_processed,
+        skipped_pending: selection.pending_review.len(),
+        batch_limit: INGEST_BATCH_MAX_FILES,
+        candidates,
     })
 }
 
@@ -2117,7 +2220,9 @@ pub fn split_atom_batches(files: &[(String, String)], batch_stamp: &str) -> Vec<
 /// 不写暂存；模型编排由宿主后续提交任务承担。
 pub fn prepare_atom_plan(root: &Path, batch_stamp: &str) -> Result<AtomPreparePlan, String> {
     let scan = knowledge_vault::scan_vault(root, None)?;
-    let (selected, skipped_processed) = select_ingest_notes(root, &scan)?;
+    let selection = select_ingest_notes(root, &scan, &BTreeSet::new())?;
+    let selected = selection.selected;
+    let skipped_processed = selection.skipped_processed;
     if selected.is_empty() {
         return Err(if skipped_processed > 0 {
             format!("没有新的可提取材料；已处理跳过 {skipped_processed} 份。")
@@ -2899,13 +3004,16 @@ mod tests {
         seed_source(&root, "raw/f.md", "f");
         seed_source(&root, "raw/g.pdf", "g");
         let scan = knowledge_vault::scan_vault(&root, None).unwrap();
-        let (selected, skipped) = select_ingest_notes(&root, &scan).unwrap();
-        assert_eq!(skipped, 0);
+        let selection = select_ingest_notes(&root, &scan, &BTreeSet::new()).unwrap();
+        let selected = selection.selected;
+        assert_eq!(selection.skipped_processed, 0);
         assert_eq!(selected.len(), 5);
         assert_eq!(selected[0].relative_path, "inbox/a.md");
         assert_eq!(selected[1].relative_path, "inbox/b.md");
         assert!(selected.iter().any(|file| file.relative_path.starts_with("raw/")));
         assert!(selected.iter().all(|file| !file.relative_path.ends_with(".pdf")));
+        assert_eq!(selection.queued.len(), 1);
+        assert_eq!(selection.queued[0].relative_path, "raw/f.md");
         let _ = fs::remove_dir_all(&root);
     }
 
@@ -2932,15 +3040,16 @@ mod tests {
         )
         .unwrap();
         let scan = knowledge_vault::scan_vault(&root, None).unwrap();
-        let (selected, skipped) = select_ingest_notes(&root, &scan).unwrap();
-        assert_eq!(skipped, 1);
-        assert!(selected.is_empty());
+        let selection = select_ingest_notes(&root, &scan, &BTreeSet::new()).unwrap();
+        assert_eq!(selection.skipped_processed, 1);
+        assert!(selection.selected.is_empty());
 
         fs::write(root.join("raw/processed.md"), b"v2").unwrap();
         seed_source(&root, "raw/no-record.md", "fresh");
         let scan = knowledge_vault::scan_vault(&root, None).unwrap();
-        let (selected, skipped) = select_ingest_notes(&root, &scan).unwrap();
-        assert_eq!(skipped, 0);
+        let selection = select_ingest_notes(&root, &scan, &BTreeSet::new()).unwrap();
+        let selected = selection.selected;
+        assert_eq!(selection.skipped_processed, 0);
         assert!(selected.iter().any(|file| file.relative_path == "raw/processed.md"));
         assert!(selected.iter().any(|file| file.relative_path == "raw/no-record.md"));
         let _ = fs::remove_dir_all(&root);
@@ -2973,14 +3082,50 @@ mod tests {
         )
         .unwrap();
         let scan = knowledge_vault::scan_vault(&root, None).unwrap();
-        let (selected, skipped) = select_ingest_notes(&root, &scan).unwrap();
-        assert_eq!(skipped, 1);
-        assert!(selected.is_empty());
+        let selection = select_ingest_notes(&root, &scan, &BTreeSet::new()).unwrap();
+        assert_eq!(selection.skipped_processed, 1);
+        assert!(selection.selected.is_empty());
         fs::write(root.join("raw/legacy.md"), b"legacy-v2").unwrap();
         let scan = knowledge_vault::scan_vault(&root, None).unwrap();
-        let (selected, skipped) = select_ingest_notes(&root, &scan).unwrap();
-        assert_eq!(skipped, 0);
+        let selection = select_ingest_notes(&root, &scan, &BTreeSet::new()).unwrap();
+        let selected = selection.selected;
+        assert_eq!(selection.skipped_processed, 0);
         assert!(selected.iter().any(|file| file.relative_path == "raw/legacy.md"));
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn ingest_batch_prioritizes_newest_and_excludes_pending_review() {
+        use std::time::{Duration, SystemTime};
+        let root = root("batch-newest-pending");
+        init_vault(&root).unwrap();
+        seed_source(&root, "inbox/old.md", "old");
+        seed_source(&root, "raw/new.md", "new");
+        let now = SystemTime::now();
+        fs::File::options()
+            .write(true)
+            .open(root.join("inbox/old.md"))
+            .unwrap()
+            .set_modified(now - Duration::from_secs(3600))
+            .unwrap();
+        fs::File::options()
+            .write(true)
+            .open(root.join("raw/new.md"))
+            .unwrap()
+            .set_modified(now)
+            .unwrap();
+        let scan = knowledge_vault::scan_vault(&root, None).unwrap();
+        let selection = select_ingest_notes(&root, &scan, &BTreeSet::new()).unwrap();
+        assert_eq!(selection.selected.len(), 2);
+        assert_eq!(selection.selected[0].relative_path, "raw/new.md");
+        assert_eq!(selection.selected[1].relative_path, "inbox/old.md");
+
+        let pending: BTreeSet<String> = ["inbox/old.md".to_string()].into_iter().collect();
+        let selection = select_ingest_notes(&root, &scan, &pending).unwrap();
+        assert_eq!(selection.selected.len(), 1);
+        assert_eq!(selection.selected[0].relative_path, "raw/new.md");
+        assert_eq!(selection.pending_review.len(), 1);
+        assert_eq!(selection.pending_review[0].relative_path, "inbox/old.md");
         let _ = fs::remove_dir_all(&root);
     }
 
@@ -3071,6 +3216,26 @@ mod tests {
         let report = validate_payload(&payload, &index, &scan);
         assert_eq!(report.cards.len(), 1);
         assert_eq!(report.rejected_cards.len(), 1);
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn validator_rejects_duplicate_body_against_existing_card() {
+        let root = root("dupbody");
+        init_vault(&root).unwrap();
+        seed_source(&root, "inbox/合成制度.md", "合成材料");
+        let body = "---\ntags: [监督]\nsources: [inbox/合成制度.md]\ndate: 2026-11-05\n---\n同一段正文。";
+        fs::write(root.join("知识库/概念/旧卡.md"), body).unwrap();
+        let scan = knowledge_vault::scan_vault(&root, None).unwrap();
+        let index = fs::read_to_string(root.join(INDEX_REL)).unwrap();
+        let payload = serde_json::json!({
+            "cards": [{"relative_path": "知识库/概念/新卡.md", "title": "新卡", "content": body, "sources": ["inbox/合成制度.md"]}],
+            "index_lines": ["- [新卡](概念/新卡.md) | x"],
+            "archive_moves": []
+        });
+        let report = validate_payload(&payload, &index, &scan);
+        assert!(report.cards.is_empty());
+        assert!(report.rejected_cards[0].reason.contains("正文与现有卡片重复"));
         let _ = fs::remove_dir_all(&root);
     }
 

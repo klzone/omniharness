@@ -601,9 +601,48 @@ pub fn stage(
     let index = fs::read_to_string(root.join(knowledge_ingest::INDEX_REL))
         .map_err(|e| format!("读取知识库索引失败：{e}"))?;
     let scan = crate::knowledge_vault::scan_vault(root, None)?;
-    let validation = validate_payload(&value, &index, &scan);
+    let mut validation = validate_payload(&value, &index, &scan);
+    let pending_bodies: std::collections::BTreeSet<String> = read_valid_records(review_dir)
+        .into_iter()
+        .filter(|record| {
+            record.status == "pending" && record.kind.trim() != REVIEW_KIND_CONSOLIDATION
+        })
+        .filter_map(|record| parse_cards(&record.result_text).ok())
+        .flat_map(|payload| payload.cards.into_iter())
+        .map(|card| knowledge_ingest::normalized_card_body(&card.content))
+        .filter(|body| !body.is_empty())
+        .collect();
+    if !pending_bodies.is_empty() {
+        let mut kept_cards = Vec::new();
+        let mut kept_lines = Vec::new();
+        for (position, card) in validation.cards.into_iter().enumerate() {
+            if pending_bodies.contains(&knowledge_ingest::normalized_card_body(&card.content)) {
+                validation.rejected_cards.push(IngestRejection {
+                    relative_path: card.relative_path,
+                    reason: "正文与待审核卡片重复".to_string(),
+                });
+                continue;
+            }
+            if let Some(line) = validation.index_lines.get(position) {
+                kept_lines.push(line.clone());
+            }
+            kept_cards.push(card);
+        }
+        validation.cards = kept_cards;
+        validation.index_lines = kept_lines;
+    }
     if validation.cards.is_empty() {
-        let problems = validation_error(&index, &scan, &value);
+        let mut problems = validation_error(&index, &scan, &value);
+        let duplicate_problems: Vec<String> = validation
+            .rejected_cards
+            .iter()
+            .filter(|rejected| rejected.reason.contains("待审核卡片重复"))
+            .take(5)
+            .map(|rejected| format!("{}：{}", rejected.relative_path, rejected.reason))
+            .collect();
+        if !duplicate_problems.is_empty() {
+            problems = duplicate_problems;
+        }
         return Err(format!(
             "整理结果未通过宿主校验，未进入审核：{}",
             if problems.is_empty() {
@@ -1173,6 +1212,18 @@ mod tests {
         )
         .unwrap();
         assert!(records.iter().any(|record| record.action == "reject"));
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn stage_rejects_duplicate_body_against_pending_review() {
+        let root = root("pending-dupbody");
+        let result = seed_review_fixture(&root);
+        let review_dir = dir(&root.join("app-state"));
+        let policy = RulePolicy::clean();
+        stage(&root, &review_dir, &result, &[], &policy, 480).unwrap();
+        let error = stage(&root, &review_dir, &result, &[], &policy, 480).unwrap_err();
+        assert!(error.contains("待审核卡片重复"), "{error}");
         let _ = fs::remove_dir_all(&root);
     }
 

@@ -97,6 +97,8 @@ test("三层分类：待审、冲突、失败进 manual；info 审计与过期�
   assert.equal(work.viewable[1].kind, "expired");
   assert.equal(work.auto[0].actionLabel, "更新");
   assert.equal(work.auto[1].action, "resolve_conflict");
+  const cardItem = work.manual.find((item) => item.id === "review-1");
+  assert.match(cardItem.reason, /1 张卡等待确认 · 来源 来源\.md/);
 });
 
 test("计数只取 manual，viewable 与 auto 不计入待办", () => {

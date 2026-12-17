@@ -561,6 +561,13 @@ pub(crate) fn knowledge_ingest_prepare(
         (paths, config)
     };
     let root = configured_vault_root(&paths)?;
+    let review_dir = knowledge_review::dir(&paths.engine_state);
+    let pending_sources: Vec<String> = knowledge_review::list(&review_dir)
+        .items
+        .into_iter()
+        .filter(|item| item.status == "pending" && item.kind != "consolidation")
+        .flat_map(|item| item.source_paths)
+        .collect();
     let user_dict = paths.config.join("sensitive-dict.v1.json");
     let dictionary = if user_dict.is_file() {
         Some(user_dict)
@@ -575,6 +582,7 @@ pub(crate) fn knowledge_ingest_prepare(
         &config.python,
         &config.engine_dir,
         dictionary.as_deref(),
+        &pending_sources,
     )
 }
 

@@ -140,6 +140,8 @@ export function KnowledgeVaultPage({
   const [focusNotice, setFocusNotice] = useState<string | null>(null);
   // KUI-02：页内四项导航；图谱入口保留在全景页头。
   const [hubPage, setHubPage] = useState<HubPage>("overview");
+  // 上传 raw 后「去治理整理」用它自动打开整理弹窗。
+  const [ingestOpenSignal, setIngestOpenSignal] = useState(0);
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [graphOpen, setGraphOpen] = useState(false);
   const [reviewItems, setReviewItems] = useState<KnowledgeReviewItem[]>([]);
@@ -1139,11 +1141,15 @@ export function KnowledgeVaultPage({
           <h1 className="font-headline-md text-[22px] font-bold text-[color:var(--od-neu-ink)]">知识库</h1>
           <div className="ml-auto flex flex-wrap items-center gap-2">
             {hubPage === "governance" ? (
-              <KnowledgeIngestPanel onApplied={() => {
+              <KnowledgeIngestPanel
+                reviewItems={reviewItems}
+                openSignal={ingestOpenSignal}
+                onApplied={() => {
                   void loadScan();
                   void loadReview();
                   void loadGovernance();
-                }} />
+                }}
+              />
             ) : null}
             {hubPage === "explorer" ? (
               <button
@@ -1264,7 +1270,23 @@ export function KnowledgeVaultPage({
               raw 准入：新增 {rawUploadReport.admitted.length} 份；拒绝 {rawUploadReport.rejected.length} 份；索引
               {rawUploadReport.index_updated ? "已更新" : "未更新"}。
             </p>
-            <p className="text-outline">已保存到 raw/，不是 inbox/；下一步到「治理」页点「整理导入」即可把 raw/ 可读文本纳入批次。</p>
+            <p className="text-outline">
+              已保存到 raw/；下一步点「去治理整理」再点「整理材料」，新资料会按修改时间从新到旧进入本批。
+            </p>
+            <p className="mt-1">
+              <button
+                type="button"
+                data-testid="raw-upload-goto-ingest"
+                className="rounded-md bg-primary px-2.5 py-0.5 text-[10.5px] text-on-primary"
+                onClick={() => {
+                  setGraphOpen(false);
+                  setHubPage("governance");
+                  setIngestOpenSignal((value) => value + 1);
+                }}
+              >
+                去治理整理
+              </button>
+            </p>
             {rawUploadReport.admitted.slice(0, 5).map((file) => (
               <p key={file.relative_path} className="truncate text-primary">✓ {file.relative_path} · {file.bytes} 字节</p>
             ))}

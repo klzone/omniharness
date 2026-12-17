@@ -372,6 +372,12 @@ fn classify_report(raw: &str, local_start: usize) -> Result<LinkRef, Option<(&'s
             Some(at) => target[..at].trim_end(),
             None => target,
         };
+        // CommonMark 允许用尖括号包住含空格的链接目标：`[名](<raw/a b.md>)`。
+        // 去掉尖括号后再交给路径解析，避免把 `<...>` 当作文件名的一部分。
+        let target = target
+            .strip_prefix('<')
+            .and_then(|value| value.strip_suffix('>'))
+            .unwrap_or(target);
         (Some(inner[..close].to_string()), target, None)
     } else {
         match inner.split_once('|') {
@@ -482,6 +488,14 @@ mod tests {
         assert_eq!(links[0].display.as_deref(), Some("文档"));
         assert_eq!(links[1].target, "img/p.png");
         assert!(links[2].is_internal() == false);
+    }
+
+    #[test]
+    fn markdown_angle_bracket_destination_is_unwrapped() {
+        let body = "[原始资料](<raw/含空格 名称.md>)\n";
+        let links = parse_links(body, 0, 1);
+        assert_eq!(links.len(), 1);
+        assert_eq!(links[0].target, "raw/含空格 名称.md");
     }
 
     #[test]

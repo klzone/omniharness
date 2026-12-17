@@ -69,6 +69,7 @@ fn synthetic_inbox_masks_then_creates_card_and_searches() {
         &python(),
         &repo_root().join("engine"),
         Some(&dict),
+        &[],
     )
     .expect("整理提示词应组装成功");
     assert!(!prepared.prompt.contains("林青禾"), "人名不得明文出站");

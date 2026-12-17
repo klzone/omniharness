@@ -16,6 +16,7 @@ use serde_json::json;
 use crate::knowledge_ingest;
 use crate::knowledge_review;
 use crate::profile_rules::{mask_privacy, RulePolicy};
+use crate::vault_note;
 use crate::writing_section::WritingSectionConfirmed;
 
 pub const MIN_EXAMPLE_CHARS: usize = 50;
@@ -28,6 +29,8 @@ const EXAMPLE_SOURCE_DIR: &str = "inbox/写作范例";
 pub struct ExampleStageReport {
     pub extracted: usize,
     pub skipped_redline: usize,
+    /// 与现有已落库卡片或待审核卡片正文相同的段落数量（不再重复建卡）。
+    pub skipped_duplicate: usize,
     pub staged_cards: usize,
     pub review_id: Option<String>,
     pub source_path: Option<String>,
@@ -117,14 +120,29 @@ pub fn stage_section_text(
     }
 
     knowledge_ingest::init_vault(vault_root)?;
+    let mut existing = existing_example_bodies(vault_root, review_dir);
+    let mut fresh = Vec::new();
+    for paragraph in accepted {
+        if !existing.insert(normalize_body(&paragraph)) {
+            report.skipped_duplicate += 1;
+        } else {
+            fresh.push(paragraph);
+        }
+    }
+    if fresh.is_empty() {
+        return Ok(report);
+    }
+    let accepted = fresh;
     let source_rel = source_relative_path(writing_id, section_no, version);
     let source_path = vault_root.join(&source_rel);
     write_new_source(&source_path, &accepted.join("\n\n"))?;
+    let date = crate::time_fmt::rfc3339_local(crate::task_shell::now_secs() as i64, utc_offset_minutes);
     let payload = build_payload(
         writing_id,
         section_no,
         version,
         &source_rel,
+        &date[..10],
         &accepted,
         vault_root,
     );
@@ -150,6 +168,47 @@ pub fn stage_section_text(
             Err(error)
         }
     }
+}
+
+fn normalize_body(content: &str) -> String {
+    vault_note::parse_note(content)
+        .body
+        .chars()
+        .filter(|ch| !ch.is_whitespace())
+        .collect()
+}
+
+fn existing_example_bodies(
+    vault_root: &Path,
+    review_dir: &Path,
+) -> std::collections::BTreeSet<String> {
+    let mut bodies = std::collections::BTreeSet::new();
+    if let Ok(scan) = crate::knowledge_vault::scan_vault(vault_root, None) {
+        for file in scan.files.iter().filter(|file| {
+            file.kind == "note"
+                && (file.relative_path.starts_with("知识库/概念/")
+                    || file.relative_path.starts_with("知识库/方法/"))
+        }) {
+            if let Ok(note) = crate::knowledge_vault::read_vault_note(vault_root, &file.relative_path) {
+                let key = normalize_body(&note.content);
+                if !key.is_empty() {
+                    bodies.insert(key);
+                }
+            }
+        }
+    }
+    for item in knowledge_review::list(review_dir).items {
+        if item.status != "pending" || item.kind == knowledge_review::REVIEW_KIND_CONSOLIDATION {
+            continue;
+        }
+        for card in item.cards {
+            let key = normalize_body(&card.content);
+            if !key.is_empty() {
+                bodies.insert(key);
+            }
+        }
+    }
+    bodies
 }
 
 /// 命令入口使用的完整版本：解析已配置知识库根与审核目录后暂存。
@@ -220,6 +279,7 @@ fn build_payload(
     section_no: u32,
     version: u64,
     source_rel: &str,
+    date: &str,
     paragraphs: &[String],
     vault_root: &Path,
 ) -> serde_json::Value {
@@ -233,7 +293,7 @@ fn build_payload(
         let stem = safe_file_stem(&title);
         let relative_path = format!("知识库/概念/{stem}.md");
         let content = format!(
-            "---\ntags: [{EXAMPLE_TAG}]\nsources: [{source_rel}]\n---\n{paragraph}"
+            "---\ntags: [{EXAMPLE_TAG}]\nsources: [{source_rel}]\ndate: {date}\n---\n{paragraph}"
         );
         index_lines.push(format!(
             "- [{title}](概念/{stem}.md) | 标签：{EXAMPLE_TAG} | 来源：{source_rel}"
@@ -424,7 +484,7 @@ mod tests {
             "{}\n\n{}含机密信息，整段应跳过。\n\n{}",
             paragraph(MIN_EXAMPLE_CHARS),
             paragraph(MIN_EXAMPLE_CHARS),
-            paragraph(MIN_EXAMPLE_CHARS)
+            "例".repeat(MIN_EXAMPLE_CHARS)
         );
         let confirmed = confirmed_section(&work.join("work"), &body);
         let report = stage_section_text(
@@ -445,9 +505,26 @@ mod tests {
         let item = listing.items.remove(0);
         assert_eq!(item.status, "pending");
         assert_eq!(item.card_count, 2);
+        assert!(item.cards.iter().all(|card| card.content.contains("\ndate: ")), "{item:?}");
         let source = report.source_path.expect("应返回来源路径");
         let source_text = fs::read_to_string(vault.join(&source)).unwrap();
         assert!(!source_text.contains("机密"));
+
+        // 同一正文换一个版本号再次确认时，不重复创建来源文件与待审核卡片。
+        let again = stage_section_text(
+            &vault,
+            &review_dir,
+            &policy,
+            480,
+            &confirmed.writing_id,
+            confirmed.section_no,
+            confirmed.version + 1,
+            &confirmed.content,
+        )
+        .unwrap();
+        assert_eq!(again.staged_cards, 0);
+        assert_eq!(again.skipped_duplicate, 2);
+        assert_eq!(knowledge_review::list(&review_dir).items.len(), 1);
         let _ = fs::remove_dir_all(&work);
     }
 

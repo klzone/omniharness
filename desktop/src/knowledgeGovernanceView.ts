@@ -84,11 +84,18 @@ function reviewManual(item: KnowledgeReviewItem): ManualItem {
     ? target
     : item.source_paths[0] || item.cards[0]?.relative_path || item.id;
   const cardTitle = item.cards[0]?.title || item.id;
+  const sourceName = (path: string) => path.split("/").pop() || path;
+  const sourceSummary =
+    item.source_paths.length === 0
+      ? "来源未标"
+      : item.source_paths.length === 1
+        ? `来源 ${sourceName(item.source_paths[0])}`
+        : `来源 ${sourceName(item.source_paths[0])} 等 ${item.source_paths.length} 份`;
   const reason = consolidation
     ? operations[0]?.reason || `整合操作 ${operations.length} 项待确认`
     : item.rejected_cards.length > 0
-      ? `${item.card_count} 张卡，另有 ${item.rejected_cards.length} 张未通过宿主校验`
-      : `${item.card_count} 张卡等待确认`;
+      ? `${item.card_count} 张卡等待确认 · ${sourceSummary}，另有 ${item.rejected_cards.length} 张未通过宿主校验`
+      : `${item.card_count} 张卡等待确认 · ${sourceSummary}`;
   const detail = consolidation
     ? operations
         .map((operation) => `${operation.op || "操作"} ${operation.target}（${operation.risk}）`)

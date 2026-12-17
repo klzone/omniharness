@@ -203,6 +203,14 @@ export interface KnowledgeIngestInit {
 export interface KnowledgeIngestPrepareFile {
   relative_path: string;
   chars: number;
+  modified?: number | null;
+}
+
+export interface KnowledgeIngestCandidate {
+  relative_path: string;
+  status: "selected" | "queued" | "pending_review" | string;
+  modified: number | null;
+  bytes: number;
 }
 
 export interface KnowledgeIngestPrepare {
@@ -213,6 +221,12 @@ export interface KnowledgeIngestPrepare {
   index_path: string;
   /** S5 补充三：已 approve 且哈希未变、已从 raw/ 批次排除的数量。 */
   skipped_processed: number;
+  /** 已在待审核批次中、本次不重复选入的材料数量。 */
+  skipped_pending: number;
+  /** 每批最多材料份数。 */
+  batch_limit: number;
+  /** 全部可读候选（selected / queued / pending_review），按新→旧。 */
+  candidates: KnowledgeIngestCandidate[];
 }
 
 export interface KnowledgeIngestApplyReport {
