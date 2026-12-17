@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 
 import { shell } from "../api";
 import { Icon } from "../components/Icon";
@@ -90,6 +90,10 @@ export function KnowledgeGovernance({
   const [autoOpen, setAutoOpen] = useState(true);
   const [batchSelected, setBatchSelected] = useState<string[]>([]);
   const [batchDetailOpen, setBatchDetailOpen] = useState(false);
+  const manualQueueRef = useRef<HTMLElement | null>(null);
+  const detailRef = useRef<HTMLDivElement | null>(null);
+  const viewableRef = useRef<HTMLElement | null>(null);
+  const autoRef = useRef<HTMLElement | null>(null);
 
   const manual = work.manual;
   const selected = manual.find((item) => item.id === selectedKey) ?? null;
@@ -277,7 +281,15 @@ export function KnowledgeGovernance({
         ) : null}
 
         <div className="mt-3 grid grid-cols-1 gap-2 md:grid-cols-3" data-testid="governance-counts">
-          <div className="flex items-center gap-2.5 rounded-xl bg-[color:var(--od-neu-surface)] px-3 py-2.5 shadow-[var(--od-neu-raise-1)]">
+          <button
+            type="button"
+            onClick={() => {
+              if (manual[0]) setSelectedKey(manual[0].id);
+              manualQueueRef.current?.scrollIntoView({ behavior: "smooth", block: "nearest" });
+            }}
+            className="flex items-center gap-2.5 rounded-xl bg-[color:var(--od-neu-surface)] px-3 py-2.5 text-left shadow-[var(--od-neu-raise-1)] transition-colors hover:bg-[color:var(--od-neu-sunken)]/70"
+            data-testid="governance-count-manual-card"
+          >
             <span className="flex h-7 min-w-7 items-center justify-center rounded-full bg-amber-100 px-2 mono text-[11px] font-semibold text-amber-800" data-testid="governance-count-manual">
               {manual.length}
             </span>
@@ -285,8 +297,16 @@ export function KnowledgeGovernance({
               <span className="block text-[11.5px] font-semibold text-[color:var(--od-neu-ink)]">必须人工</span>
               <span className="block truncate text-[9.5px] text-[color:var(--od-neu-ink-3)]">审核、冲突与失败批次</span>
             </span>
-          </div>
-          <div className="flex items-center gap-2.5 rounded-xl bg-[color:var(--od-neu-surface)] px-3 py-2.5 shadow-[var(--od-neu-raise-1)]">
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setViewableOpen(true);
+              viewableRef.current?.scrollIntoView({ behavior: "smooth", block: "nearest" });
+            }}
+            className="flex items-center gap-2.5 rounded-xl bg-[color:var(--od-neu-surface)] px-3 py-2.5 text-left shadow-[var(--od-neu-raise-1)] transition-colors hover:bg-[color:var(--od-neu-sunken)]/70"
+            data-testid="governance-count-viewable-card"
+          >
             <span className="mono text-[13px] text-[color:var(--od-neu-ink-3)]" data-testid="governance-count-viewable">
               {work.viewable.length}
             </span>
@@ -294,8 +314,16 @@ export function KnowledgeGovernance({
               <span className="block text-[11.5px] text-[color:var(--od-neu-ink)]">可查看无需处理</span>
               <span className="block truncate text-[9.5px] text-[color:var(--od-neu-ink-3)]">信息展示 ≠ 待办</span>
             </span>
-          </div>
-          <div className="flex items-center gap-2.5 rounded-xl bg-[color:var(--od-neu-surface)] px-3 py-2.5 shadow-[var(--od-neu-raise-1)]">
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setAutoOpen(true);
+              autoRef.current?.scrollIntoView({ behavior: "smooth", block: "nearest" });
+            }}
+            className="flex items-center gap-2.5 rounded-xl bg-[color:var(--od-neu-surface)] px-3 py-2.5 text-left shadow-[var(--od-neu-raise-1)] transition-colors hover:bg-[color:var(--od-neu-sunken)]/70"
+            data-testid="governance-count-auto-card"
+          >
             <span className="mono text-[13px] text-[color:var(--od-neu-ink-3)]" data-testid="governance-count-auto">
               {work.auto.length}
             </span>
@@ -303,7 +331,7 @@ export function KnowledgeGovernance({
               <span className="block text-[11.5px] text-[color:var(--od-neu-ink)]">系统已自动处理</span>
               <span className="block truncate text-[9.5px] text-[color:var(--od-neu-ink-3)]">写入与治理记录，只读</span>
             </span>
-          </div>
+          </button>
         </div>
       </header>
 
@@ -335,10 +363,11 @@ export function KnowledgeGovernance({
       ) : null}
 
       <div className="mt-2.5 grid gap-2.5 lg:h-[min(62vh,560px)] lg:grid-cols-[minmax(280px,360px)_minmax(0,1fr)]">
-        <aside className="flex min-h-0 flex-col overflow-hidden rounded-[20px] bg-[color:var(--od-neu-surface)] shadow-[var(--od-neu-raise-1)]" data-testid="governance-manual-queue">
+        <aside ref={manualQueueRef} className="flex min-h-0 flex-col overflow-hidden rounded-[20px] bg-[color:var(--od-neu-surface)] shadow-[var(--od-neu-raise-1)]" data-testid="governance-manual-queue">
           <div className="flex items-baseline gap-2 border-b border-[color:var(--od-neu-line)] px-3.5 py-2.5">
             <h3 className="text-[12px] font-semibold text-[color:var(--od-neu-ink)]">必须人工</h3>
             <span className="mono text-[9.5px] text-[color:var(--od-neu-ink-3)]">严重 → 冲突 → 失败 → 常规</span>
+            <span className="hidden text-[9.5px] text-[color:var(--od-neu-ink-3)] sm:inline">点击条目查看详情</span>
             <span className="ml-auto mono text-[10px] text-amber-800">{manual.length}</span>
           </div>
           {manual.length === 0 ? (
@@ -374,7 +403,12 @@ export function KnowledgeGovernance({
                     <button
                       type="button"
                       className="min-w-0 flex-1 px-3 py-2.5 text-left"
-                      onClick={() => setSelectedKey(item.id)}
+                      onClick={() => {
+                        setSelectedKey(item.id);
+                        window.requestAnimationFrame(() => {
+                          detailRef.current?.scrollIntoView({ behavior: "smooth", block: "nearest" });
+                        });
+                      }}
                       aria-current={active ? "true" : undefined}
                       data-testid="governance-item"
                       data-id={item.id}
@@ -406,7 +440,7 @@ export function KnowledgeGovernance({
           )}
         </aside>
 
-        <div className="flex min-h-0 flex-col overflow-hidden rounded-[20px] bg-[color:var(--od-neu-surface)] shadow-[var(--od-neu-raise-1)]" data-testid="governance-detail">
+        <div ref={detailRef} className="flex min-h-0 flex-col overflow-hidden rounded-[20px] bg-[color:var(--od-neu-surface)] shadow-[var(--od-neu-raise-1)]" data-testid="governance-detail">
           {selected ? (
             <>
               <div className="flex-none border-b border-[color:var(--od-neu-line)] px-4 py-3">
@@ -688,7 +722,7 @@ export function KnowledgeGovernance({
         </div>
       </div>
 
-      <section className="mt-2.5 rounded-[20px] bg-[color:var(--od-neu-surface)] shadow-[var(--od-neu-raise-1)]" data-testid="governance-viewable">
+      <section ref={viewableRef} className="mt-2.5 rounded-[20px] bg-[color:var(--od-neu-surface)] shadow-[var(--od-neu-raise-1)]" data-testid="governance-viewable">
         <button
           type="button"
           className="flex w-full items-center gap-2 px-3.5 py-2.5 text-left"
@@ -744,7 +778,7 @@ export function KnowledgeGovernance({
         ) : null}
       </section>
 
-      <section className="mt-2 rounded-[20px] bg-[color:var(--od-neu-surface)] shadow-[var(--od-neu-raise-1)]" data-testid="governance-auto">
+      <section ref={autoRef} className="mt-2 rounded-[20px] bg-[color:var(--od-neu-surface)] shadow-[var(--od-neu-raise-1)]" data-testid="governance-auto">
         <button
           type="button"
           className="flex w-full items-center gap-2 px-3.5 py-2.5 text-left"

@@ -19,7 +19,7 @@ import type {
   WikiConsolidationFailureSummary,
   WikiHistoryEntry,
 } from "../types";
-import { buildHistoryTimeline, type HistoryTimelineRow } from "../knowledgeWikiView";
+import { buildHistoryTimeline } from "../knowledgeWikiView";
 import { ConfirmDialog } from "./ConfirmDialog";
 import { KnowledgeGraphView } from "./KnowledgeGraphView";
 import { KnowledgeIngestPanel } from "./KnowledgeIngestPanel";
@@ -803,37 +803,6 @@ export function KnowledgeVaultPage({
     });
   };
 
-  /** 回到新建表单：始终从页面头部可达，不必先清空当前选择。 */
-  const openNewForm = () => {
-    loadSeq.current += 1;
-    setDrawerOpen(false);
-    setSelectedPath(null);
-    setNote(null);
-    setParsed(null);
-    updateDraft("");
-    setNoteBusy(false);
-    setNoteError(null);
-    setSaveMessage(null);
-    setSaveError(null);
-    setConflict(null);
-    setMode("edit");
-    setFocus(null);
-    setFocusNotice(null);
-  };
-
-  const startNew = () => {
-    if (dirty) {
-      setConfirm({
-        title: "新建笔记？",
-        description: "当前笔记有未保存的修改。新建会丢弃这些修改，但不会改动磁盘文件。",
-        confirmLabel: "新建并丢弃",
-        action: openNewForm,
-      });
-      return;
-    }
-    openNewForm();
-  };
-
   const saveNote = async () => {
     if (!note || !dirty || saveBusy) return;
     const editingPath = note.relative_path;
@@ -973,52 +942,6 @@ export function KnowledgeVaultPage({
     await loadHistory(selectedPath);
   };
 
-  /**
-   * Explorer 演进视图的回滚入口。确认框仍由本页统一渲染；成功后的扫描、
-   * 索引刷新与当前笔记重读在这里完成，时间线刷新交给调用方。
-   */
-  const requestEvolutionRollback = useCallback(
-    (
-      relativePath: string,
-      row: HistoryTimelineRow,
-      handlers: { onDone: (message: string) => void; onCancel: () => void },
-    ) => {
-      setConfirm({
-        title: `回滚到 ${row.shortSha}？`,
-        description:
-          `将 ${relativePath} 恢复为这次操作后的历史版本 ${row.shortSha}。` +
-          `${row.diffSummary ? `变更摘要：${row.diffSummary}。` : ""}` +
-          "当前内容会先存档为历史快照，回滚后刷新扫描与索引。" +
-          (dirty && relativePath === selectedPath
-            ? " 当前未保存草稿会丢弃，磁盘上的当前版本不会丢失。"
-            : ""),
-        confirmLabel: "回滚到此版本",
-        onCancel: handlers.onCancel,
-        action: () => {
-          void (async () => {
-            try {
-              const result = await shell.wikiRollback(relativePath, row.targetSha);
-              await Promise.all([loadScan(), rebuildIndex()]);
-              // 用户可能在回滚请求期间切走：只重读仍然选中的那篇，避免把选择拉回去。
-              if (relativePath === selectedPathRef.current) {
-                await loadNote(relativePath, { force: true });
-              }
-              const indexText = result.index_refreshed
-                ? result.index_issue
-                  ? `索引刷新警告：${result.index_issue}`
-                  : "索引已刷新"
-                : "索引刷新失败，请手动重建";
-              handlers.onDone(`已回滚 ${result.path} 到 ${row.shortSha}；${indexText}。`);
-            } catch (error) {
-              handlers.onDone(`回滚失败：${errText(error)}`);
-            }
-          })();
-        },
-      });
-    },
-    [dirty, selectedPath, loadScan, rebuildIndex, loadNote],
-  );
-
   const historyTimeline = useMemo(
     () => buildHistoryTimeline(history, note?.sha256 ?? ""),
     [history, note?.sha256],
@@ -1104,7 +1027,7 @@ export function KnowledgeVaultPage({
               key={item.id}
               type="button"
               className={
-                "flex w-11 flex-col items-center gap-0.5 rounded-lg px-1 py-2 text-[9.5px] transition-colors " +
+                "flex w-11 flex-col items-center gap-0.5 rounded-md px-1 py-2 text-[11px] transition-colors " +
                 (active
                   ? "bg-[color:var(--od-neu-accent-soft)] text-[color:var(--od-neu-accent-ink)]"
                   : "text-[color:var(--od-neu-ink-3)] hover:text-primary")
@@ -1178,22 +1101,6 @@ export function KnowledgeVaultPage({
                 }}
               />
             ) : null}
-            {hubPage === "explorer" ? (
-              <button
-                className="rounded-lg px-2.5 py-1.5 text-[11.5px] text-on-surface-variant hover:text-primary disabled:opacity-45"
-                onClick={startNew}
-                disabled={!status?.configured || !!status?.error}
-                data-testid="vault-new-start"
-              >
-                新建笔记
-              </button>
-            ) : null}
-            <button
-              className="rounded-lg px-2.5 py-1.5 text-[11.5px] text-on-surface-variant hover:text-primary"
-              onClick={onOpenSettings}
-            >
-              设置
-            </button>
           </div>
         </div>
         <div className="mt-2 flex gap-1 md:hidden" role="tablist" aria-label="知识库页面">
@@ -1537,8 +1444,6 @@ export function KnowledgeVaultPage({
             index={index}
             indexBusy={indexBusy}
             indexError={indexError}
-            audit={audit}
-            auditError={auditError}
             selectedPath={selectedPath}
             note={note}
             noteError={noteError}
@@ -1562,7 +1467,6 @@ export function KnowledgeVaultPage({
             onNewNotePathChange={setNewPath}
             onNewNoteContentChange={setNewContent}
             onCreateNote={() => void createNote()}
-            onRollbackVersion={requestEvolutionRollback}
           />
         )
       ) : (

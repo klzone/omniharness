@@ -5,13 +5,10 @@ import { Icon } from "../components/Icon";
 import {
   EXPLORER_WIKI_TYPE_LABELS,
   EXPLORER_WIKI_TYPES,
-  coverageFor,
   groupByDirectory,
   type ExplorerDirectoryNode,
-  type TopicCoverage,
 } from "../knowledgeExplorerData";
 import type {
-  KnowledgeAuditReport,
   KnowledgeVaultFile,
   KnowledgeVaultIndex,
   KnowledgeVaultIndexNote,
@@ -20,12 +17,10 @@ import type {
   KnowledgeVaultSearchHit,
   KnowledgeVaultSearchResponse,
 } from "../types";
-import type { HistoryTimelineRow } from "../knowledgeWikiView";
 import { KnowledgeAssociationView } from "./KnowledgeAssociationView";
-import { KnowledgeEvolutionView } from "./KnowledgeEvolutionView";
 import { rawFiles, wikiNotes } from "./knowledgeHub";
 
-export type ExplorerView = "systems" | "association" | "coverage" | "evolution";
+export type ExplorerView = "systems" | "association";
 
 type SearchSnapshot = {
   keyword: string;
@@ -34,15 +29,6 @@ type SearchSnapshot = {
   propertyKey: string;
   propertyValue: string;
   wikiType: string;
-};
-
-const TYPE_COLORS: Record<string, string> = {
-  topic: "#64748b",
-  entity: "#0ea5e9",
-  method: "#8b5cf6",
-  case: "#f59e0b",
-  question: "#ef4444",
-  concept: "#10b981",
 };
 
 function wikiTypeFromPath(relativePath: string): string {
@@ -85,21 +71,6 @@ function formatModified(modified: number | null): string {
   )}:${pad(date.getMinutes())}`;
 }
 
-function topicMatches(path: string, prefix: string): boolean {
-  return path === prefix || path === `${prefix}.md` || path.startsWith(`${prefix}/`);
-}
-
-function uniquePaths(values: string[]): string[] {
-  const out: string[] = [];
-  const seen = new Set<string>();
-  for (const value of values) {
-    if (!value || seen.has(value)) continue;
-    seen.add(value);
-    out.push(value);
-  }
-  return out;
-}
-
 function EmptyState({
   title,
   detail,
@@ -137,7 +108,7 @@ function WikiTypeBadge({ kind }: { kind: string }) {
   const label = EXPLORER_WIKI_TYPE_LABELS[kind];
   if (!label) return null;
   return (
-    <span className="ml-1.5 inline-flex rounded bg-surface-container-low px-1 py-px align-middle mono text-[9px] font-normal text-primary">
+    <span className="ml-1.5 inline-flex rounded-md border border-outline-variant/50 bg-surface-container-low px-1.5 py-0.5 align-middle mono text-[10px] font-normal text-primary">
       {label}
     </span>
   );
@@ -161,21 +132,21 @@ function DirectoryBranch({
   onSelect: (path: string) => void;
 }) {
   const open = expanded.includes(node.path);
-  const hasChildren = node.children.length > 0;
+  const hasEntries = node.children.length > 0 || node.files.length > 0;
   return (
-    <div role="treeitem" aria-expanded={hasChildren ? open : undefined}>
+    <div role="treeitem" aria-expanded={hasEntries ? open : undefined}>
       <div
         className="group flex items-start gap-1 rounded-lg pr-1 hover:bg-[color:var(--od-neu-surface-high)]"
         style={{ paddingLeft: `${8 + depth * 14}px` }}
       >
-        {hasChildren ? (
+        {hasEntries ? (
           <button
             type="button"
-            className="mt-1.5 flex h-4 w-4 flex-none items-center justify-center rounded text-[color:var(--od-neu-ink-3)] hover:text-primary"
+            className="mt-1.5 flex h-4 w-4 flex-none items-center justify-center rounded-md text-[color:var(--od-neu-ink-3)] hover:text-primary"
             aria-label={open ? `收起 ${node.name}` : `展开 ${node.name}`}
             onClick={() => onToggle(node.path)}
           >
-            <Icon name={open ? "chevron-down" : "arrow-right"} className="h-3 w-3" />
+            <Icon name={open ? "chevron-down" : "arrow-right"} className="h-3.5 w-3.5" />
           </button>
         ) : (
           <span className="mt-1.5 h-4 w-4 flex-none" />
@@ -183,20 +154,20 @@ function DirectoryBranch({
         <button
           type="button"
           className="min-w-0 flex-1 py-1.5 text-left"
-          onClick={() => hasChildren && onToggle(node.path)}
+          onClick={() => hasEntries && onToggle(node.path)}
           title={node.path}
         >
           <span className="flex items-baseline gap-2">
-            <span className="truncate text-[11.5px] font-semibold text-[color:var(--od-neu-ink)]">
+            <span className="truncate text-[13px] font-semibold text-[color:var(--od-neu-ink)]">
               {node.name}
             </span>
-            <span className="mono flex-none text-[9.5px] text-[color:var(--od-neu-ink-3)]">
+            <span className="mono flex-none text-[10.5px] text-[color:var(--od-neu-ink-3)]">
               {node.fileCount}
             </span>
           </span>
         </button>
       </div>
-      {open || !hasChildren ? (
+      {open ? (
         <>
           {node.files.map((file) => {
             const kind = typeForPath(file.relative_path);
@@ -216,106 +187,29 @@ function DirectoryBranch({
                 data-testid="explorer-note-item"
                 data-path={file.relative_path}
               >
-                <span className="min-w-0 flex-1 text-[11.5px] break-words">
+                <span className="min-w-0 flex-1 text-[13px] break-words">
                   {file.file_name}
                   <WikiTypeBadge kind={kind} />
                 </span>
-                <span className="mono flex-none text-[9px] text-outline">{formatBytes(file.bytes)}</span>
+                <span className="mono flex-none text-[10px] text-outline">{formatBytes(file.bytes)}</span>
               </button>
             );
           })}
-          {open
-            ? node.children.map((child) => (
-                <DirectoryBranch
-                  key={child.path}
-                  node={child}
-                  depth={depth + 1}
-                  expanded={expanded}
-                  selectedPath={selectedPath}
-                  typeForPath={typeForPath}
-                  onToggle={onToggle}
-                  onSelect={onSelect}
-                />
-              ))
-            : null}
+          {node.children.map((child) => (
+            <DirectoryBranch
+              key={child.path}
+              node={child}
+              depth={depth + 1}
+              expanded={expanded}
+              selectedPath={selectedPath}
+              typeForPath={typeForPath}
+              onToggle={onToggle}
+              onSelect={onSelect}
+            />
+          ))}
         </>
       ) : null}
     </div>
-  );
-}
-
-function CoverageRow({
-  row,
-  maxNotes,
-  auditAvailable,
-  onOpen,
-}: {
-  row: TopicCoverage;
-  maxNotes: number;
-  auditAvailable: boolean;
-  onOpen: () => void;
-}) {
-  const entries = EXPLORER_WIKI_TYPES.map((kind) => [kind, row.typeCounts[kind] ?? 0] as const);
-  const total = entries.reduce((sum, [, count]) => sum + count, 0);
-  const extra = Object.entries(row.typeCounts)
-    .filter(([kind]) => !(EXPLORER_WIKI_TYPES as readonly string[]).includes(kind))
-    .map(([kind, count]) => [kind, count] as const);
-  const all = [...entries, ...extra];
-  return (
-    <button
-      type="button"
-      className="w-full rounded-xl border border-white/80 bg-white/70 px-3 py-2.5 text-left hover:border-primary/40 hover:bg-white"
-      onClick={onOpen}
-      data-testid="explorer-coverage-row"
-      data-path={row.path}
-    >
-      <div className="flex flex-wrap items-baseline gap-2">
-        <span className="text-[12px] font-semibold text-on-surface">{row.title}</span>
-        <span className="mono text-[9.5px] text-outline break-all">{row.path}</span>
-        <span className="ml-auto mono text-[9.5px] text-on-surface-variant">{row.noteCount} 篇</span>
-      </div>
-      <div className="mt-1.5 flex h-2.5 w-full overflow-hidden rounded-full bg-surface-container">
-        {total > 0 ? (
-          <div
-            className="flex h-full rounded-full overflow-hidden"
-            style={{ width: `${Math.max(6, (row.noteCount / maxNotes) * 100)}%` }}
-          >
-            {all.map(([kind, count]) =>
-              count > 0 ? (
-                <span
-                  key={kind}
-                  className="h-full"
-                  style={{ width: `${(count / total) * 100}%`, backgroundColor: TYPE_COLORS[kind] ?? "#94a3b8" }}
-                  title={`${typeLabel(kind)} ${count}`}
-                />
-              ) : null,
-            )}
-          </div>
-        ) : null}
-      </div>
-      <div className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1">
-        {all.map(([kind, count]) => (
-          <span key={kind} className="inline-flex items-center gap-1 text-[10px] text-on-surface-variant">
-            <span
-              className="h-1.5 w-1.5 rounded-full"
-              style={{ backgroundColor: TYPE_COLORS[kind] ?? "#94a3b8" }}
-              aria-hidden="true"
-            />
-            {typeLabel(kind)} <span className="mono text-outline">{count}</span>
-          </span>
-        ))}
-        <span className="ml-auto flex flex-wrap gap-2 mono text-[9.5px]">
-          <span className={row.orphan > 0 ? "text-amber-800" : "text-outline"}>孤立 {row.orphan}</span>
-          <span className={row.noSource > 0 ? "text-amber-800" : "text-outline"}>无来源 {row.noSource}</span>
-          <span className={row.brokenLink > 0 ? "text-error" : "text-outline"}>
-            断链 {auditAvailable ? row.brokenLink : "—"}
-          </span>
-          <span className={row.ambiguousLink > 0 ? "text-error" : "text-outline"}>
-            歧义 {auditAvailable ? row.ambiguousLink : "—"}
-          </span>
-        </span>
-      </div>
-    </button>
   );
 }
 
@@ -326,8 +220,6 @@ export function KnowledgeExplorer({
   index,
   indexBusy,
   indexError,
-  audit,
-  auditError,
   selectedPath,
   note,
   noteError,
@@ -346,7 +238,6 @@ export function KnowledgeExplorer({
   onNewNotePathChange,
   onNewNoteContentChange,
   onCreateNote,
-  onRollbackVersion,
 }: {
   scan: KnowledgeVaultScan | null;
   scanBusy: boolean;
@@ -354,8 +245,6 @@ export function KnowledgeExplorer({
   index: KnowledgeVaultIndex | null;
   indexBusy: boolean;
   indexError: string | null;
-  audit: KnowledgeAuditReport | null;
-  auditError: string | null;
   selectedPath: string | null;
   note: KnowledgeVaultNote | null;
   noteError: string | null;
@@ -374,14 +263,8 @@ export function KnowledgeExplorer({
   onNewNotePathChange: (value: string) => void;
   onNewNoteContentChange: (value: string) => void;
   onCreateNote: () => void;
-  onRollbackVersion: (
-    relativePath: string,
-    row: HistoryTimelineRow,
-    handlers: { onDone: (message: string) => void; onCancel: () => void },
-  ) => void;
 }) {
   const [view, setView] = useState<ExplorerView>("systems");
-  const [selectedTopic, setSelectedTopic] = useState<string | null>(null);
   const [keyword, setKeyword] = useState("");
   const [tagFilter, setTagFilter] = useState("");
   const [wikiTypeFilter, setWikiTypeFilter] = useState("");
@@ -417,11 +300,10 @@ export function KnowledgeExplorer({
   const filteredFiles = useMemo(() => {
     return wikiFiles.filter((file) => {
       if (wikiTypeFilter && typeForPath(file.relative_path) !== wikiTypeFilter) return false;
-      if (selectedTopic && !topicMatches(file.relative_path, selectedTopic)) return false;
       return true;
     });
     // typeForPath depends on indexByPath; both source values are listed explicitly.
-  }, [wikiFiles, wikiTypeFilter, selectedTopic, indexByPath]);
+  }, [wikiFiles, wikiTypeFilter, indexByPath]);
 
   const tree = useMemo(() => groupByDirectory(filteredFiles), [filteredFiles]);
   const treeKey = tree.map((node) => node.path).join("|");
@@ -431,32 +313,7 @@ export function KnowledgeExplorer({
     setExpanded(
       tree.flatMap((node) => [node.path, ...node.children.map((child) => child.path)]),
     );
-  }, [treeKey, selectedTopic, wikiTypeFilter]);
-
-  const topicPaths = useMemo(() => {
-    if (!index) return [];
-    const values = index.notes
-      .filter((item) => (item.wiki_type || wikiTypeFromPath(item.relative_path)) === "topic")
-      .map((item) => item.relative_path.replace(/\.md$/i, ""));
-    return uniquePaths(values).sort((left, right) => left.localeCompare(right, "zh-CN"));
-  }, [index]);
-
-  const coverageRows = useMemo(
-    () => coverageFor(topicPaths, index, audit),
-    [topicPaths, index, audit],
-  );
-  const orphanNotes = useMemo(
-    () =>
-      (index?.notes ?? []).filter(
-        (item) =>
-          item.orphan &&
-          item.relative_path.startsWith("知识库/") &&
-          item.relative_path !== "知识库/索引.md" &&
-          !item.relative_path.startsWith("知识库/.history/"),
-      ),
-    [index],
-  );
-  const maxNotes = Math.max(1, ...coverageRows.map((row) => row.noteCount));
+  }, [treeKey, wikiTypeFilter]);
 
   const selectedFile = scan?.files.find((file) => file.relative_path === selectedPath) ?? null;
   const selectedIndexNote: KnowledgeVaultIndexNote | null =
@@ -526,7 +383,6 @@ export function KnowledgeExplorer({
     setWikiTypeFilter("");
     setPropertyKey("");
     setPropertyValue("");
-    setSelectedTopic(null);
     resetSearch();
   };
 
@@ -534,12 +390,6 @@ export function KnowledgeExplorer({
     setExpanded((current) =>
       current.includes(path) ? current.filter((item) => item !== path) : [...current, path],
     );
-  };
-
-  const openCoverageRow = (row: TopicCoverage) => {
-    resetSearch();
-    setSelectedTopic(row.path);
-    setView("systems");
   };
 
   const searchHits: KnowledgeVaultSearchHit[] = searchResult?.hits ?? [];
@@ -556,8 +406,6 @@ export function KnowledgeExplorer({
             [
               ["systems", "体系"],
               ["association", "关联"],
-              ["coverage", "覆盖"],
-              ["evolution", "演进"],
             ] as const
           ).map(([key, label]) => (
             <button
@@ -577,7 +425,7 @@ export function KnowledgeExplorer({
             </button>
           ))}
         </div>
-        <span className="rounded-full border border-outline-variant/60 bg-white/70 px-2.5 py-0.5 mono text-[10px] text-on-surface-variant">
+        <span className="rounded-md border border-outline-variant/60 bg-white/70 px-2.5 py-1 mono text-[10.5px] text-on-surface-variant">
           Wiki {wikiFiles.length} · raw/ {rawFileList.length}
         </span>
         {index ? (
@@ -622,7 +470,7 @@ export function KnowledgeExplorer({
             <section className="rounded-2xl border border-white/90 bg-white/80 p-3 flex min-h-[240px] flex-col xl:flex-1 xl:min-h-0">
               <div className="flex items-center gap-1.5">
                 <input
-                  className="min-w-0 flex-1 rounded-lg border border-outline-variant/50 bg-white px-2 py-1.5 text-[11px]"
+                  className="min-w-0 flex-1 rounded-md border border-outline-variant/50 bg-white px-2 py-1.5 text-[12.5px]"
                   value={keyword}
                   onChange={(event) => {
                     setKeyword(event.target.value);
@@ -637,7 +485,7 @@ export function KnowledgeExplorer({
                 />
                 <button
                   type="button"
-                  className="flex-none rounded-lg bg-primary px-2.5 py-1.5 text-[10.5px] text-on-primary disabled:opacity-45"
+                  className="flex-none rounded-md bg-primary px-2.5 py-1.5 text-[11.5px] text-on-primary disabled:opacity-45"
                   onClick={() => void runSearch()}
                   disabled={searchBusy}
                   data-testid="explorer-search-run"
@@ -647,7 +495,7 @@ export function KnowledgeExplorer({
               </div>
               <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
                 <input
-                  className="min-w-[90px] flex-1 rounded-lg border border-outline-variant/50 bg-white px-2 py-1 text-[10.5px]"
+                  className="min-w-[90px] flex-1 rounded-md border border-outline-variant/50 bg-white px-2 py-1 text-[11.5px]"
                   value={tagFilter}
                   onChange={(event) => {
                     setTagFilter(event.target.value);
@@ -661,7 +509,7 @@ export function KnowledgeExplorer({
                   data-testid="explorer-search-tags"
                 />
                 <select
-                  className="min-w-[94px] flex-none rounded-lg border border-outline-variant/50 bg-white px-1.5 py-1 text-[10.5px]"
+                  className="min-w-[94px] flex-none rounded-md border border-outline-variant/50 bg-white px-1.5 py-1 text-[11.5px]"
                   value={wikiTypeFilter}
                   onChange={(event) => {
                     setWikiTypeFilter(event.target.value);
@@ -679,16 +527,16 @@ export function KnowledgeExplorer({
                 </select>
                 <button
                   type="button"
-                  className="rounded px-1.5 py-1 text-[10px] text-outline hover:text-primary"
+                  className="rounded-md px-1.5 py-1 text-[11px] text-outline hover:text-primary"
                   onClick={() => setAdvancedOpen((open) => !open)}
                   aria-expanded={advancedOpen}
                 >
                   {advancedOpen ? "收起属性" : "属性"}
                 </button>
-                {keyword || tagFilter || wikiTypeFilter || propertyKey || selectedTopic ? (
+                {keyword || tagFilter || wikiTypeFilter || propertyKey ? (
                   <button
                     type="button"
-                    className="rounded px-1.5 py-1 text-[10px] text-outline hover:text-primary"
+                    className="rounded-md px-1.5 py-1 text-[11px] text-outline hover:text-primary"
                     onClick={clearFilters}
                     data-testid="explorer-search-clear"
                   >
@@ -699,7 +547,7 @@ export function KnowledgeExplorer({
               {advancedOpen ? (
                 <div className="mt-1.5 grid grid-cols-2 gap-1.5">
                   <input
-                    className="rounded-lg border border-outline-variant/50 bg-white px-2 py-1 mono text-[10px]"
+                    className="rounded-md border border-outline-variant/50 bg-white px-2 py-1 mono text-[11px]"
                     value={propertyKey}
                     onChange={(event) => {
                       setPropertyKey(event.target.value);
@@ -710,7 +558,7 @@ export function KnowledgeExplorer({
                     data-testid="explorer-search-property-key"
                   />
                   <input
-                    className="rounded-lg border border-outline-variant/50 bg-white px-2 py-1 text-[10px]"
+                    className="rounded-md border border-outline-variant/50 bg-white px-2 py-1 text-[11px]"
                     value={propertyValue}
                     onChange={(event) => {
                       setPropertyValue(event.target.value);
@@ -727,19 +575,6 @@ export function KnowledgeExplorer({
                 <p className="mt-1.5 rounded bg-error-container/50 px-2 py-1 text-[10.5px] text-error" role="alert">
                   检索失败：{searchError}
                 </p>
-              ) : null}
-
-              {selectedTopic ? (
-                <div className="mt-1.5 flex items-center gap-1.5 rounded-lg bg-primary/5 px-2 py-1">
-                  <span className="mono text-[9.5px] text-primary break-all">主题：{selectedTopic}</span>
-                  <button
-                    type="button"
-                    className="ml-auto flex-none text-[9.5px] text-outline hover:text-primary"
-                    onClick={() => setSelectedTopic(null)}
-                  >
-                    清除
-                  </button>
-                </div>
               ) : null}
 
               <div className="mt-2 flex-none border-t border-surface-variant/20 pt-1.5" />
@@ -847,13 +682,13 @@ export function KnowledgeExplorer({
 
             {rawFileList.length + attachments.length > 0 ? (
               <details className="flex-none rounded-2xl border border-white/90 bg-white/80 p-3">
-                <summary className="cursor-pointer text-[11.5px] font-semibold text-on-surface">
+                <summary className="cursor-pointer text-[12.5px] font-semibold text-on-surface">
                   raw/ 与附件 <span className="mono text-[9.5px] text-outline">{rawFileList.length + attachments.length}</span>
                 </summary>
                 <div className="mt-1.5 max-h-[24vh] space-y-0.5 overflow-y-auto">
                   {[...rawFileList, ...attachments].slice(0, 40).map((file) => (
                     <div key={file.relative_path} className="flex items-center gap-1.5 py-1">
-                      <span className="min-w-0 flex-1 mono text-[9.5px] text-on-surface-variant break-all">
+                      <span className="min-w-0 flex-1 mono text-[10.5px] text-on-surface-variant break-all">
                         {file.relative_path}
                         <span className="ml-1 text-outline">({formatBytes(file.bytes)})</span>
                       </span>
@@ -895,7 +730,7 @@ export function KnowledgeExplorer({
                     <WikiTypeBadge kind={selectedType} />
                   </h3>
                   {selectedIndexNote?.orphan ? (
-                    <span className="rounded-full bg-amber-100 px-2 py-0.5 text-[9.5px] text-amber-800">孤立页</span>
+                    <span className="rounded-md border border-amber-200 bg-amber-100 px-2 py-0.5 text-[10px] text-amber-800">孤立页</span>
                   ) : null}
                 </div>
                 <p className="mt-1 mono text-[9.5px] text-outline break-all">{selectedPath}</p>
@@ -935,7 +770,7 @@ export function KnowledgeExplorer({
                 {selectedIndexNote && selectedIndexNote.tags.length > 0 ? (
                   <div className="mt-3 flex flex-wrap gap-1">
                     {selectedIndexNote.tags.map((tag) => (
-                      <span key={tag} className="rounded-full bg-primary/10 px-2 py-0.5 text-[10px] text-primary">
+                      <span key={tag} className="rounded-md border border-primary/20 bg-primary/10 px-2 py-0.5 text-[11px] text-primary">
                         #{tag}
                       </span>
                     ))}
@@ -1020,7 +855,7 @@ export function KnowledgeExplorer({
             )}
           </section>
         </div>
-      ) : view === "association" ? (
+      ) : (
         <KnowledgeAssociationView
           index={index}
           selectedPath={selectedPath}
@@ -1030,92 +865,9 @@ export function KnowledgeExplorer({
           onGoSystems={() => setView("systems")}
           onOpenNote={(relativePath) => {
             setView("systems");
-            setSelectedTopic(null);
             onOpenDetail(relativePath);
           }}
         />
-      ) : view === "evolution" ? (
-        <KnowledgeEvolutionView
-          selectedPath={selectedPath}
-          note={note}
-          onOpenEntry={(relativePath) => onOpenDetail(relativePath)}
-          onRollbackVersion={onRollbackVersion}
-        />
-      ) : (
-        <section className="min-h-0 flex-1 overflow-y-auto rounded-[20px] border border-white/90 bg-white/80 p-4">
-          {!index ? (
-            indexBusy ? (
-              <p className="text-[11.5px] text-outline">正在构建关系索引…</p>
-            ) : (
-              <EmptyState
-                title="索引缺失"
-                detail="覆盖视图需要关系索引里的 wiki_type、orphan 与 sources。构建索引后按主题前缀汇总。"
-                actionLabel="构建关系索引"
-                onAction={onRebuildIndex}
-                busy={indexBusy}
-              />
-            )
-          ) : coverageRows.length === 0 ? (
-            <EmptyState
-              title="索引里没有主题页"
-              detail="覆盖视图按 知识库/主题/ 下的 topic 页生成主题行。当前索引没有可聚合的主题。"
-            />
-          ) : (
-            <div className="space-y-2" data-testid="explorer-coverage">
-              <div className="flex flex-wrap items-baseline gap-2 px-1">
-                <h3 className="text-[12.5px] font-semibold text-on-surface">主题覆盖</h3>
-                <span className="mono text-[9.5px] text-outline">{coverageRows.length} 个主题</span>
-                {auditError ? (
-                  <span className="text-[9.5px] text-amber-800" role="status">
-                    审计读取失败，断链与歧义显示为 —
-                  </span>
-                ) : null}
-              </div>
-              {coverageRows.map((row) => (
-                <CoverageRow
-                  key={row.path}
-                  row={row}
-                  maxNotes={maxNotes}
-                  auditAvailable={audit !== null}
-                  onOpen={() => openCoverageRow(row)}
-                />
-              ))}
-              {orphanNotes.length > 0 ? (
-                <div className="mt-3 border-t border-surface-variant/20 pt-2" data-testid="explorer-orphan-list">
-                  <h4 className="px-1 text-[11.5px] font-semibold text-on-surface">
-                    孤立笔记 <span className="mono text-[9.5px] text-outline">{orphanNotes.length}</span>
-                  </h4>
-                  <div className="mt-1 space-y-0.5">
-                    {orphanNotes.slice(0, 20).map((item) => (
-                      <button
-                        key={item.relative_path}
-                        type="button"
-                        className="flex w-full items-baseline gap-2 rounded-lg px-2 py-1 text-left hover:bg-surface-container-low"
-                        onClick={() => {
-                          setView("systems");
-                          setSelectedTopic(null);
-                          onOpenDetail(item.relative_path);
-                        }}
-                        data-testid="explorer-orphan-item"
-                        data-path={item.relative_path}
-                      >
-                        <span className="min-w-0 flex-1 mono text-[10px] text-primary break-all">
-                          {item.relative_path}
-                        </span>
-                        <span className="flex-none mono text-[9px] text-outline">
-                          {item.wiki_type ? typeLabel(item.wiki_type) : "未分类"}
-                        </span>
-                      </button>
-                    ))}
-                  </div>
-                  {orphanNotes.length > 20 ? (
-                    <p className="mt-1 px-1 text-[9.5px] text-outline">另有 {orphanNotes.length - 20} 篇未展开。</p>
-                  ) : null}
-                </div>
-              ) : null}
-            </div>
-          )}
-        </section>
       )}
     </div>
   );
