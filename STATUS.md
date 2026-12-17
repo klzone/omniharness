@@ -1,5 +1,29 @@
 # 执行状态
 
+## 任务提取重复字段解析修复（2026-12-17）
+
+- **根因（file fact）：** 提交 8f71ebbeca 为 RawCandidate.importance_reason 加了 serde alias = "importance_reason_note"。当模型同时输出 importance_reason 和 importance_reason_note 时，serde 将两个键映射到同一字段并报 duplicate field，整包被判为「不符合约定结构」，记录被标记为解析失败，正文不改动。
+- **修复（file fact）：** 移除 serde alias，改为在 parse_payload 反序列化前归一化 candidates 中的旧字段：仅存在 importance_reason_note 或规范字段为空时回填，两个字段同时存在且规范字段非空时保留 importance_reason；其他未知字段仍由 deny_unknown_fields 拒绝。
+- **验证（script，实际执行）：** cargo test --lib task_extract --offline -- --test-threads=1：54 passed / 0 failed（新增同时存在两字段、规范字段为空回退两个用例）；npx tauri build --bundles app 成功；新构建已替换 /Applications/OmniDesk.app，旧应用备份在 /tmp/OmniDesk-0.2.94-backup-20261217-225543.app。
+- **未验证：** 未在真实桌面窗口中用真实模型重新发起任务提取；失败记录允许重试，需重新打开 App 后复测。
+
+## 知识库重复卡清理与防复发（2026-12-17）
+
+- **清理（file fact）：** 知识库 34 → 31 张卡。`写作范例-w-1797163038-74487-1-第1章-v4-第1/2/3段.md` 与 v5 三张正文完全重复，已连同重复原文 `知识库/原文/w-1797163038-74487-1-第1章-v4.md` 软删除到 `知识库/.trash/2026-12-17-重复卡清理/`，并从 `索引.md` 移除对应 3 行；保留 v5 三张并补齐 `date: 2026-12-13`。重复旧待审核批次 `kr-1797439805-87671-3` 已按审核流程驳回并追加治理记录，保留内容更完整的 `kr-1797439883-87671-4` 为 pending（原记录备份在 `.trash`）。
+- **防复发（file fact）：** `knowledge_examples.rs` 生成卡片 frontmatter 写入 `date`，并在 `stage_section_text` 按正文归一化跳过已落库或待审核的同内容段落（`skipped_duplicate`），不再重复建源文件与卡；`knowledge_ingest::validate_payload` 拒绝正文与现有卡重复的新卡；`knowledge_review::stage` 拒绝正文与 pending 卡重复的批次；`vault_link.rs` 解析 Markdown `<...>` 目标时去掉尖括号，修复 `<raw/...>` 在关系图/链接列表显示未解析。
+- **验证（script，实际执行）：** `cargo test --lib --offline -- --test-threads=1` 1573 passed / 0 failed / 2 ignored；`cargo test --offline --test knowledge_ingest_e2e_143` 1 passed；`npm test` 214/214；`verify_knowledge_s5.py` 37/37；清理后复核：31 张卡全部有 date/tags、无同正文重复、索引 31 条卡链接 + 5 条 raw 链接全部可解析，pending 仅剩 `kr-1797439883-87671-4`。
+- **构建与本机安装（script）：** `npx tauri build --bundles app` 成功；旧 `/Applications/OmniDesk.app` 备份为 `/tmp/OmniDesk-0.2.90-backup-20261217-081548.app` 后替换为最终构建。
+- **未验证：** 未在真实 Tauri 窗口点击验证新卡生成流程；5 张来源为外部文章标题的 Hussain Ibarra 卡片与 1 张缺失来源的合成测试样例卡未改动（非重复卡，缺原始来源无法补齐）。
+
+## 知识库「整理材料」流程修复：队列可见、按新到旧、待审核去重（2026-12-17）
+
+- **依据（file fact）：** 用户反馈多次点「整理材料」仍反复确认，刚上传的 `raw/opencodex-openkodo-速度慢排查与修复.md` 一直未进入整理。核查真实数据：`库/inbox/写作范例/` 有 5 篇旧写作范例，`raw/` 新文件已准入并写入索引；审核目录已产生 5 条当日记录（其中 2 条 pending 重复批次），均来自同一批 inbox 文件。根因是 `select_ingest_notes` 固定 inbox 优先并截断 5 份，待审核材料未排除，界面也未展示队列和待审核数量。
+- **改动（file fact）：** `knowledge_ingest.rs` 将 inbox/ 与 raw/ 可读文本统一按修改时间新→旧选材，最多 5 份，返回本批/下一批/待审核候选与 `skipped_pending`；`commands/knowledge.rs` 从待审核记录收集来源并排除重复选入；`KnowledgeIngestPanel.tsx` 展示本批/下一批/待审核文件清单与数量，运行中禁用重复提交与关闭，完成后改为「关闭并去审核」；`KnowledgeVaultPage.tsx` 增加「去治理整理」按钮并修正「整理导入/整理材料」文案错误；`knowledgeGovernanceView.ts` 在审核列表项显示来源文件摘要。
+- **界面参考（MCP 只读检索）：** `screenshots-design-inspiration` 搜索 file upload batch queue review workflow。借鉴两点：队列直接显示本批/下一批/待审核的数量和文件名，让用户知道还需几步；阶段切换唯一主操作（整理中禁用、完成后引导审核），减少重复点击和确认。
+- **验证（script，实际执行）：** `cargo check --bins --offline` 0 warning；`cargo test --lib --offline -- --test-threads=1` 1570 passed / 0 failed / 2 ignored；`cargo test --offline --test knowledge_ingest_e2e_143` 1 passed；`npm run build` 通过；`npm test` 214/214；`python3 tests/verification/desktop/verify_knowledge_s5.py` 33/33。
+- **构建与本机安装（script）：** `npx tauri build --bundles app` 生成 `desktop/src-tauri/target/release/bundle/macos/OmniDesk.app`；旧 `/Applications/OmniDesk.app` 备份到 `/tmp/OmniDesk-0.2.90-backup-20261217-011045.app` 后替换为本构建（版本仍为 0.2.90）。既有 2 条 pending 审核记录未改动。
+- **未验证：** 未在真实 Tauri 窗口点击新弹窗流程；未用该 raw 文件实际运行模型整理（需用户在重新打开的 App 中验证）。
+
 ## 0.2.90：首页顶栏 DeepSeek 峰谷状态点简化（2026-12-16）
 
 - **改动（file fact）：** 顶栏状态改为一个无文字的小圆点，绿色表示 DeepSeek 官方闲时、橙色表示忙时；不使用模型/Provider/通道判断，也不再展示“按通道计费”文字。鼠标悬停或键盘聚焦显示官方时段、北京时间、下一时段倒计时和 50% 折扣说明。每 30 秒刷新，固定 `Asia/Shanghai`，保留 2026–2027 法定节假日表。

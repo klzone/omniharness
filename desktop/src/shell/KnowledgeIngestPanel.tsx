@@ -130,10 +130,10 @@ export function KnowledgeIngestPanel({
     }
     setBatchApproving(false);
     onApplied?.();
-    setMessage(
-      `已一键入库 ${okCount} 批待审核材料${failCount > 0 ? `（${failCount} 批未能通过，请在治理页查看）` : ""}。`,
-    );
-    void prepare();
+    const summary =
+      `已一键入库 ${okCount} 批待审核材料${failCount > 0 ? `（${failCount} 批未能通过，请在治理页查看）` : ""}。`;
+    await prepare();
+    setMessage(summary);
   };
 
   const run = async (runAllBatches = false) => {
@@ -164,10 +164,17 @@ export function KnowledgeIngestPanel({
           );
           return;
         }
-        const prep =
-          totalBatches === 0 && prepared
-            ? prepared
-            : await shell.knowledgeIngestPrepare();
+        let prep: KnowledgeIngestPrepare;
+        if (totalBatches === 0 && prepared) {
+          prep = prepared;
+        } else {
+          try {
+            prep = await shell.knowledgeIngestPrepare();
+          } catch (error) {
+            if (totalBatches > 0) break;
+            throw error;
+          }
+        }
         setPrepared(prep);
         if (prep.files.length === 0) {
           if (totalBatches === 0) {
@@ -348,7 +355,7 @@ export function KnowledgeIngestPanel({
           }
         }}
         className="inline-flex items-center gap-1 rounded-lg border border-outline-variant/60 px-3 py-1.5 text-[11.5px] text-on-surface-variant hover:border-primary hover:text-primary disabled:opacity-45"
-        data-hover-hint="让 AI 自动整理 raw/ 与 inbox/ 里的新资料并分类入库（默认免人工审阅，可随时撤销）"
+        data-hover-hint="让 AI 自动整理 raw/ 与 inbox/ 里的新资料并分类入库（默认免人工审阅，可随时停止）"
       >
         <Icon name="spark" className="w-[13px] h-[13px]" />
         <span>AI 整理入库</span>
@@ -366,7 +373,7 @@ export function KnowledgeIngestPanel({
                 </p>
                 <p className="text-[11px] text-outline">
                   {autoApprove
-                    ? `每批 ${batchLimit} 份自动连续整理并直接写入知识库，支持随时停止或撤销。`
+                    ? `每批 ${batchLimit} 份自动连续整理并直接写入知识库，支持随时停止。`
                     : `按修改时间从新到旧，每批最多 ${batchLimit} 份；待审核中的材料不会重复选入。`}
                 </p>
               </div>
@@ -423,7 +430,7 @@ export function KnowledgeIngestPanel({
               <span>
                 <strong>自动直接入库（免人工逐批审阅）</strong>
                 <span className="ml-1.5 text-outline">
-                  仍过红线与去重校验，入库后保留撤销快照
+                  仍过红线与去重校验，入库后会留审核记录
                 </span>
               </span>
             </label>

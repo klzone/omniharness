@@ -1342,7 +1342,7 @@ export function KnowledgeVaultPage({
                   setIngestOpenSignal((value) => value + 1);
                 }}
               >
-                去治理整理
+                去 AI 整理
               </button>
             </p>
             {rawUploadReport.admitted.slice(0, 5).map((file) => (
