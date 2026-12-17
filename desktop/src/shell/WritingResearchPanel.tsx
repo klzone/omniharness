@@ -246,16 +246,46 @@ export function WritingResearchPanel({
     const seenUrls = new Set<string>();
     const seenTitles = new Set<string>();
 
-    const settled = await Promise.all(
-      cleanQueries.map(async (query, queryIndex) => {
-        try {
-          const outcome = await shell.writingWebSearch({ query, max_results: 6 });
-          return { ok: true as const, query, queryIndex, items: outcome.items };
-        } catch (error) {
-          return { ok: false as const, query, queryIndex, error: errText(error) };
-        }
-      }),
-    );
+    // 并行顺手查一次本地知识库（零额外等待），让用户沉淀的个人知识优先浮现在来源列表顶部
+    const kbPromise = topic.trim().length >= 4
+      ? shell.knowledgeDeepQuery(topic.trim(), cleanQueries.slice(0, 3)).catch(() => null)
+      : Promise.resolve(null);
+
+    const [kbResult, settled] = await Promise.all([
+      kbPromise,
+      Promise.all(
+        cleanQueries.map(async (query, queryIndex) => {
+          try {
+            const outcome = await shell.writingWebSearch({ query, max_results: 6 });
+            return { ok: true as const, query, queryIndex, items: outcome.items };
+          } catch (error) {
+            return { ok: false as const, query, queryIndex, error: errText(error) };
+          }
+        }),
+      ),
+    ]);
+
+    if (kbResult && kbResult.hits.length > 0) {
+      kbResult.hits.slice(0, 5).forEach((hit, idx) => {
+        const normTitle = normKey(hit.title || hit.file_name);
+        if (normTitle) seenTitles.add(normTitle);
+        const already = adoptedTitles.has(normTitle);
+        collected.push({
+          key: "KB-" + hit.relative_path,
+          sourceId: "KB" + (idx + 1),
+          title: hit.title || hit.file_name,
+          url: "",
+          snippet: hit.content.slice(0, 260),
+          date: null,
+          query: "个人知识库",
+          selected: false,
+          adopted: already,
+          fullText: hit.content,
+          channel: "knowledge",
+          knowledgeId: hit.relative_path,
+        });
+      });
+    }
 
     for (const res of settled) {
       if (!res.ok) {

@@ -9,6 +9,16 @@ import {
 import { Icon } from "../components/Icon";
 
 const sleep = (ms: number) => new Promise((resolve) => window.setTimeout(resolve, ms));
+const AUTO_APPROVE_STORAGE_KEY = "omnidesk.kb.auto_approve";
+
+function readAutoApprovePref(): boolean {
+  try {
+    const raw = window.localStorage.getItem(AUTO_APPROVE_STORAGE_KEY);
+    return raw === null ? true : raw === "1";
+  } catch {
+    return true;
+  }
+}
 
 type Phase = "idle" | "preparing" | "running" | "applying" | "done" | "error";
 
@@ -43,8 +53,21 @@ export function KnowledgeIngestPanel({
   const [syncReport, setSyncReport] = useState<KnowledgeSyncReport | null>(null);
   const [syncing, setSyncing] = useState(false);
   const [confirmAll, setConfirmAll] = useState(false);
+  const [autoApprove, setAutoApprove] = useState<boolean>(readAutoApprovePref);
+  const [batchApproving, setBatchApproving] = useState(false);
+  const [autoCommittedCount, setAutoCommittedCount] = useState(0);
   const [message, setMessage] = useState("");
   const phaseRef = useRef<Phase>("idle");
+  const stopRef = useRef(false);
+
+  const toggleAutoApprove = (next: boolean) => {
+    setAutoApprove(next);
+    try {
+      window.localStorage.setItem(AUTO_APPROVE_STORAGE_KEY, next ? "1" : "0");
+    } catch {
+      // 忽略隐私模式存储限制
+    }
+  };
 
   const transition = (next: Phase) => {
     phaseRef.current = next;
@@ -91,71 +114,165 @@ export function KnowledgeIngestPanel({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [openSignal]);
 
-  const run = async () => {
+  const approveAllPending = async () => {
+    if (batchApproving || pendingReviewBatches.length === 0) return;
+    setBatchApproving(true);
+    setMessage(`正在一键通过并入库 ${pendingReviewBatches.length} 批待审核材料…`);
+    let okCount = 0;
+    let failCount = 0;
+    for (const batch of pendingReviewBatches) {
+      try {
+        await shell.knowledgeReviewDecide(batch.id, "approve");
+        okCount += 1;
+      } catch {
+        failCount += 1;
+      }
+    }
+    setBatchApproving(false);
+    onApplied?.();
+    setMessage(
+      `已一键入库 ${okCount} 批待审核材料${failCount > 0 ? `（${failCount} 批未能通过，请在治理页查看）` : ""}。`,
+    );
+    void prepare();
+  };
+
+  const run = async (runAllBatches = false) => {
     if (phaseRef.current !== "idle") return;
+    stopRef.current = false;
     transition("running");
     setStaged(null);
     setSyncReport(null);
     setConfirmAll(false);
+    setAutoCommittedCount(0);
     setMessage("正在准备整理任务…");
+    let totalBatches = 0;
+    let totalCards = 0;
+    let totalRejected = 0;
     try {
-      const prep = prepared ?? (await shell.knowledgeIngestPrepare());
-      if (prep.files.length === 0) {
-        throw new Error("当前没有可整理的材料。");
-      }
       const workspace = await shell.prepareWorkspaceDir();
       if (!workspace.ok || !workspace.workspace_dir) {
         throw new Error(workspace.error || "宿主未返回可用工作目录。");
       }
-      const receipt = await host.submitTask({
-        promptText: prep.prompt,
-        intent: "knowledge_ingest",
-        workspaceDir: workspace.workspace_dir,
-        // OD-ARCH-144：红线扫描只针对 inbox 原文；建卡规范本身含边界用词。
-        userInputText: prep.user_input_text,
-      });
-      let status = await host.taskStatus(receipt.omni_task_id);
-      // 真实材料可能让模型整理超过 3 分钟；这里不再按 180 秒误报「未完成」。
-      // 不自动取消任务；15 分钟仍非终态时如实提示，用户可关闭面板后稍后重试。
-      for (let i = 0; i < 900 && !TERMINAL_STATES.includes(status.status); i += 1) {
-        await sleep(1000);
-        status = await host.taskStatus(receipt.omni_task_id);
-        if (i % 10 === 0) {
-          setMessage(`模型正在整理 ${prep.files.length} 份材料…已等待 ${i + 1} 秒（不会自动取消）`);
+
+      while (true) {
+        if (stopRef.current) {
+          transition("done");
+          setMessage(
+            totalBatches > 0
+              ? `已停止。本次已自动入库 ${totalBatches} 批、共 ${totalCards} 张知识卡。`
+              : "已停止整理。",
+          );
+          return;
+        }
+        const prep =
+          totalBatches === 0 && prepared
+            ? prepared
+            : await shell.knowledgeIngestPrepare();
+        setPrepared(prep);
+        if (prep.files.length === 0) {
+          if (totalBatches === 0) {
+            throw new Error("当前没有可整理的新材料。");
+          }
+          break;
+        }
+        const batchNo = totalBatches + 1;
+        const remainingTotal = prep.candidates.filter(
+          (c) => c.status === "selected" || c.status === "queued",
+        ).length;
+        setMessage(
+          `第 ${batchNo} 批：AI 正在整理 ${prep.files.length} 份材料（队列剩余 ${remainingTotal} 份）…`,
+        );
+
+        const receipt = await host.submitTask({
+          promptText: prep.prompt,
+          intent: "knowledge_ingest",
+          workspaceDir: workspace.workspace_dir,
+          // OD-ARCH-144：红线扫描只针对 inbox 原文；建卡规范本身含边界用词。
+          userInputText: prep.user_input_text,
+        });
+        let status = await host.taskStatus(receipt.omni_task_id);
+        for (let tick = 1; tick <= 3600 && !TERMINAL_STATES.includes(status.status); tick += 1) {
+          await sleep(250);
+          if (stopRef.current) {
+            await host.cancelTask(receipt.omni_task_id, 5).catch(() => {});
+            break;
+          }
+          status = await host.taskStatus(receipt.omni_task_id);
+          if (tick % 40 === 0) {
+            setMessage(
+              `第 ${batchNo} 批：模型正在整理 ${prep.files.length} 份材料…已等待 ${tick / 4} 秒`,
+            );
+          }
+        }
+        if (stopRef.current) {
+          transition("done");
+          setMessage(
+            totalBatches > 0
+              ? `已停止。本次已自动入库 ${totalBatches} 批、共 ${totalCards} 张知识卡。`
+              : "已停止整理。",
+          );
+          return;
+        }
+        if (status.status !== "succeeded") {
+          throw new Error(
+            `第 ${batchNo} 批整理未完成：${status.status}${status.note ? " · " + status.note : ""}`,
+          );
+        }
+        const result = await host.taskResult(receipt.omni_task_id);
+        if (!result.content.trim()) {
+          throw new Error("模型没有返回整理结果。");
+        }
+        transition("applying");
+        setMessage(
+          autoApprove
+            ? `第 ${batchNo} 批：正在校验并直接写入知识库…`
+            : `第 ${batchNo} 批：正在校验并送入待审核队列…`,
+        );
+        const item = await shell.knowledgeReviewStage(
+          result.content,
+          prep.files.map((file) => file.relative_path),
+        );
+        if (autoApprove) {
+          await shell.knowledgeReviewDecide(item.id, "approve");
+          totalBatches += 1;
+          totalCards += item.card_count;
+          totalRejected += item.rejected_cards.length;
+          setAutoCommittedCount(totalCards);
+          onApplied?.();
+          if (!runAllBatches) {
+            setStaged(null);
+            break;
+          }
+          transition("running");
+        } else {
+          setStaged(item);
+          transition("done");
+          setMessage(
+            `已生成待审核项：${item.card_count} 张卡（尚未写入知识库）。` +
+              (item.rejected_cards.length > 0
+                ? `另有 ${item.rejected_cards.length} 张未通过校验已跳过。`
+                : "") +
+              "关闭本窗口后，在「治理」页点「通过并纳入」才会落盘。",
+          );
+          onApplied?.();
+          return;
         }
       }
-      if (status.status !== "succeeded") {
-        throw new Error(
-          `整理任务仍未完成：${status.status}${status.note ? " · " + status.note : ""}` +
-            (TERMINAL_STATES.includes(status.status)
-              ? ""
-              : "；已等待 900 秒，任务没有自动取消，可关闭面板后稍后再试。"),
-        );
-      }
-      const result = await host.taskResult(receipt.omni_task_id);
-      if (!result.content.trim()) {
-        throw new Error("模型没有返回整理结果。");
-      }
-      transition("applying");
-      setMessage("正在校验并送入待审核队列…");
-      // OD-KB-201 S3：apply 前必须先出审核卡；这里只暂存，不写知识库。
-      const item = await shell.knowledgeReviewStage(
-        result.content,
-        prep.files.map((file) => file.relative_path),
-      );
-      setStaged(item);
+
       transition("done");
       setMessage(
-        `已生成待审核项：${item.card_count} 张卡（尚未写入知识库）。` +
-          (item.rejected_cards.length > 0
-            ? `另有 ${item.rejected_cards.length} 张未通过校验已跳过。`
-            : "") +
-          "关闭本窗口后，在下方「必须人工」点「通过并纳入」才会落盘。",
+        `自动整理完成：共处理 ${totalBatches} 批，已直接入库 ${totalCards} 张知识卡` +
+          (totalRejected > 0 ? `（跳过重复/不合规 ${totalRejected} 张）` : "") +
+          "，AI 对话与写作可立即检索使用。",
       );
-      onApplied?.();
+      const refreshed = await shell.knowledgeIngestPrepare().catch(() => null);
+      if (refreshed) setPrepared(refreshed);
     } catch (e) {
       transition("error");
-      setMessage(String(e));
+      setMessage(
+        (totalBatches > 0 ? `已入库 ${totalBatches} 批（${totalCards} 张卡），后续中断：` : "") +
+          String(e),
+      );
     }
   };
 
@@ -205,10 +322,10 @@ export function KnowledgeIngestPanel({
           }
         }}
         className="inline-flex items-center gap-1 rounded-lg border border-outline-variant/60 px-3 py-1.5 text-[11.5px] text-on-surface-variant hover:border-primary hover:text-primary disabled:opacity-45"
-        data-hover-hint="把 inbox/ 与 raw/ 里的可读文本按新到旧整理成知识卡；未经审核不落盘"
+        data-hover-hint="让 AI 自动整理 raw/ 与 inbox/ 里的新资料并分类入库（默认免人工审阅，可随时撤销）"
       >
         <Icon name="spark" className="w-[13px] h-[13px]" />
-        <span>整理材料</span>
+        <span>AI 整理入库</span>
       </button>
       {open ? (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/20 p-4">
@@ -242,10 +359,21 @@ export function KnowledgeIngestPanel({
                 className="rounded-lg bg-amber-50/80 px-3 py-2 text-[10.5px] leading-relaxed text-amber-900"
                 data-testid="ingest-pending-notice"
               >
-                <p>
-                  已有 {pendingReviewBatches.length} 批待审核（{pendingPaths.length} 份材料，
-                  {pendingCards} 张卡）。这些材料不会重复进入本批；请先在下方「必须人工」逐批点「通过并纳入」。
-                </p>
+                <div className="flex flex-wrap items-center gap-2">
+                  <p className="min-w-0 flex-1">
+                    已有 {pendingReviewBatches.length} 批历史待审核（{pendingPaths.length} 份材料，
+                    {pendingCards} 张卡），不会重复整理。
+                  </p>
+                  <button
+                    type="button"
+                    disabled={batchApproving || busy}
+                    onClick={() => void approveAllPending()}
+                    className="shrink-0 rounded-full bg-primary px-2.5 py-0.5 text-[10.5px] text-on-primary disabled:opacity-50"
+                    data-testid="ingest-approve-all-pending"
+                  >
+                    {batchApproving ? "入库中…" : `一键全部入库（${pendingReviewBatches.length} 批）`}
+                  </button>
+                </div>
                 {pendingPaths.length > 0 ? (
                   <p className="mt-1 truncate mono text-[9.5px]" title={pendingPaths.join("、")}>
                     涉及：{pendingPaths.join("、")}
@@ -253,6 +381,22 @@ export function KnowledgeIngestPanel({
                 ) : null}
               </div>
             ) : null}
+
+            <label className="flex items-center gap-2 rounded-lg bg-surface-container-low/70 px-2.5 py-1.5 text-[11px] text-on-surface cursor-pointer select-none">
+              <input
+                type="checkbox"
+                checked={autoApprove}
+                disabled={busy}
+                onChange={(e) => toggleAutoApprove(e.target.checked)}
+                data-testid="ingest-auto-approve-toggle"
+              />
+              <span>
+                <strong>自动直接入库（免人工逐批审阅）</strong>
+                <span className="ml-1.5 text-outline">
+                  仍过红线与去重校验，入库后保留撤销快照
+                </span>
+              </span>
+            </label>
 
             {prepared ? (
               <div
@@ -376,10 +520,22 @@ export function KnowledgeIngestPanel({
                   onClick={() => setOpen(false)}
                   className="px-3 py-1 rounded-full bg-primary text-on-primary text-[11.5px]"
                 >
-                  关闭并去审核
+                  {autoCommittedCount > 0 ? "完成关闭" : "关闭并去审核"}
                 </button>
               ) : (
                 <>
+                  {busy ? (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        stopRef.current = true;
+                        setMessage("正在停止整理…");
+                      }}
+                      className="px-3 py-1 rounded-full bg-error/15 text-error text-[11.5px]"
+                    >
+                      停止
+                    </button>
+                  ) : null}
                   <button
                     type="button"
                     onClick={() => void prepare()}
@@ -388,13 +544,30 @@ export function KnowledgeIngestPanel({
                   >
                     {phase === "preparing" ? "扫描中…" : "重新扫描"}
                   </button>
+                  {autoApprove && queuedFiles.length > 0 ? (
+                    <button
+                      type="button"
+                      onClick={() => void run(false)}
+                      disabled={!prepared || prepared.files.length === 0 || busy || phase !== "idle"}
+                      className="px-3 py-1 rounded-full bg-surface-container text-on-surface text-[11.5px] disabled:opacity-50"
+                    >
+                      只整理本批（{selectedFiles.length} 份）
+                    </button>
+                  ) : null}
                   <button
                     type="button"
-                    onClick={() => void run()}
+                    onClick={() => void run(autoApprove)}
                     disabled={!prepared || prepared.files.length === 0 || busy || phase !== "idle"}
                     className="px-3 py-1 rounded-full bg-primary text-on-primary text-[11.5px] disabled:opacity-50"
+                    data-testid="knowledge-ingest-run-all"
                   >
-                    {phase === "running" || phase === "applying" ? "整理中…" : "开始整理"}
+                    {phase === "running" || phase === "applying"
+                      ? "自动整理中…"
+                      : autoApprove
+                        ? queuedFiles.length > 0
+                          ? `一键整理全部（${selectedFiles.length + queuedFiles.length} 份）`
+                          : "一键整理并直接入库"
+                        : "开始整理（送审）"}
                   </button>
                 </>
               )}

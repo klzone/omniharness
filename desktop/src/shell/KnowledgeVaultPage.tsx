@@ -142,6 +142,10 @@ export function KnowledgeVaultPage({
   const [hubPage, setHubPage] = useState<HubPage>("overview");
   // 上传 raw 后「去治理整理」用它自动打开整理弹窗。
   const [ingestOpenSignal, setIngestOpenSignal] = useState(0);
+  const [quickDropOpen, setQuickDropOpen] = useState(false);
+  const [quickDropTitle, setQuickDropTitle] = useState("");
+  const [quickDropInput, setQuickDropInput] = useState("");
+  const [quickDropBusy, setQuickDropBusy] = useState(false);
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [graphOpen, setGraphOpen] = useState(false);
   const [reviewItems, setReviewItems] = useState<KnowledgeReviewItem[]>([]);
@@ -1140,7 +1144,7 @@ export function KnowledgeVaultPage({
         <div className="flex flex-wrap items-center gap-2">
           <h1 className="font-headline-md text-[22px] font-bold text-[color:var(--od-neu-ink)]">知识库</h1>
           <div className="ml-auto flex flex-wrap items-center gap-2">
-            {hubPage === "governance" ? (
+            {status?.configured && !status?.error ? (
               <KnowledgeIngestPanel
                 reviewItems={reviewItems}
                 openSignal={ingestOpenSignal}
@@ -1170,6 +1174,14 @@ export function KnowledgeVaultPage({
                 {contextMessage}
               </span>
             ) : null}
+            <button
+              className="rounded-lg border border-outline-variant/60 px-3 py-1.5 text-[11.5px] text-on-surface-variant hover:border-primary hover:text-primary disabled:opacity-45"
+              onClick={() => setQuickDropOpen((v) => !v)}
+              disabled={quickDropBusy || !status?.configured || !!status?.error}
+              data-testid="vault-quick-drop-toggle"
+            >
+              {quickDropOpen ? "收起投递" : "+ 贴文字/链接"}
+            </button>
             <button
               className="rounded-lg border border-outline-variant/60 px-3 py-1.5 text-[11.5px] text-on-surface-variant hover:border-primary hover:text-primary disabled:opacity-45"
               onClick={() => void uploadRawFiles()}
@@ -1259,6 +1271,88 @@ export function KnowledgeVaultPage({
             扫描失败：{scanError}
           </p>
         ) : null}
+        {quickDropOpen ? (
+          <div
+            className="mt-2 rounded-xl bg-surface-container-low p-3 text-[11.5px] space-y-2 ring-1 ring-outline-variant/40"
+            data-testid="vault-quick-drop-box"
+          >
+            <input
+              type="text"
+              value={quickDropTitle}
+              onChange={(e) => setQuickDropTitle(e.target.value)}
+              placeholder="标题（可选，留空自动提取）"
+              className="w-full rounded-lg border border-outline-variant/50 bg-white px-2.5 py-1.5 text-[11.5px] text-on-surface focus:outline-none focus:ring-1 focus:ring-primary/30"
+            />
+            <textarea
+              rows={3}
+              value={quickDropInput}
+              onChange={(e) => setQuickDropInput(e.target.value)}
+              placeholder="直接粘贴文章正文、工作总结、灵感，或粘贴一个 https:// 网页链接（自动抓正文投递到 raw/）…"
+              className="w-full rounded-lg border border-outline-variant/50 bg-white px-2.5 py-1.5 text-[11.5px] leading-relaxed text-on-surface focus:outline-none focus:ring-1 focus:ring-primary/30"
+            />
+            <div className="flex items-center justify-end gap-2">
+              <button
+                type="button"
+                className="rounded-lg px-2.5 py-1 text-[11px] text-outline hover:text-on-surface"
+                onClick={() => setQuickDropOpen(false)}
+              >
+                取消
+              </button>
+              <button
+                type="button"
+                disabled={quickDropBusy || !quickDropInput.trim()}
+                onClick={() => {
+                  const raw = quickDropInput.trim();
+                  if (!raw || quickDropBusy) return;
+                  void (async () => {
+                    setQuickDropBusy(true);
+                    setRawUploadError(null);
+                    setRawUploadReport(null);
+                    try {
+                      let title = quickDropTitle.trim();
+                      let markdown = raw;
+                      if (/^https?:\/\/\S+$/i.test(raw)) {
+                        const page = await shell.writingWebExtract(raw);
+                        const text = page.text?.trim() || "";
+                        if (!text) throw new Error("该网页未能提取出正文，请直接复制正文粘贴。");
+                        title = title || page.title?.trim() || raw.replace(/^https?:\/\//i, "").slice(0, 40);
+                        markdown = `---\nsource_url: ${raw}\ncaptured_at: ${new Date().toISOString().slice(0, 10)}\n---\n\n# ${title}\n\n${text}\n`;
+                      } else {
+                        const firstLine = raw.split("\n").find((line) => line.trim())?.trim() || "快速投递笔记";
+                        title = title || firstLine.replace(/^#+\s*/, "").slice(0, 40);
+                        if (!raw.startsWith("#")) {
+                          markdown = `# ${title}\n\n${raw}\n`;
+                        }
+                      }
+                      const safeName =
+                        title
+                          .replace(/[\\/:*?"<>|\r\n]+/g, "-")
+                          .replace(/\s+/g, "-")
+                          .replace(/^-+|-+$/g, "")
+                          .slice(0, 60) || `note-${Date.now()}`;
+                      const bytes = Array.from(new TextEncoder().encode(markdown));
+                      const report = await shell.knowledgeRawAdmit([{ name: `${safeName}.md`, bytes }]);
+                      setRawUploadReport(report);
+                      setQuickDropTitle("");
+                      setQuickDropInput("");
+                      setQuickDropOpen(false);
+                      void loadScan();
+                      void loadGovernance();
+                    } catch (e) {
+                      setRawUploadError(e instanceof Error ? e.message : String(e));
+                    } finally {
+                      setQuickDropBusy(false);
+                    }
+                  })();
+                }}
+                className="rounded-lg bg-primary px-3 py-1 text-[11px] text-on-primary disabled:opacity-50"
+                data-testid="vault-quick-drop-submit"
+              >
+                {quickDropBusy ? "投递中…" : "投递到知识库"}
+              </button>
+            </div>
+          </div>
+        ) : null}
         {rawUploadError ? (
           <p className="mt-2 text-[11.5px] text-error" role="alert" data-testid="raw-upload-error">
             上传失败：{rawUploadError}
@@ -1271,7 +1365,7 @@ export function KnowledgeVaultPage({
               {rawUploadReport.index_updated ? "已更新" : "未更新"}。
             </p>
             <p className="text-outline">
-              已保存到 raw/；下一步点「去治理整理」再点「整理材料」，新资料会按修改时间从新到旧进入本批。
+              已投递到 raw/；点下方按钮即可让 AI 自动整理分类并直接入库。
             </p>
             <p className="mt-1">
               <button
@@ -1280,7 +1374,6 @@ export function KnowledgeVaultPage({
                 className="rounded-md bg-primary px-2.5 py-0.5 text-[10.5px] text-on-primary"
                 onClick={() => {
                   setGraphOpen(false);
-                  setHubPage("governance");
                   setIngestOpenSignal((value) => value + 1);
                 }}
               >

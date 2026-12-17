@@ -3081,6 +3081,29 @@ export function HomeChat({
               }
             }
           }
+        } else if (text.trim().length >= 6) {
+          // AI-First 自动调阅知识库：无需手打 @知识库，只要本地知识库有高相关命中就自动注入正文并标明引用；
+          // 未配置知识库或无命中时完全静默，不打扰正常对话。
+          try {
+            const deep = await shell.knowledgeDeepQuery(text, []);
+            if (deep.hits.length > 0) {
+              const assembled = knowledgeContextFor(null, [], deep);
+              if (assembled.context) {
+                knowledgeContext = assembled.context;
+                knowledgeCitations = assembled.citations;
+                knowledgeNotice = `已自动调阅知识库 ${knowledgeCitations.length} 篇相关资料`;
+                if (isCurrentRequest()) {
+                  setKnowledgeMeta({
+                    mode: "deep",
+                    budgetUsed: deep.budget_used,
+                    budgetCap: deep.budget_cap,
+                  });
+                }
+              }
+            }
+          } catch {
+            // 未配置知识库或读取失败时静默跳过，不阻断对话
+          }
         }
         // 检索期间可能已卸载组件或切换线程；旧返回不得进入本轮提示词与引用。
         if (!isCurrentRequest()) {
