@@ -7,15 +7,12 @@ import type {
   ReferenceCandidate,
 } from "../types";
 import type { AttachmentInput } from "../attachmentPrompt";
-import type { WorkIntentContract } from "../workIntentDecision";
-import type { WorklogIndex } from "../workRecordVerdict";
 
 import { ATTACHMENT_MAX_FILES, activeMentionQuery, applyMentionPick } from "../attachmentPrompt";
 import { Icon } from "../components/Icon";
 import { BrandMark } from "../components/BrandMark";
 import { CategoryPicker } from "./CategoryPicker";
 import { ModelPicker } from "./ModelPicker";
-import { QuestionCard } from "./QuestionCard";
 
 type AdmissionState = "checking" | "ready" | "blocked";
 
@@ -41,21 +38,12 @@ export interface HomeChatComposerProps {
   mentionItems: ReferenceCandidate[];
   mentionBusy: any;
   dragging: any;
-  noteAsk: {
-      picked: AttachmentInput[];
-    contract: WorkIntentContract | null;
-    week: string;
-    today: string;
-    index: WorklogIndex;
-    questionId: string;
-  } | null;
   factsLoading: any;
   reportInputFocus: any;
   inputRef: any;
   canSubmit: any;
   rootKindOf: (...args: any[]) => any;
   selectModel: (...args: any[]) => any;
-  answerNoteAsk: (...args: any[]) => any;
   selectEffort: (...args: any[]) => any;
   addAttachment: (...args: any[]) => any;
   removeAttachment: (...args: any[]) => any;
@@ -86,14 +74,12 @@ export function HomeChatComposer(props: HomeChatComposerProps) {
     mentionItems,
     mentionBusy,
     dragging,
-    noteAsk,
     factsLoading,
     reportInputFocus,
     inputRef,
     canSubmit,
     rootKindOf,
     selectModel,
-    answerNoteAsk,
     selectEffort,
     addAttachment,
     removeAttachment,
@@ -110,36 +96,6 @@ export function HomeChatComposer(props: HomeChatComposerProps) {
   } = props;
   return (
       <div className="neu-composer mx-auto w-full max-w-[1080px] px-4 py-3 flex-shrink-0">
-        {noteAsk ? (
-          <div className="mb-2" data-testid="note-decision">
-            <QuestionCard
-              request={{
-                questionId: noteAsk.questionId,
-                omniTaskId: "local",
-                callId: "local",
-                questions: [
-                  {
-                    id: "record",
-                    question: "这条要记吗？",
-                    options: [{ label: "记下来" }, { label: "不记" }],
-                    multi_select: false,
-                  },
-                ],
-                answerable: true,
-                violations: [],
-                status: "pending",
-              }}
-              title="这条要记吗？"
-              note="拿不准时不替你决定。"
-              cancelLabel="不记"
-              onSubmit={(_, __, answers) => {
-                const answer = answers[0];
-                void answerNoteAsk(answer?.selected ?? [], answer?.custom ?? "");
-              }}
-              onCancelTask={() => void answerNoteAsk([], "")}
-            />
-          </div>
-        ) : null}
         {/* @ 引用选择器（OD-ARCH-077 S1）：贴着输入框显示，只列宿主允许根内的白名单文本。
             来源只有“成果目录”和“库根”，越界路径根本不会出现在这里。 */}
         {mentionQuery !== null ? (
@@ -237,7 +193,7 @@ export function HomeChatComposer(props: HomeChatComposerProps) {
               <span
                 key={a.path}
                 className="inline-flex items-center gap-1 max-w-[240px] rounded-md bg-surface-container px-2 py-0.5 text-[11px] text-on-surface-variant"
-                data-hover-hint={`${a.path}\nsha256: ${a.sha256}\n${
+                data-hover-hint={`${a.path}\n${
                   a.contentKind === "metadata_only"
                     ? `正文未提取：${a.note ?? "可按路径让引擎自行读取"}`
                     : `${a.content.length} 字，随本轮发送`

@@ -13,7 +13,6 @@ import {
   habits,
   invalidateEngineFactsCache,
   onTaskEvent,
-  scheduler,
   shell,
 } from "../api";
 import {
@@ -47,25 +46,7 @@ import {
 import { HomeChatComposer } from "./HomeChatComposer";
 import { HomeChatMessages } from "./HomeChatMessages";
 import { currentEngineSubmitDecision } from "../engineAdmission";
-import {
-  describeWorkIntent,
-  detectPeriodReviewTarget,
-  previousWeekLabel,
-  extractEntryDate,
-  periodReviewTargetForPeriod,
-  todayDateKey,
-  type PeriodReviewTarget,
-  type WorkIntent,
-} from "../workIntent";
-import {
-  buildWorklogIndex,
-  describeIndex,
-  shortText,
-  validateVerdict,
-  verdictDisplayText,
-  type WorklogIndex,
-  type WorkRecordVerdict,
-} from "../workRecordVerdict";
+import { verdictDisplayText } from "../workRecordVerdict";
 import {
   describeEngineCancelOutcome,
   engineCancelButtonState,
@@ -89,8 +70,6 @@ import {
 import {
   enabledCategories,
   STATE_LABEL,
-  maskNoticeFromReceipt,
-  formatRecordReviewLines,
 } from "./HomeChatTimeline";
 const WRITING_ACTIVE_KEY = "omnidesk.writing.active.v1";
 const WRITING_PENDING_SOURCE_KEY = "omnidesk.writing.pending-source.v1";
@@ -112,13 +91,6 @@ function homeThreadSourceText(thread: SceneThread): string {
   return ("来源：对话《" + thread.title + "》\n对话主题：" + thread.title + "\n\n" + lines.join("\n\n")).slice(0, 6000);
 }
 import { Icon } from "../components/Icon";
-// removed: BrandMark // "../components/BrandMark";
-// removed: CategoryPicker // "./CategoryPicker";
-// removed: ModelPicker // "./ModelPicker";
-// removed: TurnRail // "./TurnRail";
-import { MarkdownText } from "./MarkdownText";
-// removed: QuestionCard // "./QuestionCard";
-import { ConfirmDialog } from "./ConfirmDialog";
 import { StatusToast, type StatusToastMessage, type StatusToastTone } from "./StatusToast";
 import {
   addUnknownChunk,
@@ -130,12 +102,8 @@ import type { EngineModelCatalog, ModelRouteListing } from "../types";
 import { useChatInputFocus } from "./SceneScaffold";
 import type { Scene } from "./Dock";
 import {
-  decideWorkIntentRoute,
-  parseWorkIntentContract,
-  pickWorkIntentEffort,
   workIntentDisplayText,
   type WorkIntentEffortEvidence,
-  type WorkIntentContract,
 } from "../workIntentDecision";
 import {
   effortEvidenceFromLoaded,
@@ -320,6 +288,8 @@ export interface HomeChatProps {
    * 只填不发，用户仍要自己按发送。
    */
   initialInput?: string;
+  /** 从其他分页带入到本轮的初始引用内容（如复盘全文、工作记录正文）。 */
+  initialAttachments?: AttachmentInput[];
   /** 空对话时输入框下方的附加内容（首页的底部快捷入口）。 */
   emptyFooter?: ReactNode;
 }
@@ -347,6 +317,7 @@ export function HomeChat({
   engineSessionId = null,
   onEngineSessionId,
   initialInput = "",
+  initialAttachments = [],
   emptyFooter = null,
 }: HomeChatProps) {
   const [messages, setMessages] = useState<ChatMessage[]>(() =>
@@ -614,13 +585,13 @@ export function HomeChat({
    * 本轮引用的文件（OD-ARCH-077 S1）：正文只在内存里，随这一轮提示词下发。
    * 不写盘、不进日志；发送后清空，避免下一轮误带上一轮的文件。
    */
-  const [attachments, setAttachments] = useState<AttachmentInput[]>([]);
+  const [attachments, setAttachments] = useState<AttachmentInput[]>(() => [...initialAttachments]);
   /**
    * 附件列表的同步镜像（OD-ARCH-077）。
    * 拖拽一次会并发触发多个 addAttachment；只读 state 闭包会让每个调用都看到旧数组，
    * 于是能突破 5 个上限或重复加入同一个文件。这里用 ref 作为当前事实，读写同一份。
    */
-  const attachmentsRef = useRef<AttachmentInput[]>([]);
+  const attachmentsRef = useRef<AttachmentInput[]>([...initialAttachments]);
   const [attachNote, setAttachNote] = useState<string | null>(null);
   /** 允许引用的根（成果目录 / 库根），只用于把候选标成来源，不参与路径校验。 */
   const [referenceRoots, setReferenceRoots] = useState<ReferenceRoot[]>([]);
@@ -635,8 +606,6 @@ export function HomeChat({
   const [maskerWarning, setMaskerWarning] = useState<string | null>(null);
   /** 消息操作条的一次性反馈（复制成功、朗读不可用、分支已建等），按消息 id 显示。 */
   const [tipNote, setTipNote] = useState<{ id: string; text: string } | null>(null);
-  /** OD-ARCH-141 S6：点击回答里的引用卡时，在对话内预览卡片正文。 */
-  const [citationPreview, setCitationPreview] = useState<KnowledgeVaultNote | null>(null);
   /**
    * 旧请求失效：每次发送递增 seq；检索返回后与当前线程一起校验，
    * 不一致就丢弃这次 knowledgeContext/citations，避免旧返回盖到新回答。
@@ -728,99 +697,16 @@ export function HomeChat({
   const [activeTurnId, setActiveTurnId] = useState<string | null>(null);
   /** 宿主拒绝准备工作目录时的真实原因（供提交失败时原样带出）。 */
   const workspaceNoteRef = useRef<string | null>(null);
-  /**
-   * 本轮意图判定的上下文（OD-ARCH-176）。
-   *
-   * 模型先理解这句话，再由宿主按判定执行；按 taskId 存，轮询与提交的闭包
-   * 各不相同也能对上；done 置位后不再重放，「重新查询」不会把同一句记两遍。
-   */
-  const classifyPendingRef = useRef<
-    Map<
-      string,
-      {
-        userText: string;
-        week: string;
-        today: string;
-        index: WorklogIndex;
-        picked: AttachmentInput[];
-        startedAtMs: number;
-        done: boolean;
-      }
-    >
-  >(new Map());
 
-  /** 落盘后等待用户回复的复核（任务建议 / 补充要素）；下一条消息优先当作答复。 */
-  const pendingReviewRef = useRef<{
-    recordId: string;
-    date: string;
-    entryIndex: number;
-    week: string;
-    index: number;
-    text: string;
-    taskTitle: string;
-  } | null>(null);
-  /** 意图判定这一轮的流式原文（按任务号），供终态判定用；终态处理完即清。 */
-  const classifyRawRef = useRef<Map<string, string>>(new Map());
-  /** 周期复盘这一轮的写入上下文（OD-WR-505）。 */
-  const periodPendingRef = useRef<
-    Map<
-      string,
-      { target: PeriodReviewTarget; recordCount: number; taskCount: number; done: boolean }
-    >
-  >(new Map());
-  /** 周期复盘这一轮的流式原文，供结果回读失败时兜底校验。 */
-  const periodRawRef = useRef<Map<string, string>>(new Map());
-  /** 重新生成周期复盘草稿前的确认；已确认复盘在提交前直接拒绝。 */
-  const [periodConfirm, setPeriodConfirm] = useState<{
-    text: string;
-    picked: AttachmentInput[];
-    target: PeriodReviewTarget;
-  } | null>(null);
-  /**
-   * 分类拿不准时的宿主提问（OD-ARCH-176）：note 与 instruction 边界模糊，
-   * 不猜是否落盘，用现有提问卡让用户选「记下来 / 不记」。
-   */
-  const [noteAsk, setNoteAsk] = useState<{
-    text: string;
-    picked: AttachmentInput[];
-    contract: WorkIntentContract | null;
-    week: string;
-    today: string;
-    index: WorklogIndex;
-    questionId: string;
-  } | null>(null);
-
-  /**
-   * 宿主用的时区偏移（分钟）。日期识别必须与宿主同一口径：宿主按设置里的
-   * `utc_offset_minutes` 判定「今天」与周次，界面若按浏览器时区算，跨时区时
-   * 会把合法补录判成「晚于今天」或错周。读到之前用浏览器本地时区（默认一致）。
-   */
-  const tzOffsetRef = useRef<number | undefined>(undefined);
-  useEffect(() => {
-    let alive = true;
-    scheduler
-      .getConfig()
-      .then((snap) => {
-        if (alive) tzOffsetRef.current = snap.config.utc_offset_minutes;
-      })
-      .catch(() => {
-        // 读不到就用浏览器时区，不阻断记录。
-      });
-    return () => {
-      alive = false;
-    };
-  }, []);
-
-  // 切换会话（threadKey 变化）时载入该会话的消息。
+  // 切换会话（threadKey 变化）时载入该会话的消息与跨页预填内容。
   useEffect(() => {
     setMessages(normalizeLoadedMessages(initialMessages));
     setSkillHint(null);
-    // 换会话后，上一轮还没执行的判定不再适用：丢掉，免得旧索引落到新对话里。
-    classifyPendingRef.current.clear();
-    classifyRawRef.current.clear();
-    setNoteAsk(null);
-    periodPendingRef.current.clear();
-    periodRawRef.current.clear();
+    if (initialInput) setInput(initialInput);
+    if (initialAttachments.length > 0) {
+      attachmentsRef.current = [...initialAttachments];
+      setAttachments([...initialAttachments]);
+    }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [threadKey]);
 
@@ -890,7 +776,7 @@ export function HomeChat({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [messages]);
 
-  const canSubmit = admission === "ready" && !busy;
+  const canSubmit = admission === "ready" && !busy && !modelBusy;
 
   /** OD-ARCH-050：区分「正在读」与「读失败」——刷新期间保留上一次事实，不再闪成「未识别」。 */
   const [factsLoading, setFactsLoading] = useState(false);
@@ -899,10 +785,6 @@ export function HomeChat({
     factsRef.current = facts;
   }, [facts]);
 
-  /**
-   * 工作记录场景的思考档位：保留 OD-ARCH-176 的意图策略，并为 `off` 叠加
-   * 同一份两层能力证据。证据明确不含 `off` 时传 null；其它情况仍传 `off`。
-   */
   const currentEffortEvidence = useCallback((): WorkIntentEffortEvidence => {
     const factsNow = factsRef.current;
     return effortEvidenceFromLoaded({
@@ -914,13 +796,11 @@ export function HomeChat({
     });
   }, []);
 
-  const pickRoutedWorkIntentEffort = useCallback((intent: string): string | null => {
-    return pickWorkIntentEffort({
-      intent,
-      userSelected: effortTouchedRef.current,
-      selectedEffort: modelEffortRef.current,
-      evidence: currentEffortEvidence(),
-    });
+  const pickRoutedEffort = useCallback((): string | null => {
+    const selected = (modelEffortRef.current ?? "").trim();
+    if (!selected || selected === "default") return null;
+    const gated = gatedReasoningEffort(selected, currentEffortEvidence());
+    return !gated || gated === "default" ? null : gated;
   }, [currentEffortEvidence]);
 
   const refreshAdmission = useCallback(async () => {
@@ -1469,18 +1349,6 @@ export function HomeChat({
         streamedTasksRef.current.add(event.omni_task_id);
         forceStreamRender((n) => n + 1);
       }
-      if (classifyPendingRef.current.has(event.omni_task_id)) {
-        classifyRawRef.current.set(
-          event.omni_task_id,
-          (classifyRawRef.current.get(event.omni_task_id) ?? "") + delta,
-        );
-      }
-      if (periodPendingRef.current.has(event.omni_task_id)) {
-        periodRawRef.current.set(
-          event.omni_task_id,
-          (periodRawRef.current.get(event.omni_task_id) ?? "") + delta,
-        );
-      }
       setMessages((prev) =>
         prev.map((m) =>
           m.role === "assistant" && m.taskId === event.omni_task_id
@@ -1584,673 +1452,7 @@ export function HomeChat({
   );
 
   /**
-   * 周期复盘终态落盘（OD-WR-505）。
-   *
-   * 模型只交正文；标题深度、引用编号真实性与空周期声明由宿主校验。已确认的
-   * 复盘在宿主侧拒绝覆盖，这里把原因原样带回。
-   */
-  const executePeriodReview = useCallback(
-    async (
-      ctx: { target: PeriodReviewTarget; recordCount: number; taskCount: number },
-      content: string,
-    ): Promise<string | null> => {
-      const text = content.trim();
-      if (!text) return "模型没有返回复盘正文，本次未生成周期复盘。";
-      try {
-        const receipt = await shell.worklogPeriodReviewGenerate(
-          ctx.target.period,
-          ctx.target.start,
-          ctx.target.end,
-          text,
-        );
-        const parts = [
-          "已写入周期复盘草稿（" + receipt.period + " " + receipt.range + "）：引用 " +
-            receipt.record_ids.length + " 条记录、" + receipt.task_ids.length + " 个任务。",
-          receipt.path,
-          "当前状态为草稿；到「工作记录 → 周期复盘」确认归档。",
-        ];
-        if (receipt.backup) parts.push("旧草稿已备份到 " + receipt.backup + "。");
-        if (ctx.recordCount === 0 && ctx.taskCount === 0) {
-          parts.push("本周期没有记录或任务，复盘按「本周期无记录」落盘。");
-        }
-        return parts.join("\n");
-      } catch (e) {
-        return "周期复盘没有写入：" + String(e) + "。已保留原有文件（如有）。";
-      }
-    },
-    [],
-  );
-
-  const settlePeriodReview = useCallback(
-    async (taskId: string, content: string): Promise<string | null> => {
-      const ctx = periodPendingRef.current.get(taskId);
-      if (!ctx || ctx.done) return null;
-      ctx.done = true;
-      try {
-        const raw = content.trim() ? content : (periodRawRef.current.get(taskId) ?? "");
-        return await executePeriodReview(ctx, raw);
-      } finally {
-        periodPendingRef.current.delete(taskId);
-        periodRawRef.current.delete(taskId);
-      }
-    },
-    [executePeriodReview],
-  );
-
-  /**
-   * 终态后按任务号取回这一轮的上下文，执行判定（OD-ARCH-104）。
-   *
-   * 每个任务只执行一次：\`done\` 置位并删除上下文后，「重新查询」再跑一遍终态
-   * 处理也不会把同一句记两遍。
-   */
-  /** OD-WR-105：按记录提取任务/素材候选（用户明确说“创建任务”时使用）。 */
-  const analyzeRecordAfterWrite = useCallback(async (recordId: string, messageId: string) => {
-    const finish = (text: string) =>
-      setMessages((prev) =>
-        prev.map((m) => (m.id === messageId ? { ...m, text: m.text + text } : m)),
-      );
-    try {
-      const prep = await shell.workRecordAnalyzePrepare(recordId);
-      const workspace = await shell.prepareWorkspaceDir();
-      if (!workspace.ok || !workspace.workspace_dir) return;
-      const receipt = await host.submitTask({
-        promptText: prep.prompt,
-        intent: "worklog_extract",
-        workspaceDir: workspace.workspace_dir,
-        userInputText: prep.user_input_text,
-        // OD-ARCH-176：工作记录相关的分析轮默认模型直出；用户选过档位则按所选。
-        // 声明集合明确不含 off 时降为跟随模型默认，避免运行期拒绝整轮。
-        reasoningEffort: pickRoutedWorkIntentEffort("analyze"),
-        effortEvidence: currentEffortEvidence(),
-        provider: factsRef.current?.provider ?? null,
-        model: factsRef.current?.model ?? null,
-      });
-      let status = await host.taskStatus(receipt.omni_task_id);
-      for (
-        let i = 0;
-        i < 600 && !(TERMINAL_STATES as readonly string[]).includes(String(status.status));
-        i += 1
-      ) {
-        await new Promise((resolve) => window.setTimeout(resolve, 250));
-        status = await host.taskStatus(receipt.omni_task_id);
-      }
-      if (status.status !== "succeeded") {
-        await shell.workRecordAnalyzeFailed(recordId).catch(() => undefined);
-        finish("；任务候选未生成：" + status.status);
-        return;
-      }
-      const result = await host.taskResult(receipt.omni_task_id);
-      if (!result.content.trim()) {
-        await shell.workRecordAnalyzeFailed(recordId).catch(() => undefined);
-        finish("；任务候选未生成：模型没有返回结果。");
-        return;
-      }
-      const applied = await shell.workRecordAnalyzeApply(recordId, result.content);
-      finish(
-        applied.staged.length > 0
-          ? "；已生成 " + applied.staged.length + " 条任务候选，请到工作记录页审核。"
-          : "；没有提取到任务候选。",
-      );
-    } catch (e) {
-      finish("；任务候选生成失败：" + String(e));
-    }
-  }, []);
-
-  interface VerdictExecution {
-    /** 给用户看的确定性回执；null 表示这一轮没有产生写入。 */
-    outcome: string | null;
-    /** 判定是否通过宿主校验。分类轮拿不准时据此转提问，而不是猜着写。 */
-    checkOk: boolean;
-    reason: string;
-    /** 真正追加成功的条目（用于任务候选与确认展示）。 */
-    appended: Array<{
-      recordId: string;
-      date: string;
-      week: string;
-      index: number;
-      text: string;
-    }>;
-  }
-
-  /**
-   * 执行一份已经解析好的随手记判定（OD-ARCH-176 起由意图分类直接带回）。
-   *
-   * 任何不合规都停在校验层：不写盘，并把原因交回调用方；写入仍只走宿主命令。
-   */
-  const executeVerdictPlan = useCallback(
-    async (
-      ctx: { userText: string; week: string; today: string; index: WorklogIndex },
-      verdict: WorkRecordVerdict | null,
-    ): Promise<VerdictExecution> => {
-      const check = validateVerdict(verdict, ctx, ctx.index);
-      if (!check.ok) {
-        return { outcome: null, checkOk: false, reason: check.reason, appended: [] };
-      }
-      const plan = check.plan;
-      if (plan.append.length === 0 && plan.move.length === 0 && plan.merge.length === 0) {
-        return { outcome: null, checkOk: true, reason: "", appended: [] };
-      }
-      const lines: string[] = [];
-      const problems: string[] = [];
-      const appended: VerdictExecution["appended"] = [];
-
-      // 并入先于移动：并入不增删条目、不改序号；移动会改变序号，追加会新增条目。
-      for (const record of plan.merge) {
-        try {
-          const receipt = await shell.worklogMerge({
-            week: record.week,
-            date: record.date,
-            index: record.index,
-            expectText: record.expectText,
-            text: record.text,
-          });
-          if (!receipt.ok || !receipt.merged) {
-            problems.push(
-              "「" + shortText(record.text, 16) + "」没有并入 " + record.date + " 第 " +
-                (record.index + 1) + " 条：" + (receipt.error || "宿主未确认") + "。文件保持原样。",
-            );
-            continue;
-          }
-          lines.push(
-            "· 并入 " + receipt.date + " 第 " + (receipt.index + 1) + " 条：" +
-              shortText(receipt.added, 30),
-          );
-        } catch (e) {
-          problems.push("「" + shortText(record.text, 16) + "」并入失败：" + String(e) + "。");
-        }
-      }
-
-      if (plan.move.length > 0) {
-        try {
-          const receipt = await shell.worklogMoveMany({
-            week: ctx.week,
-            moves: plan.move.map((mv) => ({
-              date: mv.date,
-              index: mv.index,
-              to: mv.to,
-              expectText: mv.expectText,
-            })),
-          });
-          if (!receipt.ok) {
-            problems.push("移动没有执行：" + (receipt.error || "宿主未确认") + "。文件保持原样。");
-          } else {
-            for (const mv of receipt.moves) {
-              lines.push("· " + mv.from_date + " → " + mv.to_date + "：" + shortText(mv.text, 30));
-            }
-          }
-        } catch (e) {
-          problems.push("移动失败：" + String(e) + "。文件保持原样。");
-        }
-      }
-
-      for (const record of plan.append) {
-        try {
-          const receipt = await shell.worklogAppend(record.text, undefined, record.date);
-          if (!receipt.ok || !receipt.appended) {
-            problems.push(
-              "「" + shortText(record.text, 16) + "」没有记下来：" +
-                (receipt.error || "宿主未确认写入") + "。",
-            );
-            continue;
-          }
-          lines.push("· 记入 " + receipt.date + "：" + shortText(record.text, 30));
-          if (receipt.record_id) {
-            appended.push({
-              recordId: receipt.record_id,
-              date: receipt.date,
-              week: receipt.week,
-              index: receipt.entry_index,
-              text: record.text,
-            });
-          }
-          if (receipt.masked) {
-            lines.push("  （已自动脱敏，身份证号 " + receipt.masked_id_card + " 处、手机号 " + receipt.masked_phone + " 处）");
-          }
-        } catch (e) {
-          problems.push("「" + shortText(record.text, 16) + "」写入失败：" + String(e) + "。");
-        }
-      }
-
-      const parts: string[] = [];
-      if (lines.length > 0) {
-        parts.push("工作台已按判定执行：" + "\n" + lines.join("\n"));
-      } else if (problems.length === 0) {
-        parts.push("这一句没有产生写入。");
-      }
-      if (problems.length > 0) parts.push(problems.join(" "));
-      return { outcome: parts.join("\n\n") || null, checkOk: true, reason: "", appended };
-    },
-    [],
-  );
-
-  /**
-   * 把一条 note 判定执行并展示（OD-ARCH-176）。
-   *
-   * `confirmed=false` 时，校验不过就转提问，绝不擅自按原文落盘；
-   * 只有用户明确确认后才允许原文兜底写入。
-   */
-  const finishNote = useCallback(
-    async (params: {
-      messageId: string;
-      ctx: { userText: string; week: string; today: string; index: WorklogIndex };
-      picked: AttachmentInput[];
-      contract: WorkIntentContract | null;
-      confirmed: boolean;
-    }): Promise<void> => {
-      const { messageId, ctx, picked, contract, confirmed } = params;
-      const emit = (text: string, notice: string | null = null) => {
-        if (messageId) {
-          setMessages((prev) =>
-            prev.map((m) =>
-              m.id === messageId
-                ? { ...m, text, notice, retryable: false, executed: true, local: false }
-                : m,
-            ),
-          );
-        } else {
-          setMessages((prev) => [
-            ...prev,
-            { id: nextId(), role: "assistant", executed: true, text, notice },
-          ]);
-        }
-      };
-      const ask = () => {
-        setNoteAsk({
-          text: ctx.userText,
-          picked,
-          contract,
-          week: ctx.week,
-          today: ctx.today,
-          index: ctx.index,
-          questionId: "note-ask-" + nextId(),
-        });
-        if (messageId) {
-          setMessages((prev) =>
-            prev.map((m) =>
-              m.id === messageId
-                ? { ...m, notice: "没有把握把这条当工作记录，先确认。" }
-                : m,
-            ),
-          );
-        } else {
-          setMessages((prev) => [
-            ...prev,
-            {
-              id: nextId(),
-              role: "assistant",
-              local: true,
-              text: "没有把握把这条当工作记录，先确认。",
-            },
-          ]);
-        }
-      };
-
-      const run = await executeVerdictPlan(ctx, contract?.record ?? null);
-      if (run.checkOk && run.outcome) {
-        const lines: string[] = [];
-        for (const entry of run.appended) {
-          lines.push("已记录到 " + entry.date + "：" + entry.text);
-        }
-        if (lines.length === 0) lines.push(run.outcome);
-        lines.push(...formatRecordReviewLines(contract?.review ?? null));
-        const last = run.appended[run.appended.length - 1];
-        const review = contract?.review ?? null;
-        const wantsFollowUp =
-          !!review &&
-          (review.task.suggest ||
-            review.errors.length > 0 ||
-            review.missing.length > 0 ||
-            review.question.length > 0);
-        if (last && wantsFollowUp) {
-          pendingReviewRef.current = {
-            recordId: last.recordId,
-            date: last.date,
-            entryIndex: last.index,
-            week: last.week,
-            index: last.index,
-            text: last.text,
-            taskTitle: review!.task.title,
-          };
-        }
-        emit(lines.join("\n"));
-        return;
-      }
-
-      if (!confirmed) {
-        ask();
-        return;
-      }
-
-      // 用户明确确认过「记下来」：判定结构不可用时，才按原文记到用户说的那天。
-      const guess = extractEntryDate(ctx.userText, new Date(), tzOffsetRef.current);
-      const date = guess?.date ?? ctx.today;
-      try {
-        const receipt = await shell.worklogAppend(ctx.userText, undefined, date);
-        if (!receipt.ok || !receipt.appended) {
-          emit("这条没有记下来：" + (receipt.error || "宿主未确认写入") + "。");
-          return;
-        }
-        const lines = ["已记录到 " + receipt.date + "：" + ctx.userText];
-        const review = contract?.review ?? null;
-        lines.push(...formatRecordReviewLines(review));
-        const wantsFollowUp =
-          !!review &&
-          (review.task.suggest ||
-            review.errors.length > 0 ||
-            review.missing.length > 0 ||
-            review.question.length > 0);
-        if (receipt.record_id && wantsFollowUp) {
-          pendingReviewRef.current = {
-            recordId: receipt.record_id,
-            date: receipt.date,
-            entryIndex: receipt.entry_index,
-            week: receipt.week,
-            index: receipt.entry_index,
-            text: ctx.userText,
-            taskTitle: review!.task.title,
-          };
-        }
-        emit(lines.join("\n"));
-      } catch (e) {
-        emit("这条没有记下来：" + String(e) + "。");
-      }
-    },
-    [executeVerdictPlan],
-  );
-
-  /** 用户在提问卡上确认后执行；不确认就明确表示不记。 */
-  const answerNoteAsk = useCallback(
-    async (selected: string[], _custom: string) => {
-      const ask = noteAsk;
-      if (!ask) return;
-      setNoteAsk(null);
-      const wants = selected.includes("记下来");
-      if (!wants) {
-        setMessages((prev) => [
-          ...prev,
-          { id: nextId(), role: "assistant", local: true, text: "好的，这条不记为工作记录。" },
-        ]);
-        return;
-      }
-      await finishNote({
-        messageId: "",
-        ctx: { userText: ask.text, week: ask.week, today: ask.today, index: ask.index },
-        picked: ask.picked,
-        contract: ask.contract,
-        confirmed: true,
-      });
-    },
-    [noteAsk, finishNote],
-  );
-
-  /**
-   * 分类判定为 report / period-review 后，宿主汇集材料并入稿。
-   *
-   * 这不是分类的二次调用：分类只回意图；这里按周报场景既有路径准备材料
-   * 与输出契约，再提交起草轮。period-review 的材料汇集与落盘复用 OD-WR-505。
-   */
-  const submitRoutedWorkIntent = useCallback(
-    async (
-      action: "report" | "period-review",
-      userText: string,
-      picked: AttachmentInput[],
-      reviewTarget: PeriodReviewTarget | null,
-      startedAtMs: number,
-    ): Promise<void> => {
-      if (!preset) return;
-      const routedStartedAt = Date.now();
-      let worklog: { week: string; exists: boolean; content: string } | null = null;
-      let periodContext: {
-        target: PeriodReviewTarget;
-        material: string;
-        recordCount: number;
-        taskCount: number;
-        taskStats: { completed: number; uncompleted: number; overdue: number };
-        priorReviews: string[];
-      } | null = null;
-      let notice = "";
-      try {
-        if (action === "report") {
-          const week = await shell.worklogReadWeek();
-          worklog = { week: week.week, exists: week.exists, content: week.content };
-          notice = week.exists
-            ? "已带上 " + week.week + " 的工作记录（" + week.content.length + " 字符）。"
-            : week.week + " 还没有工作记录，周报只能如实说明这一点。";
-        } else {
-          if (!reviewTarget) {
-            setMessages((prev) => [
-              ...prev,
-              {
-                id: nextId(),
-                role: "assistant",
-                text: "请告诉我复盘哪个周期（本周 / 本月 / 本季度 / 今年）。",
-              },
-            ]);
-            return;
-          }
-          const collected = await shell.worklogPeriodReviewCollect(
-            reviewTarget.period,
-            reviewTarget.start,
-            reviewTarget.end,
-          );
-          periodContext = {
-            target: reviewTarget,
-            material: collected.material,
-            recordCount: collected.record_count,
-            taskCount: collected.task_count,
-            taskStats: collected.task_stats,
-            priorReviews: collected.prior_reviews,
-          };
-          notice =
-            "已带上 " + reviewTarget.label + " 的 " + collected.record_count +
-            " 条正式记录与 " + collected.task_count + " 个任务。";
-        }
-
-        let dir = workspaceDir;
-        if (!dir && projectDir) {
-          dir = projectDir;
-          setWorkspaceDir(dir);
-        }
-        if (!dir) {
-          dir = await resolveWorkspaceDir();
-          setWorkspaceDir(dir);
-        }
-        if (!dir) {
-          throw new Error(
-            workspaceNoteRef.current ?? "无法为引擎提供工作目录（宿主未返回可用目录）。",
-          );
-        }
-        const session = engineSessionIdRef.current;
-        const continuation = Boolean(session);
-        let promptText = composeConversationPrompt({
-          preset,
-          turns: continuation
-            ? []
-            : messagesRef.current.map((m) => ({ role: m.role, text: m.text })),
-          current: composeWithAttachments(userText, picked),
-          continuation,
-          mode: action,
-          periodReview: periodContext
-            ? {
-                period: periodContext.target.period,
-                label: periodContext.target.label,
-                start: periodContext.target.start,
-                end: periodContext.target.end,
-                material: periodContext.material,
-                recordCount: periodContext.recordCount,
-                taskCount: periodContext.taskCount,
-                taskStats: periodContext.taskStats,
-                priorReviews: periodContext.priorReviews,
-              }
-            : null,
-          worklog,
-        });
-        promptText = await withHabitInjection(promptText, activeTag);
-        const effort = pickRoutedWorkIntentEffort(action);
-        const factsNow = factsRef.current;
-        setBusy(true);
-        resetCancelState();
-        setMaskerWarning(null);
-        const submitStartedAt = Date.now();
-        const receipt = await host.submitTask({
-          promptText,
-          workspaceDir: dir,
-          intent: isSceneKey(activeTag) ? SCENES[activeTag].scenario : undefined,
-          userInputText: picked.length > 0 ? attachmentScanText(userText, picked) : userText,
-          engineSessionId: session,
-          reasoningEffort: effort,
-          effortEvidence: currentEffortEvidence(),
-          provider: factsNow?.provider ?? null,
-          model: factsNow?.model ?? null,
-        });
-        const submitMs = Date.now() - submitStartedAt;
-        if (receipt.engine_session_id) {
-          setLocalEngineSessionId(receipt.engine_session_id);
-          onEngineSessionId?.(receipt.engine_session_id);
-        }
-        setMessages((prev) => [
-          ...prev,
-          {
-            id: nextId(),
-            role: "assistant",
-            text: "",
-            taskId: receipt.omni_task_id,
-            state: receipt.status,
-            startedAtMs,
-            endedAtMs: null,
-            timing: {
-              classifyMs: Math.max(0, routedStartedAt - startedAtMs),
-              materialMs: Math.max(0, submitStartedAt - routedStartedAt),
-              submitMs,
-            },
-            sentText: userText,
-            notice:
-              [notice, maskNoticeFromReceipt(receipt.privacy_masked)]
-                .filter(Boolean)
-                .join(" ") || null,
-          },
-        ]);
-        if (periodContext) {
-          periodPendingRef.current.set(receipt.omni_task_id, {
-            target: periodContext.target,
-            recordCount: periodContext.recordCount,
-            taskCount: periodContext.taskCount,
-            done: false,
-          });
-        }
-        setActiveTaskId(receipt.omni_task_id);
-        ownInflightRef.current = receipt.omni_task_id;
-        inflightCbRef.current?.(receipt.omni_task_id);
-        onTaskCreated?.(receipt.omni_task_id);
-      } catch (e) {
-        setBusy(false);
-        setMessages((prev) => [
-          ...prev,
-          {
-            id: nextId(),
-            role: "assistant",
-            text: "",
-            error: "本次没有出稿：" + String(e),
-          },
-        ]);
-      }
-    },
-    [preset, projectDir, workspaceDir, resolveWorkspaceDir, activeTag, onEngineSessionId, onTaskCreated],
-  );
-
-  /** 终态解析统一意图契约并分流（OD-ARCH-176）。 */
-  const settleWorkIntent = useCallback(
-    async (taskId: string, content: string): Promise<void> => {
-      const ctx = classifyPendingRef.current.get(taskId);
-      if (!ctx || ctx.done) return;
-      ctx.done = true;
-      const raw = content.trim() ? content : (classifyRawRef.current.get(taskId) ?? "");
-      classifyPendingRef.current.delete(taskId);
-      classifyRawRef.current.delete(taskId);
-      const parsed = parseWorkIntentContract(raw);
-      const contract = parsed.contract;
-      if (!contract) {
-        setMessages((prev) =>
-          prev.map((m) =>
-            m.taskId === taskId
-              ? {
-                  ...m,
-                  text: parsed.visible,
-                  notice: "没有读出意图判定，这句没有写入工作记录。",
-                  retryable: true,
-                }
-              : m,
-          ),
-        );
-        return;
-      }
-      const route = decideWorkIntentRoute(contract.intent);
-      const reply = contract.reply || parsed.visible;
-      setMessages((prev) =>
-        prev.map((m) =>
-          m.taskId === taskId
-            ? {
-                ...m,
-                text:
-                  reply ||
-                  (route.action === "ask"
-                    ? "这条要记吗？"
-                    : route.action === "note"
-                      ? "本条信息已记录。"
-                      : "这句没有可用的回复。"),
-                notice:
-                  route.action === "ask" ? "这句没有写入工作记录。" : null,
-              }
-            : m,
-        ),
-      );
-      if (route.action === "note") {
-        await finishNote({
-          messageId: taskId,
-          ctx: { userText: ctx.userText, week: ctx.week, today: ctx.today, index: ctx.index },
-          picked: ctx.picked,
-          contract,
-          confirmed: false,
-        });
-        return;
-      }
-      if (route.action === "reply") return;
-      if (route.action === "ask") {
-        setNoteAsk({
-          text: ctx.userText,
-          picked: ctx.picked,
-          contract,
-          week: ctx.week,
-          today: ctx.today,
-          index: ctx.index,
-          questionId: "note-ask-" + nextId(),
-        });
-        setMessages((prev) =>
-          prev.map((m) =>
-            m.taskId === taskId
-              ? { ...m, notice: "没有把握把这条当工作记录，先确认。" }
-              : m,
-          ),
-        );
-        return;
-      }
-      let target: PeriodReviewTarget | null = null;
-      if (route.action === "period-review") {
-        target =
-          detectPeriodReviewTarget(ctx.userText, new Date(), tzOffsetRef.current) ??
-          (contract.period
-            ? periodReviewTargetForPeriod(contract.period, new Date(), tzOffsetRef.current)
-            : null);
-      }
-      await submitRoutedWorkIntent(route.action, ctx.userText, ctx.picked, target, ctx.startedAtMs);
-    },
-    [finishNote, submitRoutedWorkIntent],
-  );
-
-  /**
    * 终态后回读结果：有限重试；失败给出可见提示与重试入口。
-   *
-   * 返回宿主给出的正文（读不到返回 null），OD-ARCH-104 的判定执行需要它。
    */
   const loadResult = useCallback(async (taskId: string, state: TaskState): Promise<string | null> => {
     let lastError = "";
@@ -2398,40 +1600,8 @@ export function HomeChat({
             };
           });
           settle();
-          const finalText = await loadResult(taskId, status.status);
-          // OD-ARCH-176：意图判定在终态之后执行——模型只交回判定，
-          // 写不写、写到哪由这里校验后决定。被用户取消的这一轮不写任何东西。
-          if (status.status === "cancelled" || status.status === "interrupted") {
-            const pending = classifyPendingRef.current.get(taskId);
-            if (pending && !pending.done) {
-              pending.done = true;
-              // 取消的这一轮不会再执行判定：连索引与流式原文一起丢掉。
-              classifyPendingRef.current.delete(taskId);
-              classifyRawRef.current.delete(taskId);
-              setMessages((prev) =>
-                prev.map((m) =>
-                  m.taskId === taskId
-                    ? { ...m, notice: "本轮已取消，没有判断也没有写入工作记录。" }
-                    : m,
-                ),
-              );
-            }
-            const periodPending = periodPendingRef.current.get(taskId);
-            if (periodPending && !periodPending.done) {
-              periodPending.done = true;
-              periodPendingRef.current.delete(taskId);
-              periodRawRef.current.delete(taskId);
-              setMessages((prev) =>
-                prev.map((m) =>
-                  m.taskId === taskId
-                    ? { ...m, notice: "本轮已取消，没有生成周期复盘。" }
-                    : m,
-                ),
-              );
-            }
-          } else {
-            // 回读失败时消息里可能还留着流式收到的判定块 JSON：它会被「复制」
-            // 和下一轮上下文带出去。判定执行前先就地剥掉，只留给人看的那段。
+          await loadResult(taskId, status.status);
+          if (status.status !== "cancelled" && status.status !== "interrupted") {
             setMessages((prev) =>
               prev.map((m) =>
                 m.taskId === taskId && m.role === "assistant"
@@ -2439,31 +1609,6 @@ export function HomeChat({
                   : m,
               ),
             );
-            await settleWorkIntent(taskId, finalText ?? "");
-            // 周期复盘同样只在任务成功时落盘；失败的半截输出不写入。
-            const periodPending = periodPendingRef.current.get(taskId);
-            if (periodPending && !periodPending.done) {
-              if (status.status === "succeeded") {
-                const periodOutcome = await settlePeriodReview(taskId, finalText ?? "");
-                if (periodOutcome) {
-                  setMessages((prev) => [
-                    ...prev,
-                    { id: nextId(), role: "assistant", local: true, text: periodOutcome },
-                  ]);
-                }
-              } else {
-                periodPending.done = true;
-                periodPendingRef.current.delete(taskId);
-                periodRawRef.current.delete(taskId);
-                setMessages((prev) =>
-                  prev.map((m) =>
-                    m.taskId === taskId
-                      ? { ...m, notice: "本轮未成功完成，没有生成周期复盘。" }
-                      : m,
-                  ),
-                );
-              }
-            }
           }
           // OD-ARCH-069：超时（unknown）必须说清楚等了多少秒、没有自动重试，
           // 并留出「重发」入口。引擎的 note 已带秒数；缺省时给一句保守文案。
@@ -2486,36 +1631,6 @@ export function HomeChat({
                 prev.map((m) =>
                   m.taskId === taskId
                     ? { ...m, notice: note, retryable: true, toolNote: null }
-                    : m,
-                ),
-              );
-            }
-            const periodPending = periodPendingRef.current.get(taskId);
-            if (periodPending && !periodPending.done) {
-              periodPending.done = true;
-              periodPendingRef.current.delete(taskId);
-              periodRawRef.current.delete(taskId);
-              setMessages((prev) =>
-                prev.map((m) =>
-                  m.taskId === taskId
-                    ? { ...m, notice: "本轮未成功完成，没有生成周期复盘。" }
-                    : m,
-                ),
-              );
-            }
-            const classifyPending = classifyPendingRef.current.get(taskId);
-            if (classifyPending && !classifyPending.done) {
-              classifyPending.done = true;
-              classifyPendingRef.current.delete(taskId);
-              classifyRawRef.current.delete(taskId);
-              setMessages((prev) =>
-                prev.map((m) =>
-                  m.taskId === taskId
-                    ? {
-                        ...m,
-                        notice: "本轮没有判断出这句怎么处理，也没有写入工作记录。",
-                        retryable: true,
-                      }
                     : m,
                 ),
               );
@@ -2547,7 +1662,7 @@ export function HomeChat({
       stopped = true;
       window.clearInterval(timer);
     };
-  }, [activeTaskId, loadResult, settleWorkIntent, settlePeriodReview]);
+  }, [activeTaskId, loadResult]);
 
   // 只在切换线程时落到底部；生成中新增 token 不再强制滚动，保证用户能自由回看历史。
   useEffect(() => {
@@ -2649,18 +1764,15 @@ export function HomeChat({
     async (
       raw: string,
       picked: AttachmentInput[] = [],
-      skipRegenerateConfirm = false,
     ): Promise<boolean> => {
       const text = raw.trim();
-      if (!text || busy) return false;
+      if (!text || busy || modelBusy) return false;
       const seq = ++sendSeqRef.current;
       const requestThreadKey = threadKey;
       const isCurrentRequest = () =>
         aliveRef.current &&
         seq === sendSeqRef.current &&
         requestThreadKey === threadKeyRef.current;
-      // 新的输入代表用户已经在对话里作答；未确认的「这条要记吗」随之收起。
-      setNoteAsk(null);
       const decision = currentEngineSubmitDecision(text);
       if (!decision.allowed) {
         setMessages((prev) => [
@@ -2670,305 +1782,17 @@ export function HomeChat({
         ]);
         return false;
       }
-      // 工作记录与周期复盘已收口到「工作记录」分页；首页 weekly 分类专用于「工作思考」讨论，不再拦截成复盘或随手记。
-      const reviewTarget = null as PeriodReviewTarget | null;
-      if (reviewTarget && !skipRegenerateConfirm) {
-        try {
-          const existing = await shell.worklogPeriodReviewRead(
-            reviewTarget.period,
-            reviewTarget.start,
-            reviewTarget.end,
-          );
-          if (existing.exists && existing.status === "已确认") {
-            setMessages((prev) => [
-              ...prev,
-              { id: nextId(), role: "user", text },
-              {
-                id: nextId(),
-                role: "assistant",
-                text: "",
-                error:
-                  "该周期复盘已确认，不能重新生成覆盖。" +
-                  "如确需更新，请换一个周期或先人工保留确认版。",
-              },
-            ]);
-            return false;
-          }
-          if (existing.exists && existing.status === "草稿") {
-            setPeriodConfirm({ text, picked, target: reviewTarget });
-            return false;
-          }
-        } catch (e) {
-          setMessages((prev) => [
-            ...prev,
-            { id: nextId(), role: "user", text },
-            {
-              id: nextId(),
-              role: "assistant",
-              text: "",
-              error: "读取已有周期复盘失败：" + String(e) +
-                "。为避免覆盖原文件，本次没有生成。",
-            },
-          ]);
-          return false;
-        }
-      }
       resetCancelState();
       setMaskerWarning(null);
-    // OD-ARCH-078 S3：记录提交时刻，完成后算「本轮耗时」。
-    const startedAtMs = Date.now();
-    setMessages((prev) => [...prev, { id: nextId(), role: "user", text }]);
+      const startedAtMs = Date.now();
+      setMessages((prev) => [...prev, { id: nextId(), role: "user", text }]);
       setBusy(true);
       setStarting(true);
-    const turnStartedAtMs = startedAtMs;
+      const turnStartedAtMs = startedAtMs;
       const token = { aborted: false, noteId: null as string | null };
       submitTokenRef.current = token;
-      // 首页 weekly 分类已转为「工作思考」纯讨论空间，不再自动拦截写入工作记录。
-      const intent = null as WorkIntent | null;
 
-      // 刚写完的记录：用户下一句若是补充/修正，交给模型做 merge/move，
-      // 不再当成新记录；若是明确要建任务，直接走候选提取。
-      let pendingHint = "";
-      const pendingReview = pendingReviewRef.current;
-      if (pendingReview) {
-        pendingReviewRef.current = null;
-        if (/(不用|不要|取消|不建|算了)/.test(text)) {
-          setMessages((prev) => [
-            ...prev,
-            {
-              id: nextId(),
-              role: "assistant",
-              local: true,
-              state: "succeeded",
-              text: "好的，不创建任务。",
-            },
-          ]);
-          setBusy(false);
-          setStarting(false);
-          return true;
-        }
-        if (/(创建任务|建个任务|加入项目|生成任务|创建|建一个)/.test(text)) {
-          const title = (pendingReview.taskTitle || "").trim();
-          if (title) {
-            try {
-              const saved = await shell.taskCreate({
-                title,
-                source_record_id: pendingReview.recordId,
-                source_quote: pendingReview.text,
-              });
-              setMessages((prev) => [
-                ...prev,
-                {
-                  id: nextId(),
-                  role: "assistant",
-                  local: true,
-                  state: "succeeded",
-                  text: "已创建任务：" + saved.task.title + "。去「项目跟踪 → 任务」查看；关联项目后会显示在对应项目下。",
-                },
-              ]);
-            } catch (e) {
-              setMessages((prev) => [
-                ...prev,
-                { id: nextId(), role: "assistant", text: "", error: "创建任务失败：" + String(e) },
-              ]);
-            }
-            setBusy(false);
-            setStarting(false);
-            return true;
-          }
-          const noticeId = nextId();
-          setMessages((prev) => [
-            ...prev,
-            {
-              id: noticeId,
-              role: "assistant",
-              local: true,
-              state: "succeeded",
-              text: "已按这条记录生成任务候选，请到「项目跟踪 → 任务」审核。",
-            },
-          ]);
-          setBusy(false);
-          setStarting(false);
-          void analyzeRecordAfterWrite(pendingReview.recordId, noticeId);
-          return true;
-        }
-        pendingHint =
-          "上一轮刚由工作台保存的记录：" +
-          pendingReview.date +
-          " 第 " +
-          (pendingReview.entryIndex + 1) +
-          " 条（" +
-          pendingReview.recordId +
-          "）。用户这句话是在补充或修正它：优先用 merge 或 move 指向该条，不要重复 append。";
-      }
-
-      let worklogNotice: string | null = null;
-      /** 周期复盘材料（OD-WR-505）：记录、任务统计与既往复盘标题都由宿主汇集。 */
-      let periodContext: {
-        target: PeriodReviewTarget;
-        material: string;
-        recordCount: number;
-        taskCount: number;
-        taskStats: { completed: number; uncompleted: number; overdue: number };
-        priorReviews: string[];
-      } | null = null;
       try {
-        // note = 模型判这句怎么记，宿主校验后才落盘；
-        // report = 先把当周记录读出来，模型才有米下锅。
-        // 其它场景与普通对话不进入这套流程，行为不变。
-        let worklog: { week: string; exists: boolean; content: string } | null = null;
-        if (intent === "note") {
-          // OD-ARCH-176：工作记录场景废除「陈述句先落盘」快路径。
-          // 每轮先做一次分类调用：note 落盘、instruction/chat 只回复、
-          // period-review 再汇集材料出稿；拿不准由宿主提问，不猜着写。
-          const weekRead = await shell.worklogReadWeek();
-          const today = todayDateKey(new Date(), tzOffsetRef.current);
-          let index = buildWorklogIndex(weekRead.content, weekRead.week);
-          const prevLabel = previousWeekLabel(weekRead.week);
-          if (prevLabel) {
-            try {
-              const prevRead = await shell.worklogReadWeek(prevLabel);
-              if (prevRead.content.trim()) {
-                const prevIndex = buildWorklogIndex(prevRead.content, prevRead.week);
-                index = {
-                  week: weekRead.week,
-                  entries: [...prevIndex.entries, ...index.entries],
-                };
-              }
-            } catch {
-              // 上一周读不到就只用本周索引，不阻断分类。
-            }
-          }
-          let dir = workspaceDir;
-          if (!dir && projectDir) {
-            dir = projectDir;
-            setWorkspaceDir(dir);
-          }
-          if (!dir) {
-            dir = await resolveWorkspaceDir();
-            setWorkspaceDir(dir);
-          }
-          if (!dir) {
-            throw new Error(
-              workspaceNoteRef.current ?? "无法为引擎提供工作目录（宿主未返回可用目录）。",
-            );
-          }
-          const continuation = Boolean(effectiveEngineSessionId) && !replayNextTurn;
-          const classifyPrompt = composeConversationPrompt({
-            preset,
-            turns: messages.map((m) => ({ role: m.role, text: m.text })),
-            current: composeWithAttachments(text, picked),
-            continuation,
-            mode: "classify",
-            noteIndex: {
-              week: weekRead.week,
-              today,
-              entries: describeIndex(index, today),
-            },
-          });
-          const promptText = pendingHint
-            ? classifyPrompt + "\n\n" + pendingHint
-            : classifyPrompt;
-          const factsNow = factsRef.current;
-          const effort = pickRoutedWorkIntentEffort("classify");
-          const receipt = await host.submitTask({
-            promptText,
-            workspaceDir: dir,
-            intent: isSceneKey(activeTag) ? SCENES[activeTag].scenario : undefined,
-            userInputText: picked.length > 0 ? attachmentScanText(text, picked) : text,
-            engineSessionId: effectiveEngineSessionId,
-            reasoningEffort: effort,
-            effortEvidence: currentEffortEvidence(),
-            provider: factsNow?.provider ?? null,
-            model: factsNow?.model ?? null,
-          });
-          if (receipt.engine_session_id) {
-            setLocalEngineSessionId(receipt.engine_session_id);
-            onEngineSessionId?.(receipt.engine_session_id);
-          }
-          if (token.aborted) {
-            try {
-              await host.cancelTask(receipt.omni_task_id);
-            } catch {
-              // 放弃提交时取消失败不改变「这一轮不写盘」的结论。
-            }
-            return true;
-          }
-          setMessages((prev) => [
-            ...prev,
-            {
-              id: nextId(),
-              role: "assistant",
-              text: "",
-              taskId: receipt.omni_task_id,
-              state: receipt.status,
-              startedAtMs: turnStartedAtMs,
-              endedAtMs: null,
-              sentText: text,
-              notice:
-                "已读出 " +
-                weekRead.week +
-                (prevLabel ? " 与 " + prevLabel : "") +
-                " 的 " +
-                index.entries.length +
-                " 条记录；先判断这句该怎么处理。",
-            },
-          ]);
-          classifyPendingRef.current.set(receipt.omni_task_id, {
-            userText: text,
-            week: weekRead.week,
-            today,
-            index,
-            picked,
-            startedAtMs: turnStartedAtMs,
-            done: false,
-          });
-          setActiveTaskId(receipt.omni_task_id);
-          ownInflightRef.current = receipt.omni_task_id;
-          inflightCbRef.current?.(receipt.omni_task_id);
-          onTaskCreated?.(receipt.omni_task_id);
-          return true;
-        } else if (intent === "report") {
-          try {
-            const week = await shell.worklogReadWeek();
-            worklog = { week: week.week, exists: week.exists, content: week.content };
-            worklogNotice = week.exists
-              ? `已带上 ${week.week} 的工作记录（${week.content.length} 字符）。`
-              : `${week.week} 还没有工作记录，周报只能如实说明这一点。`;
-          } catch (e) {
-            // 读不到就说读不到：不拿空材料冒充「本周没做事」。
-            worklogNotice = "读取当周工作记录失败：" + String(e) + "；本次周报不会包含本周记录。";
-          }
-        } else if (intent === "period-review") {
-          if (!reviewTarget) {
-            throw new Error("没有识别出复盘周期，本次未生成周期复盘。");
-          }
-          try {
-            const collected = await shell.worklogPeriodReviewCollect(
-              reviewTarget.period,
-              reviewTarget.start,
-              reviewTarget.end,
-            );
-            periodContext = {
-              target: reviewTarget,
-              material: collected.material,
-              recordCount: collected.record_count,
-              taskCount: collected.task_count,
-              taskStats: collected.task_stats,
-              priorReviews: collected.prior_reviews,
-            };
-            worklogNotice =
-              collected.record_count === 0 && collected.task_count === 0
-                ? reviewTarget.label + "没有正式记录或任务；复盘只能如实说明。"
-                : "已带上 " + reviewTarget.label + " 的 " + collected.record_count +
-                  " 条正式记录与 " + collected.task_count + " 个任务（已完成 " +
-                  collected.task_stats.completed + " / 未完成 " +
-                  collected.task_stats.uncompleted + " / 逾期 " +
-                  collected.task_stats.overdue + "）。";
-          } catch (e) {
-            throw new Error("读取周期复盘材料失败：" + String(e) + "；本次未生成周期复盘。");
-          }
-        }
         let dir = workspaceDir;
         if (!dir && projectDir) {
           dir = projectDir;
@@ -2979,14 +1803,12 @@ export function HomeChat({
           setWorkspaceDir(dir);
         }
         if (!dir) {
-          // 宿主拒绝准备工作目录的真实原因（通常是「模型端点未获许可」），原样带出，
-          // 不要用「数据根未解析」这种会误导的通用文案。
           throw new Error(
             workspaceNoteRef.current ??
               "无法为引擎提供工作目录（宿主未返回可用目录）。",
           );
         }
-        // OD-ARCH-141 S5：只有知识意图或显式 @知识库 才检索；失败不阻断提交。
+        // AI-First 自动调阅知识库：优先按问句意图选择深度/快速检索；普通问句 >= 6 字时自动调阅命中卡片。
         let knowledgeContext: string | null = null;
         let knowledgeCitations: KnowledgeCitation[] = [];
         let knowledgeNotice: string | null = null;
@@ -3009,16 +1831,13 @@ export function HomeChat({
             }
           } else {
             const keyword = knowledgeSearchKeyword(text);
-            if (!keyword) {
-              knowledgeNotice = "已识别 @知识库，但没有可检索的词；本轮未注入知识库上下文。";
-            } else {
+            if (keyword) {
               try {
                 const search = await shell.knowledgeVaultSearch({
                   keyword,
                   tags: [],
                   properties: [],
                 });
-                // 宿主搜索是字面子串匹配，且会扫到 inbox/索引/用户笔记；这里只保留 AI 建的知识卡。
                 const cardHits = filterKnowledgeHits(search.hits);
                 const hits = cardHits.slice(0, 3);
                 if (cardHits.length === 0) {
@@ -3049,8 +1868,6 @@ export function HomeChat({
             }
           }
         } else if (text.trim().length >= 6) {
-          // AI-First 自动调阅知识库：无需手打 @知识库，只要本地知识库有高相关命中就自动注入正文并标明引用；
-          // 未配置知识库或无命中时完全静默，不打扰正常对话。
           try {
             const deep = await shell.knowledgeDeepQuery(text, []);
             if (deep.hits.length > 0) {
@@ -3065,65 +1882,31 @@ export function HomeChat({
             // 未配置知识库或读取失败时静默跳过，不阻断对话
           }
         }
-        // 检索期间可能已卸载组件或切换线程；旧返回不得进入本轮提示词与引用。
         if (!isCurrentRequest()) {
           knowledgeContext = null;
           knowledgeCitations = [];
           knowledgeNotice = null;
         }
-        // 提示词：普通对话发上下文本身；带预设的对话用同一套组装器把场景规则、
-        // 期望章节与上文（上一轮对话）一起带进去。
-        //
-        // OD-ARCH-034：续接既有引擎会话时，**不再重放上文**——上下文由引擎会话自己持有，
-        // 只发本轮输入；否则（新会话／旧线程／续接失败降级）仍按窗口化重放，保证历史不丢。
         const continuation = Boolean(effectiveEngineSessionId) && !replayNextTurn;
         let promptText = composeConversationPrompt({
           preset,
           turns: messages.map((m) => ({ role: m.role, text: m.text })),
-          // 附件正文进这一轮的用户输入：模型看到的正是用户勾选的文件原文。
           current: composeWithAttachments(text, picked),
           continuation,
-          // 意图来自本轮输入（OD-ARCH-089 S1）；其它场景恒为完整组装。
-          mode: intent ?? "report",
-          // 周期复盘的宿主材料与按周期深度的输出契约（OD-WR-505）。
-          periodReview: periodContext
-            ? {
-                period: periodContext.target.period,
-                label: periodContext.target.label,
-                start: periodContext.target.start,
-                end: periodContext.target.end,
-                material: periodContext.material,
-                recordCount: periodContext.recordCount,
-                taskCount: periodContext.taskCount,
-                taskStats: periodContext.taskStats,
-                priorReviews: periodContext.priorReviews,
-              }
-            : null,
-          // 周报模式带上当周记录（OD-ARCH-089 S2）；随手记带索引（OD-ARCH-104）。
-          worklog,
+          mode: "report",
+          periodReview: null,
+          worklog: null,
           knowledgeContext,
           knowledgeSkills,
         });
         promptText = await withHabitInjection(promptText, activeTag);
-        // 红线扫描只针对**用户原文**：场景预设里的写作规则含有「案件/线索/未公开」等词，
-        // 若把整条提示词交上去扫描，规则本身会被误判成敏感内容（OD-ARCH-021 的口径：
-        // 扫描用户原始输入，而不是拼好之后的完整提示词）。
-        const promptTextWithPending = pendingHint
-          ? promptText + "\n\n" + pendingHint
-          : promptText;
-        // OD-ARCH-176/178：所有提交轮都走同一证据门。起草轮（周报/摘要/复盘）
-        // 默认跟随模型默认；普通对话/未分类场景同样先证明档位可用，
-        // 未声明时传 null，静默降级。
-        const routedEffort = pickRoutedWorkIntentEffort(intent ?? "chat");
+        const routedEffort = pickRoutedEffort();
         const factsNow = factsRef.current;
         const submitStartedAt = Date.now();
         const receipt = await host.submitTask({
-          promptText: promptTextWithPending,
+          promptText,
           workspaceDir: dir,
-          // OD-ARCH-088：把当前生效场景的 scenario 透传给宿主；无场景时保持既有默认值
-          // （不传 intent，由 api 层回落 material_writing）。
           intent: isSceneKey(activeTag) ? SCENES[activeTag].scenario : undefined,
-          // 红线扫描必须覆盖附件正文：只扫用户原话会让附件里的禁入内容绕过检查。
           userInputText: picked.length > 0 ? attachmentScanText(text, picked) : text,
           engineSessionId: effectiveEngineSessionId,
           reasoningEffort: routedEffort,
@@ -3132,37 +1915,26 @@ export function HomeChat({
           model: factsNow?.model ?? null,
         });
         const submitMs = Date.now() - submitStartedAt;
-        // 记住本线程的引擎会话号：下一轮据此续接同一会话（真多轮）。
         if (receipt.engine_session_id) {
           setLocalEngineSessionId(receipt.engine_session_id);
           onEngineSessionId?.(receipt.engine_session_id);
         }
         if (token.aborted) {
-          // 用户在启动期间放弃了这次提交：任务号现在才回来，立刻请求取消。
           const mark = (notice: string) =>
             setMessages((prev) =>
               prev.map((m) => (m.id === token.noteId ? { ...m, notice } : m)),
             );
-          mark(`已放弃本次提交；引擎仍返回任务号 ${receipt.omni_task_id}，正在请求取消。`);
+          mark("已放弃本次提交，正在请求取消…");
           try {
             const outcome = await host.cancelTask(receipt.omni_task_id);
-            mark(
-              `已放弃本次提交；任务 ${receipt.omni_task_id} 已请求取消：` +
-                (outcome.note || outcome.phase),
-            );
+            mark("已放弃本次提交并请求取消：" + (outcome.note || outcome.phase));
           } catch (e) {
-            mark(
-              `已放弃本次提交；任务 ${receipt.omni_task_id} 的取消请求失败（需人工确认）：` +
-                String(e),
-            );
+            mark("已放弃本次提交，但取消请求失败：" + String(e));
           }
           return true;
         }
-        // 续接失败被降级为新建会话时，这一轮**没有**继承旧会话的上文：
-        // 下一轮补一次窗口化重放，把历史接回去（引擎侧此时已持有这一轮）。
         const degraded = receipt.session_mode === "degraded";
         setReplayNextTurn(degraded);
-        // OD-ARCH-068：宿主对出站文本做过隐私掩码时如实告知（只报类别与数量）。
         const masked = receipt.privacy_masked;
         const maskParts: string[] = [];
         if (masked && masked.id_card > 0) maskParts.push(`身份证号 ${masked.id_card} 处`);
@@ -3197,14 +1969,10 @@ export function HomeChat({
               materialMs: Math.max(0, submitStartedAt - turnStartedAtMs),
               submitMs,
             },
-            // OD-ARCH-069：记住本轮原文，供超时后「重发」用（不额外落盘）。
             sentText: text,
             citations: isCurrentRequest() ? knowledgeCitations : [],
             notice: [
               degraded ? "引擎会话已失效，这一轮改用新会话；下一轮会把上文补回去。" : null,
-              // OD-ARCH-089：把本轮走的路与落盘结果说清楚，用户不必猜标签去哪了。
-              intent ? describeWorkIntent(intent) + "。" : null,
-              worklogNotice,
               maskNotice,
               knowledgeNotice,
             ]
@@ -3212,19 +1980,9 @@ export function HomeChat({
               .join(" ") || null,
           },
         ]);
-        if (periodContext) {
-          periodPendingRef.current.set(receipt.omni_task_id, {
-            target: periodContext.target,
-            recordCount: periodContext.recordCount,
-            taskCount: periodContext.taskCount,
-            done: false,
-          });
-        }
         setActiveTaskId(receipt.omni_task_id);
         ownInflightRef.current = receipt.omni_task_id;
         inflightCbRef.current?.(receipt.omni_task_id);
-        // 这一轮由引擎新建了一个 DSH 会话：把任务号报给上层，便于在工作台里关联到
-        // 「项目与会话」里的引擎会话（引擎会话号从任务台账读，不改宿主协议）。
         onTaskCreated?.(receipt.omni_task_id);
         return true;
       } catch (e) {
@@ -3235,18 +1993,9 @@ export function HomeChat({
             id: nextId(),
             role: "assistant",
             text: "",
-            // OD-ARCH-104：模型这一步没跑起来时什么都没写，直说即可，不要让用户
-            // 以为已经记下来了。
-            error:
-              (intent === "note"
-                ? "这句还没有写入工作记录。"
-                : intent === "period-review"
-                    ? "本次未生成周期复盘。"
-                  : "") + String(e),
+            error: String(e),
           },
         ]);
-        // 提交被拒绝常常意味着权限/准入发生了变化：重新读一遍宿主事实。
-        // 缓存可能还是旧的（权限刚变），先作废再读。
         invalidateEngineFactsCache();
         void refreshAdmission();
         return false;
@@ -3254,7 +2003,7 @@ export function HomeChat({
         setStarting(false);
       }
     },
-    [busy, workspaceDir, resolveWorkspaceDir, refreshAdmission, messages, preset, projectDir, onTaskCreated, effectiveEngineSessionId, onEngineSessionId, replayNextTurn, activeTag, threadKey],
+    [busy, modelBusy, workspaceDir, resolveWorkspaceDir, refreshAdmission, messages, preset, projectDir, onTaskCreated, effectiveEngineSessionId, onEngineSessionId, replayNextTurn, activeTag, threadKey, knowledgeSkills, currentEffortEvidence, pickRoutedEffort],
   );
 
   /** 切换思考等级：沿用当前 provider/model，只改 reasoningEffort。 */
@@ -3292,46 +2041,31 @@ export function HomeChat({
   const appliedSceneThinkingRef = useRef<string | null>(null);
 
   /**
-   * 按场景应用默认思考档（OD-ARCH-068 S3）。
+   * 按场景同步本轮默认思考档（不重启引擎）。
    *
-   * 三条安全线：
-   *   1. 用户手动选过档就不再覆盖（effortTouchedRef）；
-   *   2. 只在引擎空闲时切换——切档要经 setModelRoute 重启引擎，生成中切换会把
-   *      正在跑的任务打断（OD-ARCH-048/059 的卡死教训）；
-   *   3. 同一场景同一档只应用一次，避免每次读端点事实都重启引擎。
-   *   4. 候选与 Profile 就绪后才应用（OD-ARCH-095 S03）：启动瞬间候选为空，
-   *      此时切档必然失败；等下一轮 state 更新再试，而不是留下一条失败提示。
+   * `host.submitTask` 已支持按次下发 `reasoningEffort`；切场景只更新本地档位选择，
+   * 绝不调用 `setModelRoute` 杀停引擎，从根上消除跨页跳转刚发送就把在途引擎停掉的竞态。
    */
   useEffect(() => {
     const wanted = (preset?.thinking ?? "").trim();
     if (!wanted || wanted === "default") return;
     if (effortTouchedRef.current) return;
-    if (busy || modelBusy || starting) return;
     if (!facts?.provider || !facts?.model) return;
-    if (!engineProfile) return;
-    if (modelEffort === wanted) return;
+    if (!modelCatalog) return;
     const mark = `${preset?.key ?? ""}:${wanted}`;
     if (appliedSceneThinkingRef.current === mark) return;
     appliedSceneThinkingRef.current = mark;
-    // OD-ARCH-096：这一档是切场景时自动套用的，用户没点任何按钮。
-    // 不再弹 60 秒提示条，只在失败时留一条（下面 selectEffort 的 byUser=false 分支保持安静）。
-    void selectEffort(wanted, false).then((ok) => {
-      // 失败（例如端点刚变、候选还没跟上）时撤销「已应用」标记，让下一轮可以重试；
-      // 否则一次失败会让这个场景永久停在旧档位上（OD-ARCH-095 S03）。
-      if (!ok && appliedSceneThinkingRef.current === mark) {
-        appliedSceneThinkingRef.current = null;
-      }
-    });
+    const gated = gatedReasoningEffort(wanted, currentEffortEvidence());
+    if (gated && gated !== "default") {
+      setModelEffort(gated);
+    }
   }, [
     preset?.key,
     preset?.thinking,
-    busy,
-    modelBusy,
-    starting,
-    facts,
-    modelEffort,
-    engineProfile,
-    selectEffort,
+    facts?.provider,
+    facts?.model,
+    modelCatalog,
+    currentEffortEvidence,
   ]);
 
   /**
@@ -3477,6 +2211,10 @@ export function HomeChat({
       setSendNote("上一条还在生成中，这条先没发出去。等它结束（或点「取消生成」）再发。");
       return;
     }
+    if (modelBusy) {
+      setSendNote("正在切换模型，请稍候一两秒再发送。");
+      return;
+    }
     setSendNote(null);
     // 附件在提交前统一校验：空文件、数量与总长超限都在这里挡住，不静默截断。
     const check = checkAttachments(attachments);
@@ -3494,7 +2232,7 @@ export function HomeChat({
       attachmentsRef.current = [];
       setAttachments([]);
     });
-  }, [input, busy, attachments, submitText]);
+  }, [input, busy, modelBusy, attachments, submitText]);
 
   /** 手动重试：重新进入轮询（已终态的任务会立即走到结果回读）。 */
   const retryQuery = useCallback((taskId: string) => {
@@ -3954,22 +2692,10 @@ export function HomeChat({
           className="mb-1 flex shrink-0 items-center gap-1.5 px-1 text-[10.5px] leading-relaxed text-outline"
           role="status"
           data-testid="fork-origin-banner"
-          data-hover-hint={
-            "父会话：" +
-            forkOrigin.parentSessionId +
-            (forkOrigin.atSeq !== null ? "；切点序号：" + forkOrigin.atSeq : "")
-          }
-          aria-label={
-            "本对话由分支创建；父会话 " +
-            forkOrigin.parentSessionId +
-            (forkOrigin.atSeq !== null ? "；切点序号 " + forkOrigin.atSeq : "")
-          }
+          aria-label="本对话由分支创建"
         >
           <Icon name="branch" className="h-3 w-3 shrink-0" />
           <span className="truncate">由分支创建</span>
-          {forkOrigin.atSeq !== null ? (
-            <span className="shrink-0">· 切点 {forkOrigin.atSeq}</span>
-          ) : null}
         </div>
       ) : null}
       {maskerWarning ? (
@@ -4122,7 +2848,6 @@ export function HomeChat({
         activeTaskId={activeTaskId}
         setSendNote={setSendNote}
         tipNote={tipNote}
-        setCitationPreview={setCitationPreview}
         elapsed={elapsed}
         artifactRoot={artifactRoot}
         approvals={approvals}
@@ -4176,14 +2901,12 @@ export function HomeChat({
         mentionItems={mentionItems}
         mentionBusy={mentionBusy}
         dragging={dragging}
-        noteAsk={noteAsk}
         factsLoading={factsLoading}
         reportInputFocus={reportInputFocus}
         inputRef={inputRef}
         canSubmit={canSubmit}
         rootKindOf={rootKindOf}
         selectModel={selectModel}
-        answerNoteAsk={answerNoteAsk}
         selectEffort={selectEffort}
         addAttachment={addAttachment}
         removeAttachment={removeAttachment}
@@ -4288,54 +3011,6 @@ export function HomeChat({
         className="flex-shrink-0 transition-[flex-grow] duration-200 ease-out"
         style={{ flexGrow: empty ? 1 : 0, flexBasis: 0 }}
       />
-
-      <ConfirmDialog
-        open={periodConfirm !== null}
-        title="重新生成周期复盘"
-        description="该周期已有一份复盘草稿。继续生成会先把旧草稿备份为 .bak，再写入新的草稿；已确认的复盘不会被覆盖。"
-        confirmLabel="重新生成"
-        onConfirm={() => {
-          const request = periodConfirm;
-          setPeriodConfirm(null);
-          if (request) void submitText(request.text, request.picked, true);
-        }}
-        onCancel={() => setPeriodConfirm(null)}
-        testId="period-review-regenerate-dialog"
-      />
-
-      {citationPreview ? (
-        <div
-          className="fixed inset-0 z-[90] flex items-center justify-center bg-black/25 p-5"
-          data-testid="knowledge-citation-preview"
-          onClick={() => setCitationPreview(null)}
-        >
-          <div
-            role="dialog"
-            aria-modal="true"
-            aria-label={`知识卡：${citationPreview.file_name}`}
-            className="w-full max-w-2xl max-h-[78vh] flex flex-col rounded-xl bg-surface p-4 shadow-xl ring-1 ring-outline-variant/40"
-            onClick={(event) => event.stopPropagation()}
-          >
-            <div className="flex items-start justify-between gap-3 border-b border-outline-variant/30 pb-2.5">
-              <div className="min-w-0">
-                <p className="text-[14px] font-medium text-on-surface truncate">{citationPreview.file_name}</p>
-                <p className="text-[11px] text-outline truncate">{citationPreview.relative_path}</p>
-              </div>
-              <button
-                type="button"
-                onClick={() => setCitationPreview(null)}
-                className="text-outline hover:text-on-surface"
-                aria-label="关闭知识卡预览"
-              >
-                ×
-              </button>
-            </div>
-            <div className="mt-3 min-h-0 overflow-y-auto text-[13px] text-on-surface">
-              <MarkdownText text={citationPreview.content} />
-            </div>
-          </div>
-        </div>
-      ) : null}
     </div>
   );
 }

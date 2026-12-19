@@ -24,6 +24,7 @@ import type {
   ProfileSceneEntry,
   ReadingStats,
 } from "../types";
+import type { AttachmentInput } from "../attachmentPrompt";
 import { useThreadCategories, type ThreadCategory } from "../threadCategories";
 import type { Scene } from "./Dock";
 import { HomeChat, type ChatPreset } from "./HomeChat";
@@ -380,6 +381,7 @@ export function HomeCanvas({
   // 从场景页「去对话」过来：一次性请求槽决定是打开旧对话还是新建。
   // OD-ARCH-091：请求可以带一句预填草稿（例如「整理成周报」），只放进输入框，不自动发送。
   const [initialInput, setInitialInput] = useState<string>("");
+  const [initialAttachments, setInitialAttachments] = useState<AttachmentInput[]>([]);
   useEffect(() => {
     const req = takePendingThreadRequest();
     if (req.open) {
@@ -389,6 +391,7 @@ export function HomeCanvas({
         setActiveTag(t.tag);
         setViewKey(t.id);
         setInitialInput("");
+        setInitialAttachments([]);
       }
     } else if (req.create) {
       const t = createThread({ tag: req.create, preset: req.create });
@@ -396,6 +399,7 @@ export function HomeCanvas({
       setActiveTag(req.create);
       setViewKey(t.id);
       setInitialInput(req.prompt ?? "");
+      setInitialAttachments(req.attachments ?? []);
     }
     refresh();
   }, [refresh]);
@@ -510,6 +514,7 @@ export function HomeCanvas({
     setViewKey(t.id);
     // 手动新开对话不带任何预填草稿（OD-ARCH-091）。
     setInitialInput("");
+    setInitialAttachments([]);
     pendingIdRef.current = null;
     refresh();
   }, [activeTag, refresh]);
@@ -586,6 +591,7 @@ export function HomeCanvas({
           initialMessages={active?.messages ?? []}
           forkOrigin={active?.forkOrigin ?? null}
           initialInput={initialInput}
+          initialAttachments={initialAttachments}
           engineSessionId={active?.engineSessionId ?? null}
           inflightTaskId={active?.inflightTaskId ?? null}
           onInflightTaskChange={(taskId) => {

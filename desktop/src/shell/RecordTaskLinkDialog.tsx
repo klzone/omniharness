@@ -173,9 +173,8 @@ export function RecordTaskLinkDialog({
                   />
                   <span className="min-w-0 flex-1">
                     <span className="block text-[11.5px] font-medium text-on-surface">
-                      任务已不存在
+                      已删除的任务
                     </span>
-                    <span className="mono block text-[10px] text-outline">{id}</span>
                   </span>
                   <span className="wr-task-state is-missing">缺失</span>
                 </label>
@@ -199,7 +198,6 @@ export function RecordTaskLinkDialog({
                         {task.title}
                       </span>
                       <span className="mt-0.5 flex flex-wrap items-center gap-x-2 text-[10px] text-outline">
-                        <span className="mono">#{task.id}</span>
                         {task.category ? <span>{task.category}</span> : null}
                         {task.due_date ? <span>截止 {task.due_date}</span> : null}
                       </span>

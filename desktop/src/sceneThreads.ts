@@ -17,6 +17,7 @@ import type { KnowledgeCitation } from "./knowledgeRetrieval";
 import type { TimelineEntry } from "./shell/timelineModel";
 import type { TaskState } from "./types";
 import { isSceneKey, type SceneKey } from "./scenes";
+import type { AttachmentInput } from "./attachmentPrompt";
 import { invoke, isTauri } from "@tauri-apps/api/core";
 
 const THREADS_KEY = "omnidesk.scenes.threads.v1";
@@ -559,37 +560,47 @@ let pendingOpenThreadId: string | null = null;
 let pendingNewThreadTag: ThreadTag | null = null;
 /** 一次性预填文本（OD-ARCH-091）：新建对话时把这句话放进输入框，不自动发送。 */
 let pendingNewThreadPrompt: string | null = null;
+/** 一次性预填附件：如从工作记录/周期复盘点「继续讨论」时，把原文作为引用块带入对话。 */
+let pendingNewThreadAttachments: AttachmentInput[] = [];
 
 export function requestOpenThread(id: string): void {
   pendingOpenThreadId = id;
   pendingNewThreadTag = null;
   pendingNewThreadPrompt = null;
+  pendingNewThreadAttachments = [];
 }
 
 /**
  * 请求首页新开一段对话。
  *
  * `prompt` 只是预填到输入框的草稿，**不自动提交**——用户还要自己按发送。
- * 这样「转周报」按钮不会替用户花掉一次模型调用。
  */
-export function requestNewThread(tag: ThreadTag, prompt?: string): void {
+export function requestNewThread(
+  tag: ThreadTag,
+  prompt?: string,
+  attachments?: AttachmentInput[],
+): void {
   pendingOpenThreadId = null;
   pendingNewThreadTag = tag;
   pendingNewThreadPrompt = prompt?.trim() ? prompt : null;
+  pendingNewThreadAttachments = attachments ? [...attachments] : [];
 }
 
 export function takePendingThreadRequest(): {
   open: string | null;
   create: ThreadTag | null;
   prompt: string | null;
+  attachments: AttachmentInput[];
 } {
   const out = {
     open: pendingOpenThreadId,
     create: pendingNewThreadTag,
     prompt: pendingNewThreadPrompt,
+    attachments: pendingNewThreadAttachments,
   };
   pendingOpenThreadId = null;
   pendingNewThreadTag = null;
   pendingNewThreadPrompt = null;
+  pendingNewThreadAttachments = [];
   return out;
 }

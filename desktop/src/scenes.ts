@@ -35,7 +35,7 @@ export interface SceneDef {
 export const SCENES: Record<SceneKey, SceneDef> = {
   weekly: {
     key: "weekly",
-    label: "工作记录",
+    label: "工作思考",
     dockLabel: "工作记录",
     scenario: "weekly_report",
     preset: "weekly",

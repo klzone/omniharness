@@ -149,22 +149,25 @@ export function ReviewArchive({
   }, []);
 
   /**
-   * 交给 AI 继续分析：只预填复盘周期与文档编号，不自动发送。
-   * 全局对话采集保持保守不扩：不把对话内容写回复盘或记录，避免任何输入被误记。
+   * 去工作思考讨论：把当前复盘全文作为引用卡片带入首页「工作思考」对话，
+   * 输入框只放简短引导语且不自动发送，用户可补充具体想讨论的问题后再发出。
    */
   function handReviewToAi() {
     if (!detail || !selected) return;
+    const label = PERIOD_FULL_LABEL[detail.period] + "复盘";
+    const fileName = `${label}-${detail.range}.md`;
     requestNewThread(
       "weekly",
-      "请继续分析" +
-        PERIOD_FULL_LABEL[detail.period] +
-        "复盘（" +
-        detail.range +
-        "），文档 #" +
-        detail.period +
-        "/" +
-        detail.range +
-        "。引用记录与任务见复盘档案，不要修改任何文件，只做分析。",
+      `请结合这份${label}（${detail.range}），帮我继续深入分析或讨论下一步重点：`,
+      [
+        {
+          path: detail.path || `review://${detail.period}/${detail.range}`,
+          fileName,
+          sha256: "inline",
+          content: detail.body,
+          contentKind: "text",
+        },
+      ],
     );
     onNavigate("home");
   }
@@ -453,7 +456,7 @@ export function ReviewArchive({
             kind: "ok",
             text:
               "已写入复盘草稿" +
-              (saved.backup ? "，旧草稿已备份为 .bak" : "") +
+              (saved.backup ? "（已自动保留上一版备份）" : "") +
               "。",
           });
           setReloadTick((value) => value + 1);
@@ -749,7 +752,7 @@ export function ReviewArchive({
             <div className="wr-review-placeholder">
               <p className="text-[13px] font-medium text-on-surface">选择一份复盘查看正文。</p>
               <p className="mt-1.5 text-[11px] leading-relaxed text-outline">
-                左侧列出周、月、季、年复盘。生成入口在筛选栏右侧，内容由首页对话里的 AI 起草。
+                左侧列出周、月、季、年复盘。可在上方筛选栏右侧直接汇总记录与任务生成复盘草稿。
               </p>
             </div>
           ) : detailLoading ? (
@@ -818,7 +821,7 @@ export function ReviewArchive({
                   title={
                     detail.status === "已确认"
                       ? "已确认复盘不可覆盖"
-                      : "重新生成草稿（旧版备份为 .bak）"
+                      : "重新生成草稿（自动保留上一版备份）"
                   }
                   className="wr-primary-button"
                 >
@@ -893,9 +896,8 @@ export function ReviewArchive({
                               "wr-ref-chip" + (missing ? " is-missing" : "")
                             }
                           >
-                            <span className="mono shrink-0 text-outline">{id}</span>
                             <span className="min-w-0 truncate">
-                              {recordTitles[id] ?? (missing ? "已删除" : "读取中…")}
+                              {recordTitles[id] ?? (missing ? "已删除记录" : "读取中…")}
                             </span>
                           </button>
                         );
@@ -920,9 +922,8 @@ export function ReviewArchive({
                             className="wr-linked-task"
                           >
                             <span className="mt-[1px] h-1.5 w-1.5 shrink-0 rounded-full bg-primary/50" />
-                            <span className="mono shrink-0 text-[10px] text-outline">{id}</span>
                             <span className="min-w-0 flex-1 truncate text-on-surface">
-                              {task?.title ?? (missing ? "已删除" : "读取中…")}
+                              {task?.title ?? (missing ? "已删除任务" : "读取中…")}
                             </span>
                             <span className="shrink-0 text-[10px] text-outline">
                               {task?.state ?? ""}

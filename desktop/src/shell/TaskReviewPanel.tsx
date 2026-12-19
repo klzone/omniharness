@@ -434,16 +434,9 @@ export function TaskReviewPanel({
                   data-candidate-verdict=""
                   className="mt-2 flex flex-wrap items-center gap-x-2 gap-y-1 text-[10.5px] text-outline"
                 >
-                  <span className="mono">
-                    {selected.verdict.conclusion === "pass" ? "验收通过" : "需人工确认"}
+                  <span>
+                    {selected.verdict.conclusion === "pass" ? "自动校验通过" : "建议核对要素后再入库"}
                   </span>
-                  {selected.verdict.checks
-                    .filter((check) => !check.pass)
-                    .map((check) => (
-                      <span key={check.id} className="mono text-error">
-                        {check.id}
-                      </span>
-                    ))}
                 </div>
               ) : null}
 

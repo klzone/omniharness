@@ -57,7 +57,7 @@ test("分类名回退：内置名、自定义键与未知键都可读", () => {
   const categories = [category("custom:学习", "学习笔记")];
   assert.equal(sessionCategoryLabel("custom:学习", categories), "学习笔记");
   assert.equal(sessionCategoryLabel("custom:随手", categories), "随手");
-  assert.equal(sessionCategoryLabel("weekly", categories), "工作记录");
+  assert.equal(sessionCategoryLabel("weekly", categories), "工作思考");
   assert.equal(sessionCategoryLabel("legacy:old", categories), "legacy:old");
 });
 

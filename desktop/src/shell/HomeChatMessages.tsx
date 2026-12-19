@@ -5,7 +5,6 @@ import type {
 } from "../types";
 import type { ChatMessage } from "../sceneThreads";
 import type { QuestionRequest } from "../types";
-import { shell } from "../api";
 import { requestKnowledgeFocus } from "../knowledgeNavigation";
 import { TERMINAL_STATES } from "../types";
 import {
@@ -15,7 +14,6 @@ import {
   AssistantText,
   TipButton,
   elapsedText,
-  durationText,
 } from "./HomeChatTimeline";
 import { Icon } from "../components/Icon";
 import { BrandMark } from "../components/BrandMark";
@@ -35,7 +33,6 @@ export interface HomeChatMessagesProps {
   activeTaskId: string | null;
   setSendNote: (...args: any[]) => any;
   tipNote: { id: string; text: string } | null;
-  setCitationPreview: (...args: any[]) => any;
   elapsed: any;
   artifactRoot: any;
   approvals: Record<string, ApprovalRequest[]>;
@@ -72,7 +69,6 @@ export function HomeChatMessages(props: HomeChatMessagesProps) {
     activeTaskId,
     setSendNote,
     tipNote,
-    setCitationPreview,
     elapsed,
     artifactRoot,
     approvals,
@@ -155,7 +151,7 @@ export function HomeChatMessages(props: HomeChatMessagesProps) {
                   aria-hidden="true"
                 >
                   <span className="font-headline-md text-[11px] font-semibold">
-                    {m.local ? "L" : m.executed ? "E" : modelInitial}
+                    {modelInitial}
                   </span>
                 </div>
                 <div className="neu-msg-assistant rounded-2xl rounded-tl-sm p-4 text-[15px] text-on-surface space-y-2.5 min-w-0">
@@ -163,17 +159,16 @@ export function HomeChatMessages(props: HomeChatMessagesProps) {
                     <Icon name="shield-check" className="w-[15px] h-[15px]" />
                     <span>
                       {m.local
-                        ? "工作台本地处理 · 未调用模型"
+                        ? "本地处理"
                         : m.executed
-                          ? "工作台已执行 · 模型判定"
-                          : "模型输出 · 未复核"}
+                          ? "工作台已执行"
+                          : "模型输出"}
                       {m.state ? " · " + STATE_LABEL[m.state] : ""}
                       {m.taskId && (pendingApprovals[m.taskId] ?? 0) > 0 ? " · 等待审批中" : ""}
                       {m.taskId && activeTaskId === m.taskId && elapsed > 0 ? ` · 已等待 ${elapsed}s` : ""}
                       {m.taskId && ttfb[m.taskId] !== undefined
                         ? ` · 首字 ${ttfb[m.taskId].toFixed(1)}s`
                         : ""}
-                      {m.stopReason ? " · stop=" + m.stopReason : ""}
                     </span>
                   </div>
 
@@ -194,9 +189,6 @@ export function HomeChatMessages(props: HomeChatMessagesProps) {
                               <p className="text-on-surface-variant">
                                 {a.reason || "引擎没有给出原因。"}
                               </p>
-                              {a.callId ? (
-                                <p className="text-[10.5px] text-outline">请求编号 {a.callId}</p>
-                              ) : null}
                             </div>
                           </div>
                           {a.status === "pending" ? (
@@ -263,8 +255,7 @@ export function HomeChatMessages(props: HomeChatMessagesProps) {
                     </div>
                   ) : !m.text && m.state === "succeeded" ? (
                     <div className="rounded-lg bg-surface-container px-3 py-2 text-[12px] leading-relaxed text-on-surface-variant">
-                      引擎报告已完成，但没有返回任何正文。若界面此时空白，请点「重新查询」；若反复如此，
-                      把这次任务号告诉我（可在应用数据根的 engine-state 里查到）。
+                      本轮已完成，但未返回正文。可点下方「重新查询」或「重新生成」再试一次。
                     </div>
                   ) : m.text ? (
                   <div className="space-y-2">
@@ -299,13 +290,8 @@ export function HomeChatMessages(props: HomeChatMessagesProps) {
                           data-testid="knowledge-citation"
                           onClick={() => {
                             setSendNote(null);
-                            // KUI-01：引用切换到知识库并定位；预览读取保留，切换后由资产页打开。
                             requestKnowledgeFocus(citation.relative_path);
                             onNavigate("knowledge");
-                            void shell
-                              .knowledgeVaultReadNote(citation.relative_path)
-                              .then((note) => setCitationPreview(note))
-                              .catch((e: unknown) => setSendNote("打开引用失败：" + String(e)));
                           }}
                           className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-surface-container text-primary text-[11px] hover:bg-surface-container-high transition-colors"
                           title={citation.relative_path}
@@ -390,33 +376,19 @@ export function HomeChatMessages(props: HomeChatMessagesProps) {
                           busy || branchBusy || !onBranchNewThread || typeof m.forkSeq !== "number" || !effectiveEngineSessionId
                         }
                         title={
-                          typeof m.forkSeq !== "number"
-                            ? "引擎没有返回本轮切点序号，暂时无法分支。"
-                            : !effectiveEngineSessionId
-                              ? "这条对话还没有引擎会话号，无法在引擎侧分支。"
-                              : "从这条回复分出一条新对话：引擎侧继承到这里为止的上下文，之后各自继续。"
+                          typeof m.forkSeq !== "number" || !effectiveEngineSessionId
+                            ? "当前消息暂不支持创建对话分支。"
+                            : "从这条回复分出一条新对话，继承到这里为止的上下文。"
                         }
                         onClick={() => void branchToNewThread(m.id, messages.slice(0, mi + 1), m.forkSeq)}
                       />
                       {elapsedText(m.startedAtMs, m.endedAtMs) ? (
                         <span
                           className="inline-flex items-center gap-1 px-1.5 py-0.5 text-[11px] text-outline"
-                          data-hover-hint="从提交到本轮结束的实际等待时间，含排队、生成、工具调用和结果回读。"
+                          data-hover-hint="本轮响应总耗时"
                         >
                           <Icon name="clock" className="w-[13px] h-[13px]" />
                           <span>{elapsedText(m.startedAtMs, m.endedAtMs)}</span>
-                        </span>
-                      ) : null}
-                      {m.timing ? (
-                        <span
-                          className="inline-flex items-center gap-1 px-1.5 py-0.5 text-[11px] text-outline"
-                          data-hover-hint="判定=分类模型；素材=记录/任务汇集与检索；提交=启动引擎与宿主排队。模型首字时间见上方「首字」。"
-                        >
-                          {m.timing.classifyMs !== undefined ? (
-                            <span>判定 {durationText(m.timing.classifyMs) ?? "—"} · </span>
-                          ) : null}
-                          <span>素材 {durationText(m.timing.materialMs) ?? "—"}</span>
-                          <span>· 提交 {durationText(m.timing.submitMs) ?? "—"}</span>
                         </span>
                       ) : null}
                       {tipNote?.id === m.id ? (

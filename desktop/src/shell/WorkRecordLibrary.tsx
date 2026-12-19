@@ -17,7 +17,6 @@ import type {
   WorkTask,
 } from "../types";
 import type { Scene } from "./Dock";
-import { ConfirmDialog } from "./ConfirmDialog";
 import { KnowledgeLinkPanel } from "./KnowledgeLinkPanel";
 import { MarkdownText } from "./MarkdownText";
 import { RecordTaskLinkDialog } from "./RecordTaskLinkDialog";
@@ -268,7 +267,6 @@ export function WorkRecordLibrary({
   const [revisions, setRevisions] = useState<WorkRecordRevision[]>([]);
   const [revisionsLoading, setRevisionsLoading] = useState(false);
   const [revisionsError, setRevisionsError] = useState<string | null>(null);
-  const [confirmRephrase, setConfirmRephrase] = useState(false);
   const [backlinks, setBacklinks] = useState<RecordBacklinks | null>(null);
   const [backlinksLoading, setBacklinksLoading] = useState(false);
   const [backlinksError, setBacklinksError] = useState<string | null>(null);
@@ -364,7 +362,6 @@ export function WorkRecordLibrary({
         setSelected(record);
         setRevisions([]);
         setRevisionsError(null);
-        setConfirmRephrase(false);
         setEditing(false);
         setConfirmDelete(false);
         setNotice(null);
@@ -470,7 +467,6 @@ export function WorkRecordLibrary({
     setRevisions([]);
     setRevisionsError(null);
     setRevisionsLoading(false);
-    setConfirmRephrase(false);
     setEditing(false);
     setForm(null);
     setConfirmDelete(false);
@@ -486,7 +482,6 @@ export function WorkRecordLibrary({
     setEditing(false);
     setForm(null);
     setConfirmDelete(false);
-    setConfirmRephrase(false);
   }
 
   /** 月份筛选：写入该月首尾日期；清空时一并清掉日期区间。 */
@@ -662,24 +657,36 @@ export function WorkRecordLibrary({
     }
   }
 
-  /** 重新整理：把原始素材预填到首页工作记录对话，只预填不自动发送。 */
-  function reorganizeSelected() {
+  /** 去工作思考讨论：把当前记录正文作为引用卡片带入首页「工作思考」对话，不改写原记录。 */
+  function handRecordToAi() {
     if (!selected) return;
-    const raw = selected.raw_input?.trim();
-    if (!raw) return;
+    const title = selected.title?.trim() || "工作记录";
+    const fileName = `${selected.record_date}-${title.slice(0, 24)}.md`;
+    const content = [
+      `# ${title}`,
+      `日期：${selected.record_date}`,
+      selected.tags.length > 0 ? `标签：${selected.tags.join("、")}` : "",
+      "",
+      selected.body,
+    ]
+      .filter(Boolean)
+      .join("\n");
     requestNewThread(
       "weekly",
-      "请依据以下原始素材重新整理这条记录：\n" + raw,
+      `请围绕这条工作记录（${selected.record_date} · ${title}），帮我梳理思路或推进建议：`,
+      [
+        {
+          path: `record://${selected.id}`,
+          fileName,
+          sha256: "inline",
+          content,
+          contentKind: "text",
+        },
+      ],
     );
-    setConfirmRephrase(false);
     onNavigate("home");
   }
 
-  /**
-   * 交给 AI 继续分析：只把记录编号与标题预填到首页对话的输入框，不自动发送。
-   * 首页不是 ThreadTag，工作记录对应的既有场景键是 weekly。
-   * 全局对话采集保持保守不扩：不把对话内容写回记录库，避免任何输入被误记。
-   */
   function localDateDaysAgo(daysAgo: number): string {
     const d = new Date();
     d.setDate(d.getDate() - daysAgo);
@@ -993,15 +1000,10 @@ export function WorkRecordLibrary({
                         </button>
                         <button
                           type="button"
-                          onClick={() => {
-                            setFilterOpen(false);
-                            onOpenAudit();
-                          }}
-                          data-open-audit=""
+                          onClick={() => setFilterOpen(false)}
                           className="wr-primary-button"
                         >
-                          <Icon name="shield-check" className="h-3.5 w-3.5" />
-                          审核候选
+                          完成
                         </button>
                       </div>
                     </div>
@@ -1212,11 +1214,7 @@ export function WorkRecordLibrary({
                                       <span className="wr-meta-item" data-record-linked-count="">
                                         <Icon name="checklist" className="h-3 w-3" />
                                         {record.linked_task_ids.length > 0
-                                          ? "关联任务 #" +
-                                            record.linked_task_ids[0] +
-                                            (record.linked_task_ids.length > 1
-                                              ? " 等 " + record.linked_task_ids.length + " 个"
-                                              : "")
+                                          ? `关联 ${record.linked_task_ids.length} 个任务`
                                           : "0 个任务"}
                                       </span>
                                     </span>
@@ -1328,25 +1326,8 @@ export function WorkRecordLibrary({
             </button>
           </section>
 
-          <button
-            type="button"
-            onClick={generateMonthlyReview}
-            data-monthly-review-cta=""
-            className="wr-review-cta"
-          >
-            <span className="wr-review-cta-mark" aria-hidden="true">
-              <Icon name="star" className="h-4.5 w-4.5" />
-            </span>
-            <span className="min-w-0 flex-1">
-              <span className="wr-review-cta-title">本月复盘</span>
-            </span>
-            <span className="wr-review-cta-arrow" aria-hidden="true">
-              <Icon name="arrow-right" className="h-4 w-4" />
-            </span>
-          </button>
-
           <section className="wr-side-card">
-            <h2 className="sr-only">快捷操作</h2>
+            <h2 className="sr-only">周期复盘快捷入口</h2>
             <div className="wr-quick-grid">
               <button
                 type="button"
@@ -1364,14 +1345,15 @@ export function WorkRecordLibrary({
               <button
                 type="button"
                 onClick={generateMonthlyReview}
+                data-monthly-review-cta=""
                 data-quick-action="monthly-review"
                 className="wr-quick"
               >
                 <span className="wr-quick-icon is-blue" aria-hidden="true">
-                  <Icon name="calendar" className="h-4 w-4" />
+                  <Icon name="star" className="h-4 w-4" />
                 </span>
                 <span className="min-w-0">
-                  <span className="wr-quick-label">生成月总结</span>
+                  <span className="wr-quick-label">生成月复盘</span>
                 </span>
               </button>
             </div>
@@ -1584,9 +1566,9 @@ export function WorkRecordLibrary({
                           const task = detailTasks[id];
                           return (
                             <div key={id} className="wr-linked-task" data-record-task={id}>
-                              <span className="mono shrink-0 text-[10px] text-outline">#{id}</span>
+                              <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-primary/50" />
                               <span className="min-w-0 flex-1 truncate text-[11px] text-on-surface">
-                                {task?.title ?? "任务已删除或读不到"}
+                                {task?.title ?? "任务已删除或无法读取"}
                               </span>
                               {task ? <span className="wr-task-state">{task.state}</span> : null}
                             </div>
@@ -1681,6 +1663,26 @@ export function WorkRecordLibrary({
                               </button>
                             );
                           }
+                          if (item.id) {
+                            return (
+                              <button
+                                key={item.kind + ":" + item.path}
+                                type="button"
+                                onClick={() => {
+                                  try {
+                                    window.localStorage.setItem("omnidesk.writing.active.v1", item.id);
+                                  } catch {
+                                    // ignore storage failure
+                                  }
+                                  onNavigate("writing");
+                                }}
+                                data-record-backlink={item.kind}
+                                className="wr-backlink"
+                              >
+                                {body}
+                              </button>
+                            );
+                          }
                           return (
                             <div
                               key={item.kind + ":" + item.path}
@@ -1755,15 +1757,13 @@ export function WorkRecordLibrary({
                   <button onClick={startEdit} className="wr-ghost-button is-primary">
                     编辑
                   </button>
-                  {selected.raw_input?.trim() ? (
-                    <button
-                      onClick={() => setConfirmRephrase(true)}
-                      data-reorganize-entry=""
-                      className="wr-ghost-button"
-                    >
-                      重新整理
-                    </button>
-                  ) : null}
+                  <button
+                    onClick={handRecordToAi}
+                    data-discuss-record=""
+                    className="wr-ghost-button"
+                  >
+                    去工作思考讨论
+                  </button>
                   <button
                     onClick={onOpenAudit}
                     className={
@@ -1817,16 +1817,6 @@ export function WorkRecordLibrary({
           }}
         />
       ) : null}
-
-      <ConfirmDialog
-        open={confirmRephrase}
-        title="依据原始素材重新整理"
-        description="将以这条记录的原始素材为依据重写正文。原始素材不会被修改；确认后打开首页对话并预填素材，生成的新正文仍需你确认。"
-        confirmLabel="去重新整理"
-        onConfirm={reorganizeSelected}
-        onCancel={() => setConfirmRephrase(false)}
-        testId="rephrase-dialog"
-      />
     </div>
   );
 }
