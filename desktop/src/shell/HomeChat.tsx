@@ -44,11 +44,8 @@ import {
   knowledgeTierNoticeText,
   type KnowledgeCitation,
 } from "../knowledgeRetrieval";
-import { contextToPayload, knowledgeContextStore } from "../knowledgeContextStore";
-// removed: requestKnowledgeFocus // "../knowledgeNavigation";
 import { HomeChatComposer } from "./HomeChatComposer";
 import { HomeChatMessages } from "./HomeChatMessages";
-import { ContextIndicator } from "./ContextIndicator";
 import { currentEngineSubmitDecision } from "../engineAdmission";
 import {
   describeWorkIntent,
@@ -640,24 +637,14 @@ export function HomeChat({
   const [tipNote, setTipNote] = useState<{ id: string; text: string } | null>(null);
   /** OD-ARCH-141 S6：点击回答里的引用卡时，在对话内预览卡片正文。 */
   const [citationPreview, setCitationPreview] = useState<KnowledgeVaultNote | null>(null);
-  /** KUI-01：最近一轮知识检索的档位与深度预算；无数据时显示「—」。 */
-  const [knowledgeMeta, setKnowledgeMeta] = useState<{
-    mode: "fast" | "deep";
-    budgetUsed: number | null;
-    budgetCap: number | null;
-  } | null>(null);
   /**
-   * KUI-01 旧请求失效：每次发送递增 seq；检索返回后与当前线程一起校验，
+   * 旧请求失效：每次发送递增 seq；检索返回后与当前线程一起校验，
    * 不一致就丢弃这次 knowledgeContext/citations，避免旧返回盖到新回答。
    */
   const sendSeqRef = useRef(0);
   const threadKeyRef = useRef(threadKey);
   threadKeyRef.current = threadKey;
   const aliveRef = useRef(true);
-  // 知识库页「设为 AI 范围」写的是 store 的当前线程；这里把两边的线程键对齐。
-  useEffect(() => {
-    knowledgeContextStore.setThread(threadKey);
-  }, [threadKey]);
   useEffect(() => {
     aliveRef.current = true;
     return () => {
@@ -2666,11 +2653,8 @@ export function HomeChat({
     ): Promise<boolean> => {
       const text = raw.trim();
       if (!text || busy) return false;
-      // KUI-01：发送前固定本轮的 seq 与 thread 范围快照；后续只在仍属本轮时注入。
       const seq = ++sendSeqRef.current;
       const requestThreadKey = threadKey;
-      const requestContext = knowledgeContextStore.getContextFor(requestThreadKey);
-      const requestPayload = contextToPayload(requestContext);
       const isCurrentRequest = () =>
         aliveRef.current &&
         seq === sendSeqRef.current &&
@@ -3010,7 +2994,7 @@ export function HomeChat({
           const classification = classifyQueryMode(text);
           if (classification.mode === "deep") {
             try {
-              const deep = await shell.knowledgeDeepQuery(text, requestPayload.topic_hints);
+              const deep = await shell.knowledgeDeepQuery(text, []);
               const assembled = knowledgeContextFor(null, [], deep);
               knowledgeContext = assembled.context;
               knowledgeCitations = assembled.citations;
@@ -3020,18 +3004,8 @@ export function HomeChat({
                 deep.gaps,
                 deep.sources_trace.filter((source) => source.excerpt.trim().length > 0).length,
               );
-              if (isCurrentRequest()) {
-                setKnowledgeMeta({
-                  mode: "deep",
-                  budgetUsed: deep.budget_used,
-                  budgetCap: deep.budget_cap,
-                });
-              }
             } catch (e) {
               knowledgeNotice = "知识库深度检索失败：" + String(e) + "；本轮未注入知识库上下文。";
-              if (isCurrentRequest()) {
-                setKnowledgeMeta({ mode: "deep", budgetUsed: null, budgetCap: null });
-              }
             }
           } else {
             const keyword = knowledgeSearchKeyword(text);
@@ -3041,9 +3015,8 @@ export function HomeChat({
               try {
                 const search = await shell.knowledgeVaultSearch({
                   keyword,
-                  tags: requestPayload.filters.tags,
+                  tags: [],
                   properties: [],
-                  wiki_type: requestPayload.filters.wiki_type || undefined,
                 });
                 // 宿主搜索是字面子串匹配，且会扫到 inbox/索引/用户笔记；这里只保留 AI 建的知识卡。
                 const cardHits = filterKnowledgeHits(search.hits);
@@ -3070,14 +3043,8 @@ export function HomeChat({
                     knowledgeCitations.length,
                   );
                 }
-                if (isCurrentRequest()) {
-                  setKnowledgeMeta({ mode: "fast", budgetUsed: null, budgetCap: null });
-                }
               } catch (e) {
                 knowledgeNotice = "知识库检索失败：" + String(e) + "；本轮未注入知识库上下文。";
-                if (isCurrentRequest()) {
-                  setKnowledgeMeta({ mode: "fast", budgetUsed: null, budgetCap: null });
-                }
               }
             }
           }
@@ -3092,13 +3059,6 @@ export function HomeChat({
                 knowledgeContext = assembled.context;
                 knowledgeCitations = assembled.citations;
                 knowledgeNotice = `已自动调阅知识库 ${knowledgeCitations.length} 篇相关资料`;
-                if (isCurrentRequest()) {
-                  setKnowledgeMeta({
-                    mode: "deep",
-                    budgetUsed: deep.budget_used,
-                    budgetCap: deep.budget_cap,
-                  });
-                }
               }
             }
           } catch {
@@ -4012,15 +3972,6 @@ export function HomeChat({
           ) : null}
         </div>
       ) : null}
-      <ContextIndicator
-        compact
-        threadId={threadKey}
-        mode={knowledgeMeta?.mode ?? null}
-        budgetUsed={knowledgeMeta?.budgetUsed ?? null}
-        budgetCap={knowledgeMeta?.budgetCap ?? null}
-        onModify={() => onNavigate("knowledge")}
-        onOpenDetail={() => onNavigate("knowledge")}
-      />
       {maskerWarning ? (
         <div
           className="mb-2 flex shrink-0 items-start gap-2 border border-outline-variant/70 bg-surface-container-low px-3 py-2 text-[11.5px] text-on-surface-variant"

@@ -158,7 +158,7 @@ export function knowledgeSearchKeyword(text: string): string {
 /** 只注入 AI 建的知识卡，避免把 inbox 原文、用户笔记或索引页带进回答上下文。 */
 export function isKnowledgeCardPath(relativePath: string): boolean {
   const path = relativePath.replace(/\\/g, "/");
-  return /^知识库\/(概念|方法)\/[^/]+\.md$/i.test(path);
+  return /^知识库\/(概念|方法|案例|总结|主题)\/[^/]+\.md$/i.test(path);
 }
 
 export function filterKnowledgeHits(hits: KnowledgeVaultSearchHit[]): KnowledgeVaultSearchHit[] {

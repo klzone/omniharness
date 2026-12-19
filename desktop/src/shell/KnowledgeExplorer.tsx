@@ -11,23 +11,20 @@ import {
 import type {
   KnowledgeVaultFile,
   KnowledgeVaultIndex,
-  KnowledgeVaultIndexNote,
   KnowledgeVaultNote,
+  KnowledgeVaultParsedNote,
+  KnowledgeVaultProperty,
   KnowledgeVaultScan,
   KnowledgeVaultSearchHit,
   KnowledgeVaultSearchResponse,
 } from "../types";
-import { KnowledgeAssociationView } from "./KnowledgeAssociationView";
+import { MarkdownText } from "./MarkdownText";
 import { rawFiles, wikiNotes } from "./knowledgeHub";
-
-export type ExplorerView = "systems" | "association";
 
 type SearchSnapshot = {
   keyword: string;
   tags: string[];
   tagsRaw: string;
-  propertyKey: string;
-  propertyValue: string;
   wikiType: string;
 };
 
@@ -70,6 +67,30 @@ function formatModified(modified: number | null): string {
   return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())} ${pad(
     date.getHours(),
   )}:${pad(date.getMinutes())}`;
+}
+
+function readTextProp(properties: KnowledgeVaultProperty[], key: string): string {
+  const found = properties.find((item) => item.key.toLowerCase() === key.toLowerCase());
+  if (!found) return "";
+  if (found.value.kind === "text" || found.value.kind === "number") {
+    return found.value.value.trim();
+  }
+  return "";
+}
+
+function readListProp(properties: KnowledgeVaultProperty[], key: string): string[] {
+  const found = properties.find((item) => item.key.toLowerCase() === key.toLowerCase());
+  if (!found) return [];
+  if (found.value.kind === "list") {
+    return found.value.value.map((item) => item.trim()).filter(Boolean);
+  }
+  if (found.value.kind === "text") {
+    return found.value.value
+      .split(",")
+      .map((item) => item.trim())
+      .filter(Boolean);
+  }
+  return [];
 }
 
 function EmptyState({
@@ -172,6 +193,7 @@ function DirectoryBranch({
         <>
           {node.files.map((file) => {
             const kind = typeForPath(file.relative_path);
+            const displayTitle = file.file_name.replace(/\.md$/i, "");
             return (
               <button
                 key={file.relative_path}
@@ -188,11 +210,10 @@ function DirectoryBranch({
                 data-testid="explorer-note-item"
                 data-path={file.relative_path}
               >
-                <span className="min-w-0 flex-1 text-[13px] break-words">
-                  {file.file_name}
+                <span className="min-w-0 flex-1 text-[12.5px] break-words">
+                  {displayTitle}
                   <WikiTypeBadge kind={kind} />
                 </span>
-                <span className="mono flex-none text-[10px] text-outline">{formatBytes(file.bytes)}</span>
               </button>
             );
           })}
@@ -219,59 +240,38 @@ export function KnowledgeExplorer({
   scanBusy,
   scanError,
   index,
-  indexBusy,
-  indexError,
   selectedPath,
   note,
+  parsed,
+  noteBusy,
   noteError,
   attachmentBusy,
-  newNotePath,
-  newNoteContent,
-  newNoteBusy,
-  newNoteError,
-  newNoteMessage,
   onSelectPath,
   onOpenDetail,
   onRefreshScan,
-  onRebuildIndex,
   onOpenAttachment,
-  onSetAiScope,
-  onNewNotePathChange,
-  onNewNoteContentChange,
-  onCreateNote,
 }: {
   scan: KnowledgeVaultScan | null;
   scanBusy: boolean;
   scanError: string | null;
   index: KnowledgeVaultIndex | null;
-  indexBusy: boolean;
-  indexError: string | null;
   selectedPath: string | null;
   note: KnowledgeVaultNote | null;
+  parsed: KnowledgeVaultParsedNote | null;
+  noteBusy: boolean;
   noteError: string | null;
   attachmentBusy: string | null;
-  newNotePath: string;
-  newNoteContent: string;
-  newNoteBusy: boolean;
-  newNoteError: string | null;
-  newNoteMessage: string | null;
   onSelectPath: (path: string) => void;
-  onOpenDetail: (path: string, options?: { focusLine?: number | null; editAtFocus?: boolean }) => void;
+  onOpenDetail: (
+    path: string,
+    options?: { focusLine?: number | null; editAtFocus?: boolean; startInEdit?: boolean },
+  ) => void;
   onRefreshScan: () => void;
-  onRebuildIndex: () => void;
   onOpenAttachment: (file: KnowledgeVaultFile) => void;
-  onSetAiScope: () => void;
-  onNewNotePathChange: (value: string) => void;
-  onNewNoteContentChange: (value: string) => void;
-  onCreateNote: () => void;
 }) {
-  const [view, setView] = useState<ExplorerView>("systems");
   const [keyword, setKeyword] = useState("");
   const [tagFilter, setTagFilter] = useState("");
   const [wikiTypeFilter, setWikiTypeFilter] = useState("");
-  const [propertyKey, setPropertyKey] = useState("");
-  const [propertyValue, setPropertyValue] = useState("");
-  const [advancedOpen, setAdvancedOpen] = useState(false);
   const [searchBusy, setSearchBusy] = useState(false);
   const [searchError, setSearchError] = useState<string | null>(null);
   const [searchResult, setSearchResult] = useState<KnowledgeVaultSearchResponse | null>(null);
@@ -303,36 +303,39 @@ export function KnowledgeExplorer({
       if (wikiTypeFilter && typeForPath(file.relative_path) !== wikiTypeFilter) return false;
       return true;
     });
-    // typeForPath depends on indexByPath; both source values are listed explicitly.
   }, [wikiFiles, wikiTypeFilter, indexByPath]);
 
   const tree = useMemo(() => groupByDirectory(filteredFiles), [filteredFiles]);
   const treeKey = tree.map((node) => node.path).join("|");
 
   useEffect(() => {
-    // 默认展开根与第二层：先看到知识库/主题等目录的内容，深层子目录按需展开。
     setExpanded(
       tree.flatMap((node) => [node.path, ...node.children.map((child) => child.path)]),
     );
   }, [treeKey, wikiTypeFilter]);
 
   const selectedFile = scan?.files.find((file) => file.relative_path === selectedPath) ?? null;
-  const selectedIndexNote: KnowledgeVaultIndexNote | null =
-    selectedPath ? indexByPath.get(selectedPath) ?? null : null;
+  const selectedIndexNote = selectedPath ? indexByPath.get(selectedPath) ?? null : null;
   const selectedType = selectedPath
     ? selectedIndexNote?.wiki_type || wikiTypeFromPath(selectedPath)
     : "";
-  const selectedTitle = (selectedFile?.file_name ?? selectedPath?.split("/").pop() ?? "").replace(
-    /\.md$/i,
-    "",
-  );
+  const selectedTitle =
+    (parsed ? readTextProp(parsed.properties, "title") : "") ||
+    (selectedFile?.file_name ?? selectedPath?.split("/").pop() ?? "").replace(/\.md$/i, "");
+  const selectedSummary = parsed ? readTextProp(parsed.properties, "summary") : "";
+  const selectedTags =
+    parsed && parsed.tags.length > 0
+      ? parsed.tags
+      : selectedIndexNote?.tags ?? [];
+  const selectedSources =
+    parsed && readListProp(parsed.properties, "sources").length > 0
+      ? readListProp(parsed.properties, "sources")
+      : selectedIndexNote?.sources ?? [];
 
   const searchActive = searchResult !== null && searchSnapshot !== null;
   const searchFiltersChanged = searchActive
     ? keyword !== searchSnapshot.keyword ||
       tagFilter !== searchSnapshot.tagsRaw ||
-      propertyKey !== searchSnapshot.propertyKey ||
-      propertyValue !== searchSnapshot.propertyValue ||
       wikiTypeFilter !== searchSnapshot.wikiType
     : false;
 
@@ -352,8 +355,6 @@ export function KnowledgeExplorer({
       keyword: keyword.trim(),
       tags: parseTags(tagFilter),
       tagsRaw: tagFilter,
-      propertyKey: propertyKey.trim(),
-      propertyValue: propertyValue.trim(),
       wikiType: wikiTypeFilter,
     };
     try {
@@ -361,9 +362,7 @@ export function KnowledgeExplorer({
         keyword: snapshot.keyword,
         tags: snapshot.tags,
         wiki_type: snapshot.wikiType,
-        properties: snapshot.propertyKey
-          ? [{ key: snapshot.propertyKey, value: snapshot.propertyValue }]
-          : [],
+        properties: [],
       });
       if (seq !== searchSeq.current) return;
       setSearchResult(result);
@@ -382,8 +381,6 @@ export function KnowledgeExplorer({
     setKeyword("");
     setTagFilter("");
     setWikiTypeFilter("");
-    setPropertyKey("");
-    setPropertyValue("");
     resetSearch();
   };
 
@@ -397,479 +394,295 @@ export function KnowledgeExplorer({
 
   return (
     <div
-      className="flex-1 min-h-0 flex flex-col gap-2.5 overflow-y-auto xl:overflow-hidden"
+      className="flex-1 min-h-0 grid grid-cols-1 gap-2.5 overflow-y-auto xl:grid-cols-[minmax(280px,340px)_minmax(0,1fr)] xl:overflow-hidden"
       data-testid="knowledge-explorer"
     >
-      <div className="flex flex-none flex-wrap items-center gap-2 rounded-xl bg-white/65 px-3 py-2">
-        <h2 className="text-[18px] font-semibold tracking-tight text-on-surface">探索</h2>
-        <div className="flex rounded-lg bg-[color:var(--od-neu-sunken)] p-0.5 shadow-[var(--od-neu-inset-1)]">
-          {(
-            [
-              ["systems", "体系"],
-              ["association", "关联"],
-            ] as const
-          ).map(([key, label]) => (
+      <aside className="min-h-0 flex flex-col gap-2.5">
+        <section className="rounded-2xl border border-white/90 bg-white/80 p-3 flex min-h-[240px] flex-col xl:flex-1 xl:min-h-0">
+          <div className="flex items-center gap-1.5">
+            <input
+              className="min-w-0 flex-1 rounded-md border border-outline-variant/50 bg-white px-2.5 py-1.5 text-[12.5px]"
+              value={keyword}
+              onChange={(event) => {
+                setKeyword(event.target.value);
+                if (searchActive) resetSearch();
+              }}
+              onKeyDown={(event) => {
+                if (event.key === "Enter") void runSearch();
+              }}
+              placeholder="搜索卡片标题、正文或标签…"
+              aria-label="搜索知识条目"
+              data-testid="explorer-search-keyword"
+            />
             <button
-              key={key}
               type="button"
-              className={
-                "rounded-md px-2.5 py-1 text-[10.5px] " +
-                (view === key
-                  ? "bg-[color:var(--od-neu-surface)] text-[color:var(--od-neu-ink)] shadow-[var(--od-neu-raise-1)]"
-                  : "text-[color:var(--od-neu-ink-3)]")
-              }
-              onClick={() => setView(key)}
-              aria-pressed={view === key}
-              data-testid={`explorer-view-${key}`}
+              className="flex-none rounded-md bg-primary px-2.5 py-1.5 text-[11.5px] text-on-primary disabled:opacity-45"
+              onClick={() => void runSearch()}
+              disabled={searchBusy}
+              data-testid="explorer-search-run"
             >
-              {label}
+              {searchBusy ? "检索中…" : "检索"}
             </button>
-          ))}
-        </div>
-        <span className="rounded-md border border-outline-variant/60 bg-white/70 px-2.5 py-1 mono text-[10.5px] text-on-surface-variant">
-          Wiki {wikiFiles.length} · raw/ {rawFileList.length}
-        </span>
-        {index ? (
-          <span className="mono text-[9.5px] text-outline">索引第 {index.generation} 代</span>
-        ) : (
-          <span className="rounded bg-amber-50 px-2 py-0.5 text-[9.5px] text-amber-800">关系索引未构建</span>
-        )}
-        <div className="ml-auto flex flex-wrap items-center gap-1.5">
-          <button
-            type="button"
-            className="rounded-lg border border-outline-variant/60 px-2.5 py-1.5 text-[11px] text-on-surface-variant hover:border-primary hover:text-primary disabled:opacity-45"
-            onClick={onRefreshScan}
-            disabled={scanBusy}
-            data-testid="explorer-refresh-scan"
-          >
-            {scanBusy ? "扫描中…" : "刷新扫描"}
-          </button>
-          <button
-            type="button"
-            className="rounded-lg border border-outline-variant/60 px-2.5 py-1.5 text-[11px] text-on-surface-variant hover:border-primary hover:text-primary disabled:opacity-45"
-            onClick={onRebuildIndex}
-            disabled={indexBusy}
-            data-testid="explorer-rebuild-index"
-          >
-            {indexBusy ? "构建中…" : index ? "重建关系索引" : "构建关系索引"}
-          </button>
-        </div>
-      </div>
+            <button
+              type="button"
+              className="flex-none rounded-md border border-outline-variant/60 px-2 py-1.5 text-[11px] text-on-surface-variant hover:border-primary hover:text-primary disabled:opacity-45"
+              onClick={onRefreshScan}
+              disabled={scanBusy}
+              title="刷新目录"
+              data-testid="explorer-refresh-scan"
+            >
+              {scanBusy ? "…" : "刷新"}
+            </button>
+          </div>
+          <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
+            <input
+              className="min-w-[90px] flex-1 rounded-md border border-outline-variant/50 bg-white px-2 py-1 text-[11.5px]"
+              value={tagFilter}
+              onChange={(event) => {
+                setTagFilter(event.target.value);
+                if (searchActive) resetSearch();
+              }}
+              onKeyDown={(event) => {
+                if (event.key === "Enter") void runSearch();
+              }}
+              placeholder="标签，逗号分隔"
+              aria-label="标签筛选"
+              data-testid="explorer-search-tags"
+            />
+            <select
+              className="min-w-[94px] flex-none rounded-md border border-outline-variant/50 bg-white px-1.5 py-1 text-[11.5px]"
+              value={wikiTypeFilter}
+              onChange={(event) => {
+                setWikiTypeFilter(event.target.value);
+                resetSearch();
+              }}
+              aria-label="卡片分类筛选"
+              data-testid="explorer-search-wiki-type"
+            >
+              <option value="">全部分类</option>
+              {EXPLORER_WIKI_TYPES.map((kind) => (
+                <option key={kind} value={kind}>
+                  {typeLabel(kind)}
+                </option>
+              ))}
+            </select>
+            {keyword || tagFilter || wikiTypeFilter ? (
+              <button
+                type="button"
+                className="rounded-md px-1.5 py-1 text-[11px] text-outline hover:text-primary"
+                onClick={clearFilters}
+                data-testid="explorer-search-clear"
+              >
+                清空
+              </button>
+            ) : null}
+          </div>
 
-      {indexError ? (
-        <p className="text-[10.5px] text-error" role="alert">索引构建失败：{indexError}</p>
-      ) : null}
-      {index?.incomplete_reason ? (
-        <p className="rounded-lg bg-amber-50 px-2.5 py-1.5 text-[10.5px] text-amber-900">
-          索引不完整：{index.incomplete_reason}。未收录的笔记没有关系数据。
-        </p>
-      ) : null}
+          {searchError ? (
+            <p className="mt-1.5 rounded bg-error-container/50 px-2 py-1 text-[10.5px] text-error" role="alert">
+              检索失败：{searchError}
+            </p>
+          ) : null}
 
-      {view === "systems" ? (
-        <div className="flex-1 min-h-0 grid grid-cols-1 gap-2.5 xl:grid-cols-[minmax(280px,340px)_minmax(0,1fr)]">
-          <aside className="min-h-0 flex flex-col gap-2.5">
-            <section className="rounded-2xl border border-white/90 bg-white/80 p-3 flex min-h-[240px] flex-col xl:flex-1 xl:min-h-0">
-              <div className="flex items-center gap-1.5">
-                <input
-                  className="min-w-0 flex-1 rounded-md border border-outline-variant/50 bg-white px-2 py-1.5 text-[12.5px]"
-                  value={keyword}
-                  onChange={(event) => {
-                    setKeyword(event.target.value);
-                    if (searchActive) resetSearch();
-                  }}
-                  onKeyDown={(event) => {
-                    if (event.key === "Enter") void runSearch();
-                  }}
-                  placeholder="搜索正文、路径、标签或属性"
-                  aria-label="搜索知识条目"
-                  data-testid="explorer-search-keyword"
-                />
-                <button
-                  type="button"
-                  className="flex-none rounded-md bg-primary px-2.5 py-1.5 text-[11.5px] text-on-primary disabled:opacity-45"
-                  onClick={() => void runSearch()}
-                  disabled={searchBusy}
-                  data-testid="explorer-search-run"
-                >
-                  {searchBusy ? "检索中…" : "检索"}
-                </button>
-              </div>
-              <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
-                <input
-                  className="min-w-[90px] flex-1 rounded-md border border-outline-variant/50 bg-white px-2 py-1 text-[11.5px]"
-                  value={tagFilter}
-                  onChange={(event) => {
-                    setTagFilter(event.target.value);
-                    if (searchActive) resetSearch();
-                  }}
-                  onKeyDown={(event) => {
-                    if (event.key === "Enter") void runSearch();
-                  }}
-                  placeholder="标签，逗号分隔"
-                  aria-label="标签筛选"
-                  data-testid="explorer-search-tags"
-                />
-                <select
-                  className="min-w-[94px] flex-none rounded-md border border-outline-variant/50 bg-white px-1.5 py-1 text-[11.5px]"
-                  value={wikiTypeFilter}
-                  onChange={(event) => {
-                    setWikiTypeFilter(event.target.value);
-                    resetSearch();
-                  }}
-                  aria-label="Wiki 类型筛选"
-                  data-testid="explorer-search-wiki-type"
-                >
-                  <option value="">全部类型</option>
-                  {EXPLORER_WIKI_TYPES.map((kind) => (
-                    <option key={kind} value={kind}>
-                      {typeLabel(kind)}
-                    </option>
-                  ))}
-                </select>
-                <button
-                  type="button"
-                  className="rounded-md px-1.5 py-1 text-[11px] text-outline hover:text-primary"
-                  onClick={() => setAdvancedOpen((open) => !open)}
-                  aria-expanded={advancedOpen}
-                >
-                  {advancedOpen ? "收起属性" : "属性"}
-                </button>
-                {keyword || tagFilter || wikiTypeFilter || propertyKey ? (
-                  <button
-                    type="button"
-                    className="rounded-md px-1.5 py-1 text-[11px] text-outline hover:text-primary"
-                    onClick={clearFilters}
-                    data-testid="explorer-search-clear"
-                  >
-                    清空
-                  </button>
-                ) : null}
-              </div>
-              {advancedOpen ? (
-                <div className="mt-1.5 grid grid-cols-2 gap-1.5">
-                  <input
-                    className="rounded-md border border-outline-variant/50 bg-white px-2 py-1 mono text-[11px]"
-                    value={propertyKey}
-                    onChange={(event) => {
-                      setPropertyKey(event.target.value);
-                      if (searchActive) resetSearch();
-                    }}
-                    placeholder="属性键"
-                    aria-label="属性键"
-                    data-testid="explorer-search-property-key"
-                  />
-                  <input
-                    className="rounded-md border border-outline-variant/50 bg-white px-2 py-1 text-[11px]"
-                    value={propertyValue}
-                    onChange={(event) => {
-                      setPropertyValue(event.target.value);
-                      if (searchActive) resetSearch();
-                    }}
-                    placeholder="属性值（可空）"
-                    aria-label="属性值"
-                    data-testid="explorer-search-property-value"
-                  />
-                </div>
-              ) : null}
-
-              {searchError ? (
-                <p className="mt-1.5 rounded bg-error-container/50 px-2 py-1 text-[10.5px] text-error" role="alert">
-                  检索失败：{searchError}
-                </p>
-              ) : null}
-
-              <div className="mt-2 flex-none border-t border-surface-variant/20 pt-1.5" />
-              <div className="min-h-0 flex-1 overflow-y-auto" role="tree" aria-label="知识目录">
-                {scanError ? (
-                  <p className="p-2 text-[11px] text-error" role="alert">扫描失败：{scanError}</p>
-                ) : !scan ? (
-                  <p className="p-2 text-[11px] text-outline">{scanBusy ? "正在扫描…" : "等待扫描结果…"}</p>
-                ) : scan.files.length === 0 ? (
+          <div className="mt-2 flex-none border-t border-surface-variant/20 pt-1.5" />
+          <div className="min-h-0 flex-1 overflow-y-auto" role="tree" aria-label="知识目录">
+            {scanError ? (
+              <p className="p-2 text-[11px] text-error" role="alert">扫描失败：{scanError}</p>
+            ) : !scan ? (
+              <p className="p-2 text-[11px] text-outline">{scanBusy ? "正在扫描…" : "等待扫描结果…"}</p>
+            ) : scan.files.length === 0 ? (
+              <EmptyState
+                title="知识库为空"
+                detail="点击右上角「+ 贴文字/链接」或「上传文件」投递资料，交给 AI 自动整理建卡。"
+                actionLabel="刷新目录"
+                onAction={onRefreshScan}
+                busy={scanBusy}
+              />
+            ) : wikiFiles.length === 0 ? (
+              <EmptyState
+                title="暂无知识卡片"
+                detail="已投递的原始资料在下方 raw/ 列表中，点击右上角「AI 整理」即可自动生成卡片。"
+              />
+            ) : searchActive ? (
+              <div data-testid="explorer-search-results">
+                {searchHits.length === 0 ? (
                   <EmptyState
-                    title="扫描结果为空"
-                    detail="当前知识库里还没有可读取的文件。刷新扫描后会重新读取目录。"
-                    actionLabel="刷新扫描"
-                    onAction={onRefreshScan}
-                    busy={scanBusy}
-                  />
-                ) : wikiFiles.length === 0 ? (
-                  <EmptyState
-                    title="没有 Wiki 条目"
-                    detail="扫描到了文件，但都不属于 Wiki 笔记。raw/ 与附件仍可在下方打开。"
-                  />
-                ) : searchActive ? (
-                  <div data-testid="explorer-search-results">
-                    {searchHits.length === 0 ? (
-                      <EmptyState
-                        title="搜索没有命中"
-                        detail={`当前条件没有匹配条目。关键词「${searchSnapshot?.keyword || "（空）"}」仍保留在筛选栏。`}
-                      />
-                    ) : (
-                      <>
-                        <p className="px-1 pb-1 mono text-[9.5px] text-outline">
-                          命中 {searchHits.length} · 检查 {searchResult?.notes_examined ?? 0}/
-                          {searchResult?.notes_available ?? 0} 篇
-                          {searchResult?.budget_exhausted ? " · 读取预算已耗尽" : ""}
-                          {searchResult?.hits_truncated ? " · 命中数已截断" : ""}
-                        </p>
-                        {searchFiltersChanged ? (
-                          <p className="px-1 pb-1 text-[9.5px] text-amber-800">筛选已变化，当前结果来自上一次检索。</p>
-                        ) : null}
-                        {searchHits.map((hit) => (
-                          <button
-                            key={hit.relative_path}
-                            type="button"
-                            className={
-                              "mb-1 w-full rounded-lg px-2 py-1.5 text-left " +
-                              (selectedPath === hit.relative_path
-                                ? "bg-primary/10 text-primary"
-                                : "bg-surface-container-low hover:ring-1 hover:ring-primary/40")
-                            }
-                            onClick={() => {
-                              onOpenDetail(hit.relative_path, {
-                                focusLine: hit.snippet_line,
-                                editAtFocus: Boolean(hit.snippet_line),
-                              });
-                            }}
-                            data-testid="explorer-search-hit"
-                            data-path={hit.relative_path}
-                          >
-                            <span className="block mono text-[10px] text-primary break-all">
-                              {hit.relative_path}
-                            </span>
-                            <span className="block text-[9.5px] text-outline">
-                              {hit.wiki_type ? `${typeLabel(hit.wiki_type)} · ` : ""}
-                              {hit.match_areas.length > 0 ? hit.match_areas.join(" / ") : "筛选条件"}
-                            </span>
-                            {hit.snippet ? (
-                              <span className="mt-0.5 block text-[10px] text-on-surface-variant break-words">
-                                {hit.snippet_line ? `第 ${hit.snippet_line} 行：` : ""}
-                                {hit.snippet}
-                              </span>
-                            ) : null}
-                          </button>
-                        ))}
-                        {searchResult && searchResult.skipped.length > 0 ? (
-                          <p className="px-1 text-[9.5px] text-outline">
-                            跳过 {searchResult.skipped.length} 个文件（预算或读取失败）。
-                          </p>
-                        ) : null}
-                      </>
-                    )}
-                  </div>
-                ) : filteredFiles.length === 0 ? (
-                  <EmptyState
-                    title="没有匹配条目"
-                    detail="当前类型或主题筛选下没有条目。清空筛选可回到完整目录。"
-                    actionLabel="清空筛选"
-                    onAction={clearFilters}
+                    title="没有命中相关卡片"
+                    detail={`关键词「${searchSnapshot?.keyword || "（空）"}」未匹配到条目。`}
                   />
                 ) : (
-                  tree.map((node) => (
-                    <DirectoryBranch
-                      key={node.path || "root"}
-                      node={node}
-                      depth={0}
-                      expanded={expanded}
-                      selectedPath={selectedPath}
-                      typeForPath={typeForPath}
-                      onToggle={toggleDirectory}
-                      onSelect={onSelectPath}
-                    />
-                  ))
+                  <>
+                    <p className="px-1 pb-1 mono text-[9.5px] text-outline">
+                      命中 {searchHits.length} 篇
+                    </p>
+                    {searchFiltersChanged ? (
+                      <p className="px-1 pb-1 text-[9.5px] text-amber-800">筛选已变化，按回车重新检索。</p>
+                    ) : null}
+                    {searchHits.map((hit) => (
+                      <button
+                        key={hit.relative_path}
+                        type="button"
+                        className={
+                          "mb-1 w-full rounded-lg px-2 py-1.5 text-left " +
+                          (selectedPath === hit.relative_path
+                            ? "bg-primary/10 text-primary"
+                            : "bg-surface-container-low hover:ring-1 hover:ring-primary/40")
+                        }
+                        onClick={() => onSelectPath(hit.relative_path)}
+                        data-testid="explorer-search-hit"
+                        data-path={hit.relative_path}
+                      >
+                        <span className="block text-[12px] font-medium text-on-surface break-all">
+                          {hit.file_name.replace(/\.md$/i, "")}
+                          {hit.wiki_type ? <WikiTypeBadge kind={hit.wiki_type} /> : null}
+                        </span>
+                        {hit.snippet ? (
+                          <span className="mt-0.5 block text-[10.5px] text-on-surface-variant break-words">
+                            {hit.snippet}
+                          </span>
+                        ) : null}
+                      </button>
+                    ))}
+                  </>
                 )}
               </div>
-            </section>
-
-            {rawFileList.length + attachments.length > 0 ? (
-              <details className="flex-none rounded-2xl border border-white/90 bg-white/80 p-3">
-                <summary className="cursor-pointer text-[12.5px] font-semibold text-on-surface">
-                  raw/ 与附件 <span className="mono text-[9.5px] text-outline">{rawFileList.length + attachments.length}</span>
-                </summary>
-                <div className="mt-1.5 max-h-[24vh] space-y-0.5 overflow-y-auto">
-                  {[...rawFileList, ...attachments].slice(0, 40).map((file) => (
-                    <div key={file.relative_path} className="flex items-center gap-1.5 py-1">
-                      <span className="min-w-0 flex-1 mono text-[10.5px] text-on-surface-variant break-all">
-                        {file.relative_path}
-                        <span className="ml-1 text-outline">({formatBytes(file.bytes)})</span>
-                      </span>
-                      <button
-                        type="button"
-                        className="flex-none rounded border border-outline-variant/50 px-1.5 py-0.5 text-[10px] text-on-surface-variant hover:border-primary hover:text-primary disabled:opacity-45"
-                        onClick={() =>
-                          file.kind === "note"
-                            ? onOpenDetail(file.relative_path, { editAtFocus: false })
-                            : onOpenAttachment(file)
-                        }
-                        disabled={attachmentBusy === file.relative_path}
-                        data-testid="explorer-open-attachment"
-                        data-path={file.relative_path}
-                      >
-                        {attachmentBusy === file.relative_path ? "打开中…" : file.kind === "note" ? "查看" : "打开"}
-                      </button>
-                    </div>
-                  ))}
-                  {rawFileList.length + attachments.length > 40 ? (
-                    <p className="text-[9.5px] text-outline">
-                      另有 {rawFileList.length + attachments.length - 40} 个未展开。
-                    </p>
-                  ) : null}
-                </div>
-              </details>
-            ) : null}
-          </aside>
-
-          <section className="mx-auto flex min-h-0 w-full max-w-[900px] flex-col gap-2 overflow-y-auto">
-            {selectedPath ? (
-              <div
-                className="rounded-[20px] border border-white/90 bg-white/85 p-4 shadow-[0_16px_40px_-18px_rgba(15,23,42,0.06)]"
-                data-testid="explorer-selection-summary"
-              >
-                <div className="flex flex-wrap items-baseline gap-2">
-                  <h3 className="min-w-0 text-[16px] font-semibold text-on-surface break-all">
-                    {selectedTitle}
-                    <WikiTypeBadge kind={selectedType} />
-                  </h3>
-                  {selectedIndexNote?.orphan ? (
-                    <span className="rounded-md border border-amber-200 bg-amber-100 px-2 py-0.5 text-[10px] text-amber-800">孤立页</span>
-                  ) : null}
-                </div>
-                <p className="mt-1 mono text-[9.5px] text-outline break-all">{selectedPath}</p>
-                {noteError ? (
-                  <p className="mt-2 rounded-lg bg-error-container/50 px-2 py-1.5 text-[10.5px] text-error" role="alert">
-                    读取失败：{noteError}
-                  </p>
-                ) : null}
-                <dl className="mt-3 grid grid-cols-2 gap-x-4 gap-y-2 text-[10.5px] sm:grid-cols-4">
-                  <div>
-                    <dt className="text-outline">类型</dt>
-                    <dd className="mt-0.5 text-on-surface">{selectedType ? typeLabel(selectedType) : "未分类"}</dd>
-                  </div>
-                  <div>
-                    <dt className="text-outline">更新时间</dt>
-                    <dd className="mt-0.5 text-on-surface">
-                      {selectedFile ? formatModified(selectedFile.modified) : "未在扫描结果中"}
-                    </dd>
-                  </div>
-                  <div>
-                    <dt className="text-outline">来源数</dt>
-                    <dd className="mt-0.5 text-on-surface">
-                      {selectedIndexNote ? selectedIndexNote.sources.length : index ? "0" : "索引缺失"}
-                    </dd>
-                  </div>
-                  <div>
-                    <dt className="text-outline">入链 / 出链</dt>
-                    <dd className="mt-0.5 text-on-surface">
-                      {selectedIndexNote
-                        ? `${selectedIndexNote.backlink_count} / ${selectedIndexNote.outlink_count}`
-                        : index
-                          ? "0 / 0"
-                          : "索引缺失"}
-                    </dd>
-                  </div>
-                </dl>
-                {selectedIndexNote && selectedIndexNote.tags.length > 0 ? (
-                  <div className="mt-3 flex flex-wrap gap-1">
-                    {selectedIndexNote.tags.map((tag) => (
-                      <span key={tag} className="rounded-md border border-primary/20 bg-primary/10 px-2 py-0.5 text-[11px] text-primary">
-                        #{tag}
-                      </span>
-                    ))}
-                  </div>
-                ) : null}
-                {note && selectedPath === note.relative_path ? (
-                  <p className="mt-3 text-[10.5px] leading-relaxed text-on-surface-variant">
-                    {note.bytes} 字节 · sha256 {note.sha256.slice(0, 12)}…
-                  </p>
-                ) : null}
-                <div className="mt-4 flex flex-wrap items-center gap-2">
-                  <button
-                    type="button"
-                    className="rounded-lg bg-primary px-3.5 py-1.5 text-[11.5px] text-on-primary"
-                    onClick={() => onOpenDetail(selectedPath)}
-                    data-testid="explorer-open-detail"
-                  >
-                    打开详情
-                  </button>
-                  <button
-                    type="button"
-                    className="rounded-lg border border-outline-variant/60 px-3 py-1.5 text-[11.5px] text-on-surface-variant hover:border-primary hover:text-primary"
-                    onClick={onSetAiScope}
-                    data-testid="explorer-set-ai-scope"
-                  >
-                    设为 AI 范围
-                  </button>
-                  {selectedIndexNote ? (
-                    <span className="text-[9.5px] text-outline">
-                      {selectedIndexNote.orphan ? "没有其他笔记指向它" : `被 ${selectedIndexNote.backlink_count} 篇引用`}
-                    </span>
-                  ) : null}
-                </div>
-              </div>
+            ) : filteredFiles.length === 0 ? (
+              <EmptyState
+                title="该分类下暂无卡片"
+                detail="切换或清空分类筛选可查看全部知识卡片。"
+                actionLabel="清空筛选"
+                onAction={clearFilters}
+              />
             ) : (
-              <div className="rounded-[20px] border border-white/90 bg-white/85 p-4 shadow-[0_16px_40px_-18px_rgba(15,23,42,0.06)]">
-                <p className="text-[13px] font-semibold text-on-surface">选择一篇笔记</p>
-                <p className="mt-1 text-[11px] leading-relaxed text-on-surface-variant">
-                  从左侧目录或搜索结果选择条目，右侧显示类型、更新时间、来源与链接计数。阅读与编辑在详情抽屉里完成。
-                </p>
-                <div className="mt-4 rounded-xl bg-surface-container-low p-3">
-                  <p className="text-[12px] font-semibold text-on-surface">新建笔记</p>
-                  <label className="mt-2 block text-[10.5px] text-outline" htmlFor="explorer-new-path">
-                    相对路径（父目录必须已存在）
-                  </label>
-                  <input
-                    id="explorer-new-path"
-                    className="mt-1 w-full rounded-lg border border-outline-variant/50 bg-white px-2 py-1.5 mono text-[11px]"
-                    value={newNotePath}
-                    onChange={(event) => onNewNotePathChange(event.target.value)}
-                    placeholder="笔记/新想法.md"
-                    data-testid="vault-new-path"
-                  />
-                  <label className="mt-2 block text-[10.5px] text-outline" htmlFor="explorer-new-content">
-                    初始内容
-                  </label>
-                  <textarea
-                    id="explorer-new-content"
-                    className="mt-1 min-h-20 w-full rounded-lg border border-outline-variant/50 bg-white px-2 py-1.5 mono text-[11px]"
-                    value={newNoteContent}
-                    onChange={(event) => onNewNoteContentChange(event.target.value)}
-                    placeholder="# 新笔记&#10;&#10;"
-                    data-testid="vault-new-content"
-                  />
+              tree.map((node) => (
+                <DirectoryBranch
+                  key={node.path || "root"}
+                  node={node}
+                  depth={0}
+                  expanded={expanded}
+                  selectedPath={selectedPath}
+                  typeForPath={typeForPath}
+                  onToggle={toggleDirectory}
+                  onSelect={onSelectPath}
+                />
+              ))
+            )}
+          </div>
+        </section>
+
+        {rawFileList.length + attachments.length > 0 ? (
+          <details className="flex-none rounded-2xl border border-white/90 bg-white/80 p-3">
+            <summary className="cursor-pointer text-[12px] font-semibold text-on-surface">
+              原始资料（raw/ 与附件）{" "}
+              <span className="mono text-[10px] text-outline">{rawFileList.length + attachments.length}</span>
+            </summary>
+            <div className="mt-1.5 max-h-[24vh] space-y-0.5 overflow-y-auto">
+              {[...rawFileList, ...attachments].slice(0, 40).map((file) => (
+                <div key={file.relative_path} className="flex items-center gap-1.5 py-1">
+                  <span className="min-w-0 flex-1 mono text-[10.5px] text-on-surface-variant break-all">
+                    {file.relative_path}
+                    <span className="ml-1 text-outline">({formatBytes(file.bytes)})</span>
+                  </span>
                   <button
                     type="button"
-                    className="mt-2 rounded-lg bg-primary px-3 py-1.5 text-[11.5px] text-on-primary disabled:opacity-45"
-                    onClick={onCreateNote}
-                    disabled={newNoteBusy}
-                    data-testid="vault-new-create"
+                    className="flex-none rounded border border-outline-variant/50 px-1.5 py-0.5 text-[10px] text-on-surface-variant hover:border-primary hover:text-primary disabled:opacity-45"
+                    onClick={() =>
+                      file.kind === "note"
+                        ? onSelectPath(file.relative_path)
+                        : onOpenAttachment(file)
+                    }
+                    disabled={attachmentBusy === file.relative_path}
+                    data-testid="explorer-open-attachment"
+                    data-path={file.relative_path}
                   >
-                    {newNoteBusy ? "创建中…" : "创建笔记"}
+                    {attachmentBusy === file.relative_path ? "打开中…" : file.kind === "note" ? "查看" : "打开"}
                   </button>
-                  {newNoteError ? (
-                    <p className="mt-2 text-[11px] text-error" role="alert">{newNoteError}</p>
-                  ) : null}
-                  {newNoteMessage ? (
-                    <p className="mt-2 text-[11px] text-on-surface-variant" role="status">{newNoteMessage}</p>
-                  ) : null}
                 </div>
+              ))}
+              {rawFileList.length + attachments.length > 40 ? (
+                <p className="text-[9.5px] text-outline">
+                  另有 {rawFileList.length + attachments.length - 40} 个未展开。
+                </p>
+              ) : null}
+            </div>
+          </details>
+        ) : null}
+      </aside>
+
+      <section className="mx-auto flex min-h-0 w-full max-w-[920px] flex-col gap-2 overflow-y-auto">
+        {selectedPath ? (
+          <div
+            className="rounded-[20px] border border-white/90 bg-white/85 p-5 shadow-[0_16px_40px_-18px_rgba(15,23,42,0.06)]"
+            data-testid="explorer-selection-summary"
+          >
+            <div className="flex flex-wrap items-start justify-between gap-3 border-b border-surface-variant/20 pb-3">
+              <div className="min-w-0 flex-1">
+                <h2 className="text-[17px] font-semibold text-on-surface break-words">
+                  {selectedTitle}
+                  <WikiTypeBadge kind={selectedType} />
+                </h2>
+                <p className="mt-1 text-[10.5px] text-outline">
+                  {selectedPath}
+                  {selectedFile ? ` · 更新于 ${formatModified(selectedFile.modified)}` : ""}
+                  {note && note.relative_path === selectedPath ? ` · ${note.chars} 字` : ""}
+                </p>
               </div>
-            )}
-          </section>
-        </div>
-      ) : (
-        <KnowledgeAssociationView
-          index={index}
-          selectedPath={selectedPath}
-          indexBusy={indexBusy}
-          indexError={indexError}
-          onRequestIndex={onRebuildIndex}
-          onGoSystems={() => setView("systems")}
-          onOpenNote={(relativePath) => {
-            setView("systems");
-            onOpenDetail(relativePath);
-          }}
-        />
-      )}
+              <button
+                type="button"
+                className="flex-none rounded-lg border border-outline-variant/60 px-3 py-1.5 text-[11.5px] text-on-surface-variant hover:border-primary hover:text-primary"
+                onClick={() => onOpenDetail(selectedPath, { startInEdit: true })}
+                data-testid="explorer-open-detail"
+              >
+                编辑
+              </button>
+            </div>
+
+            {selectedTags.length > 0 ? (
+              <div className="mt-3 flex flex-wrap gap-1.5">
+                {selectedTags.map((tag) => (
+                  <span
+                    key={tag}
+                    className="rounded-md border border-primary/20 bg-primary/10 px-2 py-0.5 text-[11px] text-primary"
+                  >
+                    #{tag}
+                  </span>
+                ))}
+              </div>
+            ) : null}
+
+            {selectedSummary ? (
+              <div className="mt-3 rounded-xl bg-surface-container-low px-3.5 py-2.5 text-[12px] leading-relaxed text-on-surface-variant">
+                {selectedSummary}
+              </div>
+            ) : null}
+
+            {noteError ? (
+              <p className="mt-3 rounded-lg bg-error-container/50 px-3 py-2 text-[11px] text-error" role="alert">
+                读取失败：{noteError}
+              </p>
+            ) : noteBusy ? (
+              <p className="mt-4 text-[11.5px] text-outline">正在读取内容…</p>
+            ) : parsed && note?.relative_path === selectedPath ? (
+              <div className="mt-4 text-[13px] leading-relaxed text-on-surface" data-testid="explorer-inline-preview">
+                <MarkdownText text={parsed.body} />
+              </div>
+            ) : null}
+
+            {selectedSources.length > 0 ? (
+              <div className="mt-4 border-t border-surface-variant/20 pt-2.5 text-[10.5px] text-outline">
+                来源：{selectedSources.join(" · ")}
+              </div>
+            ) : null}
+          </div>
+        ) : (
+          <div className="flex min-h-[260px] flex-col items-center justify-center rounded-[20px] border border-white/90 bg-white/80 p-6 text-center shadow-[0_16px_40px_-18px_rgba(15,23,42,0.06)]">
+            <p className="text-[13.5px] font-semibold text-on-surface">从左侧选择卡片查阅</p>
+            <p className="mt-1.5 max-w-md text-[11.5px] leading-relaxed text-on-surface-variant">
+              日常只需点右上角「+ 贴文字/链接」或「上传文件」把材料塞进来，交给 AI 整理分类；你在首页对话和文案写作时，AI 会自动从这里调阅相关卡片。
+            </p>
+          </div>
+        )}
+      </section>
     </div>
   );
 }

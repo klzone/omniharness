@@ -77,10 +77,27 @@ test("整句问话抽成可命中的知识词", () => {
   assert.equal(knowledgeSearchKeyword("今天天气怎么样"), "今天天气怎么样");
 });
 
-test("只保留 AI 知识卡，不注入 inbox 或索引页", () => {
-  const hits = [hit("知识库/概念/频次.md"), hit("inbox/原始材料.md"), hit("知识库/索引.md")];
-  assert.deepEqual(filterKnowledgeHits(hits).map((h) => h.relative_path), ["知识库/概念/频次.md"]);
-  assert.equal(buildKnowledgeContext(hits.slice(1), []), "");
+test("只保留五类 AI 知识卡，不注入 inbox 或索引页", () => {
+  const hits = [
+    hit("知识库/概念/频次.md"),
+    hit("知识库/方法/流程.md"),
+    hit("知识库/案例/排查.md"),
+    hit("知识库/总结/复盘.md"),
+    hit("知识库/主题/框架.md"),
+    hit("inbox/原始材料.md"),
+    hit("知识库/索引.md"),
+  ];
+  assert.deepEqual(
+    filterKnowledgeHits(hits).map((h) => h.relative_path),
+    [
+      "知识库/概念/频次.md",
+      "知识库/方法/流程.md",
+      "知识库/案例/排查.md",
+      "知识库/总结/复盘.md",
+      "知识库/主题/框架.md",
+    ],
+  );
+  assert.equal(buildKnowledgeContext(hits.slice(5), []), "");
 });
 
 test("知识上下文只引用前两张卡", () => {

@@ -235,11 +235,7 @@ export function KnowledgeGovernance({
     <section className="flex-1 min-h-0 overflow-y-auto pb-2" data-testid="knowledge-governance">
       <header className="border-b border-[color:var(--od-neu-line)] pb-3">
         <div className="flex flex-wrap items-center gap-2">
-          <h2 className="text-[18px] font-semibold tracking-tight text-[color:var(--od-neu-ink)]">治理</h2>
-          <span className="mono text-[9.5px] text-[color:var(--od-neu-ink-3)]">Governance</span>
-          <span className="rounded-full bg-[color:var(--od-neu-sunken)] px-2.5 py-0.5 text-[10px] text-[color:var(--od-neu-ink-3)]">
-            信息展示 ≠ 人工待办，只有必须人工计入徽标
-          </span>
+          <h2 className="text-[16px] font-semibold tracking-tight text-[color:var(--od-neu-ink)]">维护与审核</h2>
           <div className="ml-auto flex flex-wrap items-center gap-1.5">
             <button
               type="button"
@@ -311,8 +307,8 @@ export function KnowledgeGovernance({
               {work.viewable.length}
             </span>
             <span className="min-w-0">
-              <span className="block text-[11.5px] text-[color:var(--od-neu-ink)]">可查看无需处理</span>
-              <span className="block truncate text-[9.5px] text-[color:var(--od-neu-ink-3)]">信息展示 ≠ 待办</span>
+              <span className="block text-[11.5px] text-[color:var(--od-neu-ink)]">常规提示</span>
+              <span className="block truncate text-[9.5px] text-[color:var(--od-neu-ink-3)]">孤立或超期条目</span>
             </span>
           </button>
           <button

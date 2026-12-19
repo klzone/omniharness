@@ -30,7 +30,6 @@ import { NoteEditorDrawer } from "./NoteEditorDrawer";
 import { KnowledgeGovernance } from "./KnowledgeGovernance";
 import { buildKnowledgeConflicts } from "./knowledgeHub";
 import { classifyWork } from "../knowledgeGovernanceView";
-import { knowledgeContextStore } from "../knowledgeContextStore";
 import { KNOWLEDGE_FOCUS_EVENT, takeKnowledgeFocus } from "../knowledgeNavigation";
 import type { Scene } from "./Dock";
 
@@ -112,18 +111,10 @@ export function KnowledgeVaultPage({
   const [saveBusy, setSaveBusy] = useState(false);
   const [saveMessage, setSaveMessage] = useState<string | null>(null);
   const [saveError, setSaveError] = useState<string | null>(null);
-  /** KUI-01：把当前笔记显式设为 AI 检索范围后的一次性提示。 */
-  const [contextMessage, setContextMessage] = useState<string | null>(null);
   const [conflict, setConflict] = useState<string | null>(null);
   const [rereadBusy, setRereadBusy] = useState(false);
   // 草稿丢弃一律先走应用内确认：WebKitGTK 下 window.confirm 不阻塞，会静默丢草稿。
   const [confirm, setConfirm] = useState<VaultConfirm | null>(null);
-
-  const [newPath, setNewPath] = useState("");
-  const [newContent, setNewContent] = useState("");
-  const [newBusy, setNewBusy] = useState(false);
-  const [newError, setNewError] = useState<string | null>(null);
-  const [newMessage, setNewMessage] = useState<string | null>(null);
 
   const [attachmentBusy, setAttachmentBusy] = useState<string | null>(null);
   const [attachmentMessage, setAttachmentMessage] = useState<string | null>(null);
@@ -217,6 +208,7 @@ export function KnowledgeVaultPage({
         anchorMissing?: boolean;
         openDrawer?: boolean;
         editAtFocus?: boolean;
+        startInEdit?: boolean;
       },
     ) => {
       if (!options?.force && dirty && relativePath !== selectedPath) {
@@ -234,7 +226,6 @@ export function KnowledgeVaultPage({
       setNoteBusy(true);
       setNoteError(null);
       setSaveMessage(null);
-      setContextMessage(null);
       setSaveError(null);
       setConflict(null);
       setHistoryOpen(false);
@@ -253,8 +244,9 @@ export function KnowledgeVaultPage({
         setNote(loaded);
         setParsed(doc);
         updateDraft(loaded.content);
-        // OD-KB-201 S3：默认只读预览；搜索定位到具体行时直接进入编辑以便滚动。
-        setMode(options?.editAtFocus && options?.focusLine ? "edit" : "preview");
+        setMode(
+          options?.startInEdit || (options?.editAtFocus && options?.focusLine) ? "edit" : "preview",
+        );
         setFocus(
           options?.focusLine
             ? { path: relativePath, line: Math.max(1, options.focusLine) }
@@ -309,23 +301,6 @@ export function KnowledgeVaultPage({
     return () => window.removeEventListener(KNOWLEDGE_FOCUS_EVENT, onExternalFocus);
   }, [loadNote]);
 
-  /** 把当前选中笔记写成显式 AI 范围：主题页用 topic，其余用 knowledge 路径。 */
-  const setSelectedNoteAsAiScope = useCallback(() => {
-    if (!selectedPath) return;
-    const normalized = selectedPath.replace(/\\/g, "/");
-    const isTopic = normalized.startsWith("知识库/主题/");
-    knowledgeContextStore.setContext({
-      scope: isTopic ? "topic" : "knowledge",
-      topic_paths: isTopic ? [selectedPath] : [],
-      knowledge_paths: isTopic ? [] : [selectedPath],
-      filters: { tags: [], wiki_types: [] },
-      locked: true,
-    });
-    setContextMessage(
-      (isTopic ? "已设为 AI 主题范围：" : "已设为 AI 知识点范围：") + selectedPath,
-    );
-  }, [selectedPath]);
-
   /** 治理页定位：取走本页刚写入的待处理 focus，直接打开 Explorer 与笔记详情。 */
   const locateFromGovernance = useCallback(
     (relativePath: string) => {
@@ -344,10 +319,13 @@ export function KnowledgeVaultPage({
   const openExplorerDetail = useCallback(
     (
       relativePath: string,
-      options?: { focusLine?: number | null; editAtFocus?: boolean },
+      options?: { focusLine?: number | null; editAtFocus?: boolean; startInEdit?: boolean },
     ) => {
       if (relativePath === selectedPath && note) {
         setDrawerOpen(true);
+        if (options?.startInEdit) {
+          setMode("edit");
+        }
         if (options?.focusLine) {
           const line = Math.max(1, options.focusLine);
           setMode("edit");
@@ -359,6 +337,7 @@ export function KnowledgeVaultPage({
       void loadNote(relativePath, {
         focusLine: options?.focusLine ?? null,
         editAtFocus: options?.editAtFocus,
+        startInEdit: options?.startInEdit,
         openDrawer: true,
       });
     },
@@ -883,46 +862,6 @@ export function KnowledgeVaultPage({
     }
   };
 
-  const createNote = async () => {
-    if (newBusy) return;
-    const relativePath = newPath.trim();
-    if (!relativePath) {
-      setNewError("请填写知识库内的 Markdown 相对路径，例如 笔记/新想法.md。");
-      return;
-    }
-    if (dirty) {
-      setConfirm({
-        title: "新建并打开这篇笔记？",
-        description: "当前笔记有未保存的修改。新建并切换会丢弃这些修改，但不会改动磁盘文件。",
-        confirmLabel: "新建并丢弃",
-        action: () => void createNoteNow(relativePath),
-      });
-      return;
-    }
-    await createNoteNow(relativePath);
-  };
-
-  const createNoteNow = async (relativePath: string) => {
-    if (newBusy) return;
-    setNewBusy(true);
-    setNewError(null);
-    setNewMessage(null);
-    try {
-      const created = await shell.knowledgeVaultCreateNote(relativePath, newContent);
-      setNewPath("");
-      setNewContent("");
-      setNewMessage(`已新建 ${created.relative_path}；内容来自宿主返回。`);
-      await loadScan();
-      await loadNote(created.relative_path, { force: true });
-      // loadNote 会清空保存提示；新建结果必须继续可见，不能静默消失。
-      setSaveMessage(`已新建 ${created.relative_path}；内容来自宿主返回。`);
-    } catch (error) {
-      setNewError(`新建失败：${errText(error)}`);
-    } finally {
-      setNewBusy(false);
-    }
-  };
-
   const openAttachment = async (file: KnowledgeVaultFile) => {
     if (attachmentBusy) return;
     setAttachmentBusy(file.relative_path);
@@ -1066,15 +1005,6 @@ export function KnowledgeVaultPage({
             ) : null}
           </div>
           <div className="ml-auto flex flex-wrap items-center gap-2">
-            {contextMessage ? (
-              <span
-                className="mono max-w-[260px] truncate text-[10px] text-primary"
-                role="status"
-                data-testid="vault-ai-scope-message"
-              >
-                {contextMessage}
-              </span>
-            ) : null}
             <button
               className="rounded-lg border border-outline-variant/60 px-3 py-1.5 text-[11.5px] text-on-surface-variant hover:border-primary hover:text-primary disabled:opacity-45"
               onClick={() => setQuickDropOpen((v) => !v)}
@@ -1285,8 +1215,7 @@ export function KnowledgeVaultPage({
           <div className="max-w-lg rounded-2xl bg-white/85 border border-white/90 px-6 py-8 text-center shadow-[0_8px_28px_-12px_rgba(15,23,42,0.12)]">
             <p className="text-[14px] font-semibold text-on-surface">还没有选择知识库目录</p>
             <p className="mt-2 text-[12px] leading-relaxed text-on-surface-variant">
-              知识库使用一个已有的 Markdown 或 Obsidian 目录。OmniDesk 只读取笔记正文，
-              不会创建、移动或删除其中的文件。
+              绑定一个本地 Markdown 目录（兼容 Obsidian），用于投递材料、文章与总结，由 AI 自动整理归类并在对话和写作时按需调阅。
             </p>
             <button
               className="mt-4 rounded-lg bg-primary px-4 py-2 text-[12px] text-on-primary"
@@ -1443,17 +1372,12 @@ export function KnowledgeVaultPage({
             scanBusy={scanBusy}
             scanError={scanError}
             index={index}
-            indexBusy={indexBusy}
-            indexError={indexError}
             selectedPath={selectedPath}
             note={note}
+            parsed={parsed}
+            noteBusy={noteBusy}
             noteError={noteError}
             attachmentBusy={attachmentBusy}
-            newNotePath={newPath}
-            newNoteContent={newContent}
-            newNoteBusy={newBusy}
-            newNoteError={newError}
-            newNoteMessage={newMessage}
             onSelectPath={(path) => {
               if (path === selectedPath) return;
               void loadNote(path);
@@ -1462,12 +1386,7 @@ export function KnowledgeVaultPage({
               void openExplorerDetail(path, options)
             }
             onRefreshScan={() => void loadScan()}
-            onRebuildIndex={() => void rebuildIndex()}
             onOpenAttachment={(file) => void openAttachment(file)}
-            onSetAiScope={setSelectedNoteAsAiScope}
-            onNewNotePathChange={setNewPath}
-            onNewNoteContentChange={setNewContent}
-            onCreateNote={() => void createNote()}
           />
         )
       ) : (
@@ -1511,7 +1430,6 @@ export function KnowledgeVaultPage({
         onHistory={() => void openHistory()}
         onCloseHistory={() => setHistoryOpen(false)}
         onOpenLink={openIndexLink}
-        onSetAiScope={setSelectedNoteAsAiScope}
       />
 
       <ConfirmDialog

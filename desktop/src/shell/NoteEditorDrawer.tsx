@@ -72,7 +72,6 @@ export function NoteEditorDrawer({
   onHistory,
   onCloseHistory,
   onOpenLink,
-  onSetAiScope,
 }: {
   open: boolean;
   relativePath: string | null;
@@ -108,7 +107,6 @@ export function NoteEditorDrawer({
   onHistory: () => void;
   onCloseHistory: () => void;
   onOpenLink?: (link: KnowledgeVaultIndexLink, fromBacklink?: boolean) => void;
-  onSetAiScope?: () => void;
 }) {
   useEffect(() => {
     if (!open) return;
@@ -152,7 +150,7 @@ export function NoteEditorDrawer({
               </p>
               {note ? (
                 <p className="mt-0.5 mono text-[9.5px] text-outline">
-                  {formatBytes(note.bytes)} · sha256 {note.sha256.slice(0, 10)}…
+                  {formatBytes(note.bytes)}
                 </p>
               ) : null}
             </div>
@@ -203,16 +201,6 @@ export function NoteEditorDrawer({
                 </button>
               ))}
               <div className="ml-auto flex flex-wrap items-center gap-1.5">
-                {onSetAiScope ? (
-                  <button
-                    type="button"
-                    className="rounded-lg border border-outline-variant/60 bg-white/60 px-2.5 py-1 text-[10.5px] text-on-surface-variant hover:border-primary hover:text-primary"
-                    onClick={onSetAiScope}
-                    data-testid="note-drawer-set-ai-scope"
-                  >
-                    设为 AI 范围
-                  </button>
-                ) : null}
                 {historyAvailable ? (
                   <button
                     type="button"
