@@ -1,14 +1,5 @@
-// 写作台（OD-WT-900）的纯逻辑：流式增量、落纸动作、书架摘要与模式判定。
+// 写作台（OD-WT-900）的纯逻辑：流式增量、落纸动作与书架摘要。
 // 不依赖 React 或宿主，便于用 node --test 覆盖取消与失败路径。
-
-export type WritingMode = "light";
-
-export type DropActionKind = "fill" | "append" | "replace";
-
-export interface DropAction {
-  kind: DropActionKind;
-  label: string;
-}
 
 /** 从模型输出的（可能尚未闭合的）JSON 中取出 reply 字符串，供逐字渲染。 */
 export function extractStreamingReply(raw: string): string {
@@ -100,7 +91,10 @@ export function streamingFailure(
 }
 
 /** 根据稿纸与选区状态决定一键落纸的文案。 */
-export function dropActionFor(content: string, selection: string | null): DropAction {
+export function dropActionFor(
+  content: string,
+  selection: string | null,
+): { kind: "fill" | "append" | "replace"; label: string } {
   if (!content.trim()) return { kind: "fill", label: "铺入画布" };
   const picked = selection?.trim() ?? "";
   if (picked && content.includes(picked)) return { kind: "replace", label: "替换选中段" };
@@ -143,21 +137,4 @@ export function relativeTime(iso: string, now = Date.now()): string {
   if (seconds < 86400 * 7) return Math.floor(seconds / 86400) + " 天前";
   const date = new Date(at);
   return date.getMonth() + 1 + " 月 " + date.getDate() + " 日";
-}
-
-/**
- * 默认写作模式：统一为轻写作模式（严肃材料模式已下线）。
- */
-export function defaultWritingMode(
-  _task?:
-    | {
-        document_type?: string;
-        quick_start?: boolean;
-        selected_material_ids?: string[];
-        selected_knowledge_ids?: string[];
-      }
-    | null,
-  _sectionCount?: number,
-): WritingMode {
-  return "light";
 }

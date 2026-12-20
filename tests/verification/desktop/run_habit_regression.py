@@ -38,6 +38,10 @@ def run_case(label: str, cmd: list[str], cwd: Path) -> tuple[bool, int, str]:
     env = os.environ.copy()
     cargo_dir = str(Path.home() / ".cargo" / "bin")
     env["PATH"] = cargo_dir + os.pathsep + env.get("PATH", "")
+    existing_pythonpath = env.get("PYTHONPATH", "")
+    env["PYTHONPATH"] = str(ENGINE) + (
+        os.pathsep + existing_pythonpath if existing_pythonpath else ""
+    )
     print(f"\n$ {' '.join(cmd)}")
     print(f"  cwd: {cwd}")
     proc = subprocess.run(
@@ -116,11 +120,11 @@ def _run(args: argparse.Namespace) -> int:
                 "unittest",
                 "discover",
                 "-s",
-                "omnidesk_engine",
+                "tests/engine",
                 "-p",
-                "habit_extract_test.py",
+                "test_habit_extract.py",
             ],
-            ENGINE,
+            ROOT,
         ),
     ]
 
