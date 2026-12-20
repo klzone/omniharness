@@ -37,7 +37,15 @@ from urllib.error import HTTPError, URLError
 from urllib.parse import urlencode, urlsplit
 from urllib.request import Request, urlopen
 
-SCOPE_NAMES = ("knowledge", "writing", "worklog", "tasks", "materials")
+SCOPE_NAMES = (
+    "knowledge",
+    "writing",
+    "worklog",
+    "tasks",
+    "materials",
+    "work",
+    "library",
+)
 SYNC_MAX_FILE_BYTES = 20 * 1024 * 1024
 HTTP_TIMEOUT_SECONDS = 30.0
 OFFLINE_HTTP_STATUS = frozenset({502, 503, 504, 521, 522, 523, 524, 530})

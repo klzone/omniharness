@@ -148,6 +148,9 @@ import type {
   SensitiveDictEntry,
   SensitiveDictSaveReceipt,
   SensitiveDictView,
+  SyncConfigInput,
+  SyncRunResult,
+  SyncStatusView,
   SkillBindingChoice,
   TaskCandidate,
   TaskDeleted,
@@ -3239,6 +3242,27 @@ export async function collectModelEffortEvidence(input: {
    */
   readAttachment(path: string): Promise<MaterialRead> {
     return invoke<MaterialRead>("task_read_attachment", { path }).catch((e) => {
+      throw new Error(normalizeError(e));
+    });
+  },
+
+  /** 双端同步状态：只含配置摘要与上次同步结果，永不返回密钥。 */
+  syncStatus(): Promise<SyncStatusView> {
+    return invoke<SyncStatusView>("sync_status").catch((e) => {
+      throw new Error(normalizeError(e));
+    });
+  },
+
+  /** 保存双端同步设置（Service Token 只写本机应用配置，不回显）。 */
+  syncConfigSave(input: SyncConfigInput): Promise<SyncStatusView> {
+    return invoke<SyncStatusView>("sync_config_save", { input }).catch((e) => {
+      throw new Error(normalizeError(e));
+    });
+  },
+
+  /** 立即执行一次同步；dryRun 只计算变更计划，不写本地或远端。 */
+  syncRunNow(dryRun = false): Promise<SyncRunResult> {
+    return invoke<SyncRunResult>("sync_run_now", { dryRun }).catch((e) => {
       throw new Error(normalizeError(e));
     });
   },

@@ -35,6 +35,7 @@ export const SOURCE_LABEL: Record<string, string> = {
 export type SettingsTab =
   | "model"
   | "workspace"
+  | "sync"
   | "schedule"
   | "security"
   | "profile"
@@ -57,6 +58,7 @@ export const SETTINGS_NAV_GROUPS: SettingsNavGroup[] = [
     items: [
       { key: "model", label: "模型与引擎", scope: "服务商 · 默认模型 · 引擎控制" },
       { key: "workspace", label: "存储与目录", scope: "目录 · 知识库 · 模板 · 归档" },
+      { key: "sync", label: "双端同步", scope: "Mac 主存储 · 本机备份 · 后台增量" },
       { key: "schedule", label: "排期与提醒", scope: "工作时段 · 心跳提醒" },
     ],
   },

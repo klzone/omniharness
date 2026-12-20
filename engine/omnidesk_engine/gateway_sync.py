@@ -38,7 +38,15 @@ SYNC_MAX_BODY_BYTES = 32 * 1024 * 1024
 UPLOAD_MAX_FILE_BYTES = 15 * 1024 * 1024
 UPLOAD_MAX_BODY_BYTES = 22 * 1024 * 1024
 
-SCOPE_NAMES = ("knowledge", "writing", "worklog", "tasks", "materials")
+SCOPE_NAMES = (
+    "knowledge",
+    "writing",
+    "worklog",
+    "tasks",
+    "materials",
+    "work",
+    "library",
+)
 
 _IGNORED_DIRS = frozenset(
     {".trash", ".history", ".candidates", ".git", ".obsidian", "node_modules", "target", "dist"}
@@ -114,6 +122,16 @@ def resolve_scope_root(config_paths: Any, scope: str) -> Optional[Path]:
         if configured:
             return Path(configured)
         return workspace / "素材篮" if workspace is not None else None
+    if scope == "work":
+        return workspace
+    if scope == "library":
+        configured = getattr(config_paths, "library_root", "") or ""
+        if configured:
+            return Path(configured)
+        knowledge = getattr(config_paths, "knowledge_root", "") or ""
+        if knowledge and Path(knowledge).name == "知识库":
+            return Path(knowledge).parent
+        return None
     return None
 
 

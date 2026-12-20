@@ -1,6 +1,29 @@
-# Windows 文件同步：3 分钟上手
+# Windows 文件同步
 
-Windows 端每 30 分钟做一次三方增量同步。只同步白名单域，断网时不改本地文件，冲突时两端内容都保留。
+Mac 作为主存储，Windows 作为本地备份和日常使用端。客户端使用 Mac Gateway 的
+`/api/sync/*` 做三方增量同步；断网时不改本地文件，冲突时两端内容都保留。
+
+## 客户端内设置（推荐）
+
+0.2.98 起，桌面端「设置 → 双端同步」已内置配置与后台执行：
+
+1. 在 Windows 的 OmniDesk 中打开「设置 → 双端同步」。
+2. 填入 Mac 端 Gateway 地址与 Cloudflare Access Service Token（Client ID / Secret）。
+   已有的 Mac 配置可在 Mac 的 `~/.omnidesk/win-sync-config.json` 中查看。
+3. 先点「仅检查变更」，确认计划后点「立即同步」。
+4. 勾选「应用打开时自动后台同步」并保存；Windows 关闭应用期间不会在后台运行。
+
+内置同步覆盖两个目录域：
+
+- `work`：本机工作记录根（默认 `%USERPROFILE%\OmniDesk\work`），包含写作、随记、任务、素材、复盘等；
+- `library`：本机库根（默认 `%USERPROFILE%\OmniDesk\库`），包含知识库、原文、收件箱、治理记录与报告归档。
+
+两边同时改同一文件时，Mac 版本成为主文件，Windows 本地版本另存为同目录
+`<stem>.win-conflict-<YYYYMMDD-HHMMSS><ext>`，并记录在同步状态里。
+
+## 命令行方式（备用）
+
+仍可使用仓库里的 `scripts/omnidesk_sync.py` + Windows 计划任务，每 30 分钟做一次三方增量同步。
 
 > 本文只使用占位符与示例域名（`desk.example.com` / `127.0.0.1`）。真实域名、邮箱、Token、Service Secret 一律不要写进仓库。
 
@@ -49,7 +72,9 @@ Windows 端每 30 分钟做一次三方增量同步。只同步白名单域，�
 
 字段说明：
 
-- `scopes` 只允许 `knowledge / writing / worklog / tasks / materials` 五个域；只同步其中一部分时删掉不需要的键，但至少保留一个。
+- `scopes` 支持 `knowledge / writing / worklog / tasks / materials` 旧五域，也支持
+  `work / library` 两个完整目录域；只同步其中一部分时删掉不需要的键，但至少保留一个。
+  旧配置可继续使用，新内置同步默认使用 `work` + `library`。
 - 目录可以写 `D:/OmniDesk/...` 这种正斜杠路径，也支持 `%USERPROFILE%` 与 `~` 展开。
 - `state_file` 记录上次同步快照与冲突历史，损坏时会自动备份为 `<state>.corrupt-<时间戳>` 并从首次同步恢复。
 - `interval_seconds` 默认 1800 秒，即 30 分钟。

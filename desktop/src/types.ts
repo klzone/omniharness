@@ -31,3 +31,4 @@ export * from "./types/workrecord";
 export * from "./types/worktask";
 export * from "./types/reading";
 export * from "./types/habit";
+export * from "./types/sync";

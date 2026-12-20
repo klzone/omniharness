@@ -96,6 +96,7 @@ def test_manifest_all_scopes_and_single_scope(sync_env, tmp_path: Path) -> None:
         "materials": tmp_path / "materials",
         "worklog": _workspace(harness) / "工作记录",
         "tasks": _workspace(harness) / "任务",
+        "work": _workspace(harness),
     }
     for root in roots.values():
         root.mkdir(parents=True, exist_ok=True)
@@ -127,6 +128,28 @@ def test_manifest_all_scopes_and_single_scope(sync_env, tmp_path: Path) -> None:
     assert status == 200
     assert payload["scopes"]["knowledge"] == all_payload["scopes"]["knowledge"]
     assert [item["rel_path"] for item in payload["scopes"]["knowledge"]] == ["a.md", "sub/b.txt"]
+
+
+def test_library_scope_resolves_parent_of_knowledge_cards(tmp_path: Path) -> None:
+    library = tmp_path / "库"
+    paths = PathConfig(
+        workspace_roots=(str(tmp_path / "work"),),
+        input_roots=(str(tmp_path / "work"),),
+        result_root=str(tmp_path / "engine-state" / "results"),
+        knowledge_root=str(library / "知识库"),
+        reject_symlinks=True,
+    )
+    assert gateway_sync.resolve_scope_root(paths, "library") == library
+    assert gateway_sync.resolve_scope_root(paths, "work") == tmp_path / "work"
+    explicit = PathConfig(
+        workspace_roots=(str(tmp_path / "work"),),
+        input_roots=(str(tmp_path / "work"),),
+        result_root=str(tmp_path / "engine-state" / "results"),
+        knowledge_root=str(tmp_path / "kb"),
+        library_root=str(library),
+        reject_symlinks=True,
+    )
+    assert gateway_sync.resolve_scope_root(explicit, "library") == library
 
 
 def test_download_text_and_binary(sync_env, tmp_path: Path) -> None:

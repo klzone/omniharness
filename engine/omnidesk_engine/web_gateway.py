@@ -174,6 +174,7 @@ class PathConfig:
     reject_symlinks: bool = True
     writing_root: str = ""
     materials_root: str = ""
+    library_root: str = ""
 
 
 @dataclass(frozen=True)
@@ -487,6 +488,7 @@ def load_config(
     knowledge_root = _path_from(paths_data, "knowledge_root", base) or ""
     writing_root = _path_from(paths_data, "writing_root", base) or ""
     materials_root = _path_from(paths_data, "materials_root", base) or ""
+    library_root = _path_from(paths_data, "library_root", base) or ""
     reject_symlinks = _boolean(paths_data.get("reject_symlinks"), default=True)
 
     auth_data = data.get("auth") or {}
@@ -576,6 +578,7 @@ def load_config(
             reject_symlinks=reject_symlinks,
             writing_root=writing_root,
             materials_root=materials_root,
+            library_root=library_root,
         ),
         auth=AuthConfig(
             cookie_name=cookie_name,

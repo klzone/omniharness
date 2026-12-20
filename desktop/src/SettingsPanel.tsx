@@ -15,6 +15,7 @@ import {
 } from "./api";
 import { ModelPage } from "./settings/model";
 import { WorkspacePage } from "./settings/workspace";
+import { SyncPage } from "./settings/sync";
 import { SchedulePage } from "./settings/schedule";
 import { SecurityPage } from "./settings/security";
 import { ProfilePage } from "./settings/profile";
@@ -2509,6 +2510,9 @@ export default function SettingsPanel({ profileEpoch = 0 }: { profileEpoch?: num
           </div>
           <div className="settings-page" hidden={tab !== "workspace"}>
             <WorkspacePage s={pageState} />
+          </div>
+          <div className="settings-page" hidden={tab !== "sync"}>
+            <SyncPage />
           </div>
           <div className="settings-page" hidden={tab !== "schedule"}>
             <SchedulePage s={pageState} />

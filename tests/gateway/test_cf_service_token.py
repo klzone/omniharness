@@ -103,7 +103,7 @@ def test_service_token_jwt_passes_sync_route(tmp_path, fake, monkeypatch, jwks_s
         token = _make_jwt(HEADER, _service_payload(), n, d)
         status, payload, set_cookie = _cf_request(harness, "GET", "/api/sync/manifest", token=token)
         assert status == 200
-        assert payload["scopes"] == {}
+        assert payload["scopes"] == {"work": []}
         # Service Token 不进入浏览器会话流程，不应下发 Cookie。
         assert not set_cookie
     finally:
@@ -156,7 +156,7 @@ def test_service_token_bearer_local(tmp_path, fake, monkeypatch, jwks_server) ->
             headers={"Authorization": "Bearer " + config.token}, use_cookie=False,
         )
         assert status == 200
-        assert payload["scopes"] == {}
+        assert payload["scopes"] == {"work": []}
         status, payload, _headers = client.request(
             "GET", "/api/sync/manifest",
             headers={"Authorization": "Bearer wrong-token"}, use_cookie=False,

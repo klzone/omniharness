@@ -47,6 +47,7 @@ pub mod host_access;
 pub mod host_runtime;
 pub mod time_fmt;
 pub mod store_util;
+pub mod sync_center;
 pub mod knowledge_link_base;
 pub mod knowledge_roots;
 pub mod writing_knowledge;
@@ -871,6 +872,9 @@ pub fn run() {
             commands::scheduling::schedule_cancel,
             commands::scheduling::schedule_lock,
             commands::scheduling::schedule_list,
+            commands::sync::sync_status,
+            commands::sync::sync_config_save,
+            commands::sync::sync_run_now,
             commands::tasks::task_delete,
             commands::tasks::task_list,
             commands::tasks::task_candidate_list,
@@ -908,6 +912,9 @@ pub fn run() {
             // 启动时只设置窗口标题，不拉起引擎（引擎按需启动）。
             if let Some(window) = app.get_webview_window("main") {
                 let _ = window.set_title("OmniDesk Professional");
+            }
+            if let Some(snapshot) = app.try_state::<HostSnapshot>() {
+                crate::sync_center::spawn_background(snapshot.paths.clone());
             }
             // OD-ARCH-124：已选好的非标准 Profile 冷启动时若缺插件，后台自愈。
             // 只是探测 + 起后台任务，不阻塞窗口；基础标准与开关关闭时零动作。
@@ -1776,6 +1783,7 @@ mod engine_lifecycle_wiring_tests {
             include_str!("commands/reading.rs"),
             include_str!("commands/scheduling.rs"),
             include_str!("commands/settings.rs"),
+            include_str!("commands/sync.rs"),
             include_str!("commands/tasks.rs"),
             include_str!("commands/worklog.rs"),
             include_str!("commands/writing.rs"),
