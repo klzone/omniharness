@@ -132,7 +132,7 @@ class ConsolidatePromptTests(unittest.TestCase):
             "atoms": self.atoms,
             "pages": self.pages,
         }
-        engine_dir = Path(__file__).resolve().parents[1]
+        engine_dir = Path(__file__).resolve().parents[2] / "engine"
         proc = subprocess.run(
             [sys.executable, "-m", "omnidesk_engine.knowledge_ingest"],
             cwd=str(engine_dir),

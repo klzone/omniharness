@@ -210,21 +210,6 @@ pub(crate) fn wiki_history_list(
     wiki_writer::wiki_history(&root, &path)
 }
 
-/// 回滚一页 Wiki 到历史版本；写入统一经单写入器，形成新版本不抹历史。
-#[tauri::command(async)]
-pub(crate) fn wiki_rollback(
-    state: State<'_, SharedHost>,
-    path: String,
-    target_sha256: String,
-) -> Result<wiki_writer::WikiWriteResult, String> {
-    let paths = {
-        let host = state.lock().unwrap();
-        host.paths.clone()
-    };
-    let root = configured_vault_root(&paths)?;
-    wiki_writer::rollback_wiki_page(&root, &path, &target_sha256)
-}
-
 /// Plan 8：最近知识更新。只读 .history/history.jsonl，最多返回 200 条。
 #[tauri::command(async)]
 pub(crate) fn wiki_recent_updates(
@@ -325,19 +310,6 @@ pub(crate) fn knowledge_vault_parse_note(
         host.paths.clone()
     };
     knowledge_vault_parse_note_for(&paths, &relative_path)
-}
-
-#[tauri::command(async)]
-pub(crate) fn knowledge_vault_create_note(
-    state: State<'_, SharedHost>,
-    relative_path: String,
-    content: String,
-) -> Result<knowledge_vault::VaultNote, String> {
-    let paths = {
-        let host = state.lock().unwrap();
-        host.paths.clone()
-    };
-    knowledge_vault_create_note_for(&paths, &relative_path, &content)
 }
 
 #[tauri::command(async)]
@@ -583,68 +555,6 @@ pub(crate) fn knowledge_ingest_prepare(
         &config.engine_dir,
         dictionary.as_deref(),
         &pending_sources,
-    )
-}
-
-/// 校验模型返回的 JSON，逐卡落盘、追加索引并归档原文。
-#[tauri::command(async)]
-pub(crate) fn knowledge_ingest_apply(
-    state: State<'_, SharedHost>,
-    result_text: String,
-) -> Result<knowledge_ingest::ApplyReport, String> {
-    let paths = {
-        let host = state.lock().unwrap();
-        host.paths.clone()
-    };
-    let root = configured_vault_root(&paths)?;
-    knowledge_ingest::init_vault(&root)?;
-    let scan = knowledge_vault::scan_vault(&root, Some(&paths.root))?;
-    let value = knowledge_ingest::parse_result_text(&result_text)?;
-    Ok(knowledge_ingest::apply_payload(&root, &value, &scan))
-}
-
-/// 读取一批 atom 暂存，检索相关 Wiki 页并落整合计划输入（幂等）。
-#[tauri::command(async)]
-pub(crate) fn knowledge_consolidate_prepare(
-    state: State<'_, SharedHost>,
-    batch_id: String,
-) -> Result<consolidation_knowledge::ConsolidationPrepareResult, String> {
-    let paths = {
-        let host = state.lock().unwrap();
-        host.paths.clone()
-    };
-    let offset = worklog_offset_minutes(&state);
-    let root = configured_vault_root(&paths)?;
-    let now = crate::task_shell::now_secs() as i64;
-    let created_at = crate::time_fmt::rfc3339_local(now, offset);
-    consolidation_knowledge::prepare_consolidation(&root, &batch_id, &created_at)
-}
-
-/// 校验并执行整合计划：low/normal 自动落库，critical 转操作级审核。
-#[tauri::command(async)]
-pub(crate) fn knowledge_consolidate_apply(
-    state: State<'_, SharedHost>,
-    batch_id: String,
-    kplan_text: String,
-) -> Result<consolidation_knowledge::ConsolidationApplyReport, String> {
-    let paths = {
-        let host = state.lock().unwrap();
-        host.paths.clone()
-    };
-    let offset = worklog_offset_minutes(&state);
-    let policy = current_rule_policy(&state)?;
-    let root = configured_vault_root(&paths)?;
-    let review_dir = knowledge_review::dir(&paths.engine_state);
-    let now = crate::task_shell::now_secs() as i64;
-    consolidation_knowledge::apply_consolidation(
-        &root,
-        &review_dir,
-        Some(&paths.config),
-        &batch_id,
-        &kplan_text,
-        &policy,
-        offset,
-        now,
     )
 }
 
@@ -900,13 +810,6 @@ pub(crate) fn knowledge_link_remove_impl(
     )
 }
 
-pub(crate) fn knowledge_link_by_knowledge_impl(
-    root: &std::path::Path,
-    knowledge_id: &str,
-) -> Result<knowledge_link_store::KnowledgeLinkReferences, String> {
-    knowledge_link_store::references_for_knowledge(root, knowledge_id.trim())
-}
-
 #[tauri::command(async)]
 pub(crate) fn knowledge_link_suggest(
     state: State<'_, SharedHost>,
@@ -964,14 +867,5 @@ pub(crate) fn knowledge_link_remove(
         &knowledge_id,
         task_shell::now_secs(),
     )
-}
-
-#[tauri::command(async)]
-pub(crate) fn knowledge_link_by_knowledge(
-    state: State<'_, SharedHost>,
-    knowledge_id: String,
-) -> Result<knowledge_link_store::KnowledgeLinkReferences, String> {
-    let root = work_root(&state)?;
-    knowledge_link_by_knowledge_impl(&root, &knowledge_id)
 }
 

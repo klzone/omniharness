@@ -65,7 +65,6 @@
 
 - 逐场景证据：运行脚本会在 `tests/verification/engine-interface/evidence/` 本地重新生成，不进入 Git。
 - 历史交付报告已归档到仓库外 `MyWorkStation-archive/2026-11-17/test-and-process-evidence/tests/reports/`。
-- 隔离副作用探针：`tests/verification/engine-interface/probes/probe_isolation_sideeffects.py`
 
 ## 7. 已知语义缺口
 

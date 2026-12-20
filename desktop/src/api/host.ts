@@ -17,10 +17,7 @@ import type {
   QuestionAnswerItem,
   QuestionAnswerReceipt,
   SessionFork,
-  SessionListing,
-  SessionRecovery,
   SubmitTaskReceipt,
-  TaskLedgerListing,
   TaskRecovery,
   TaskResult,
   TaskStatus,
@@ -269,34 +266,7 @@ export const host = {
     });
   },
 
-  /**
-   * 会话清单（只含元数据）。需要启动引擎，宿主准入关闭时会直接拒绝。
-   * 只读：不修改来源会话文件或注册表。
-   */
-  listSessions(input?: {
-    cwd?: string | null;
-    afterCursor?: string | null;
-  }): Promise<SessionListing> {
-    return invoke<SessionListing>("engine_list_sessions", {
-      cwd: input?.cwd ?? null,
-      afterCursor: input?.afterCursor ?? null,
-    }).catch((e) => {
-      throw new Error(normalizeError(e));
-    });
-  },
 
-  /** 重开既有会话。恢复会话不等于恢复任务，不触发任何重放。 */
-  recoverSession(
-    engineSessionId: string,
-    workspaceToken: string | null,
-  ): Promise<SessionRecovery> {
-    return invoke<SessionRecovery>("engine_recover_session", {
-      engineSessionId,
-      workspaceToken,
-    }).catch((e) => {
-      throw new Error(normalizeError(e));
-    });
-  },
 
   /**
    * 会话分支（DSH 原生 session/fork）：按精确轮次序号建一条子会话。
@@ -312,14 +282,6 @@ export const host = {
     });
   },
 
-  /** OmniDesk 自己落盘的任务台账元数据（不含正文）。 */
-  taskRecords(limit = 100): Promise<TaskLedgerListing> {
-    return invoke<TaskLedgerListing>("engine_task_records", { limit }).catch(
-      (e) => {
-        throw new Error(normalizeError(e));
-      },
-    );
-  },
 
   /** 重启后重建可证实状态；没有终态证据的任务返回 unknown，且不重放。 */
   recoverTask(omniTaskId: string): Promise<TaskRecovery> {

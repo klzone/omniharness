@@ -6,12 +6,7 @@ use tauri::State;
 use crate::{
     document_store,
     export_engine,
-    fact_check,
-    knowledge_examples,
     knowledge_ingest,
-    knowledge_quality,
-    knowledge_vault,
-    material_store,
     profile_rules,
     task_shell,
     vault_archive,
@@ -20,13 +15,11 @@ use crate::{
     writing_collect,
     writing_draft,
     writing_outline,
-    writing_parse,
     writing_records,
     writing_research,
     writing_review,
     writing_section,
     writing_store,
-    writing_think,
     writing_websearch,
 };
 use crate::host_runtime::{
@@ -309,20 +302,6 @@ pub(crate) fn writing_outline_generate(
     writing_outline_generate_impl(&root, &config_dir, &policy, request)
 }
 
-/// 章节素材映射调整：只改本章 material_ids，不改大纲结构与任务状态。
-#[tauri::command(async)]
-pub(crate) fn writing_outline_set_section_materials(
-    state: State<'_, SharedHost>,
-    request: writing_outline::SectionMaterialsRequest,
-) -> Result<writing_outline::WritingOutlineConfirmed, String> {
-    let root = work_root(&state)?;
-    let policy = current_rule_policy(&state)?;
-    let (writing_id, _) = gate_user_text(&request.writing_id, &policy, "写作任务编号")?;
-    let mut request = request;
-    request.writing_id = writing_id;
-    writing_outline::set_section_materials(&root, &request, task_shell::now_secs())
-}
-
 /// OD-WT-606：用户确认可编辑大纲 → outline.md + 快照 → 写作中。
 #[tauri::command(async)]
 pub(crate) fn writing_outline_confirm(
@@ -354,32 +333,6 @@ pub(crate) fn writing_outline_get(
 // 定稿写通道，章节稿只有用户调用 confirm 才会落盘。
 // ---------------------------------------------------------------------------
 
-fn gate_section_draft(
-    draft: &mut writing_section::SectionDraft,
-    policy: &profile_rules::RulePolicy,
-) -> Result<profile_rules::MaskCounts, String> {
-    let mut total = profile_rules::MaskCounts::default();
-    let (content, extra) = gate_user_text(&draft.content, policy, "章节稿正文")?;
-    draft.content = content;
-    add_counts(&mut total, extra);
-    for citation in draft.citations.iter_mut() {
-        let (quote, extra) = gate_user_text(&citation.quote, policy, "章节引用原文")?;
-        citation.quote = quote;
-        add_counts(&mut total, extra);
-    }
-    for segment in draft.segments.iter_mut() {
-        let (text, extra) = gate_user_text(&segment.text, policy, "四分法标注文本")?;
-        segment.text = text;
-        add_counts(&mut total, extra);
-        if let Some(quote) = segment.quote.clone() {
-            let (masked, extra) = gate_user_text(&quote, policy, "四分法标注引用")?;
-            segment.quote = Some(masked);
-            add_counts(&mut total, extra);
-        }
-    }
-    Ok(total)
-}
-
 pub(crate) fn writing_section_generate_impl(
     root: &std::path::Path,
     policy: &profile_rules::RulePolicy,
@@ -397,53 +350,6 @@ pub(crate) fn writing_section_generate_impl(
     prompt.masked_id_card = counts.id_card;
     prompt.masked_phone = counts.phone;
     Ok(prompt)
-}
-
-#[allow(dead_code)]
-pub(crate) fn writing_section_confirm_impl(
-    root: &std::path::Path,
-    policy: &profile_rules::RulePolicy,
-    request: writing_section::SectionConfirmRequest,
-    now: f64,
-) -> Result<writing_section::WritingSectionConfirmed, String> {
-    writing_section_confirm_impl_with_stage(root, policy, request, now, |_| Ok(()))
-}
-
-fn writing_section_confirm_impl_with_stage<F>(
-    root: &std::path::Path,
-    policy: &profile_rules::RulePolicy,
-    mut request: writing_section::SectionConfirmRequest,
-    now: f64,
-    stage_examples: F,
-) -> Result<writing_section::WritingSectionConfirmed, String>
-where
-    F: FnOnce(&writing_section::WritingSectionConfirmed) -> Result<(), String>,
-{
-    let (writing_id, counts) = gate_user_text(&request.writing_id, policy, "写作任务编号")?;
-    request.writing_id = writing_id;
-    let mut total = counts;
-    if let Some(note) = request.note.clone() {
-        if !note.trim().is_empty() {
-            let (masked, extra) = gate_user_text(&note, policy, "章节确认说明")?;
-            request.note = Some(masked);
-            add_counts(&mut total, extra);
-        }
-    }
-    if let Some(text) = request.ai_draft_text.clone() {
-        if !text.trim().is_empty() {
-            let (masked, extra) = gate_user_text(&text, policy, "AI 原稿")?;
-            request.ai_draft_text = Some(masked);
-            add_counts(&mut total, extra);
-        }
-    }
-    let draft_counts = gate_section_draft(&mut request.draft, policy)?;
-    add_counts(&mut total, draft_counts);
-    let mut confirmed =
-        writing_section::confirm_section_with_stage(root, &request, now, stage_examples)?;
-    confirmed.masked = total.any();
-    confirmed.masked_id_card = total.id_card;
-    confirmed.masked_phone = total.phone;
-    Ok(confirmed)
 }
 
 pub(crate) fn writing_section_get_impl(
@@ -491,24 +397,6 @@ pub(crate) fn writing_section_generate(
     writing_section_generate_impl(&root, &policy, request)
 }
 
-/// OD-WT-607：用户确认章节稿 → 正文.md + 快照 + 本章引用。
-#[tauri::command(async)]
-pub(crate) fn writing_section_confirm(
-    state: State<'_, SharedHost>,
-    request: writing_section::SectionConfirmRequest,
-) -> Result<writing_section::WritingSectionConfirmed, String> {
-    let root = work_root(&state)?;
-    let policy = current_rule_policy(&state)?;
-    let paths = {
-        let host = state.lock().unwrap();
-        host.paths.clone()
-    };
-    let offset = worklog_offset_minutes(&state);
-    writing_section_confirm_impl_with_stage(&root, &policy, request, task_shell::now_secs(), |confirmed| {
-        knowledge_examples::stage_confirmed_examples(&paths, &policy, offset, confirmed).map(|_| ())
-    })
-}
-
 /// OD-WT-607：读取当前正文中的指定章节。
 #[tauri::command(async)]
 pub(crate) fn writing_section_get(
@@ -540,296 +428,6 @@ pub(crate) fn writing_section_revise(
 // 只落「无法找到来源」，不删除来源、不编造依据；口径冲突只提示不合并。
 // ---------------------------------------------------------------------------
 
-fn knowledge_subject_matches(subject: &str, source_id: &str) -> bool {
-    let subject = subject.trim().trim_start_matches("知识库/");
-    let source_id = source_id.trim();
-    !subject.is_empty()
-        && !source_id.is_empty()
-        && (subject == source_id || subject.ends_with(source_id) || source_id.ends_with(subject))
-}
-
-fn fact_check_knowledge_evidence(
-    root: &std::path::Path,
-    task: &writing_store::WritingTask,
-    request_evidence: &[fact_check::KnowledgeEvidenceInput],
-    vault: Option<&std::path::Path>,
-    config_dir: &std::path::Path,
-    now: f64,
-    offset_minutes: i32,
-    warnings: &mut Vec<String>,
-) -> Result<Vec<fact_check::FactEvidence>, String> {
-    let mut evidence: Vec<fact_check::FactEvidence> = Vec::new();
-    for item in request_evidence {
-        let source_id = item.source_id.trim();
-        if source_id.is_empty() {
-            return Err("知识核验依据编号不能为空。".to_string());
-        }
-        let quote = item.quote.trim();
-        if quote.is_empty() {
-            continue;
-        }
-        if quote.chars().count() > 200_000 {
-            return Err(format!("知识核验依据 {source_id} 的引用原文过长。"));
-        }
-        evidence.push(fact_check::FactEvidence {
-            source_kind: writing_records::CitationSourceKind::Knowledge,
-            source_id: source_id.to_string(),
-            quote: quote.to_string(),
-            outdated: item.outdated,
-        });
-    }
-    let citations = writing_records::list_citations(root, &task.writing_id)?;
-    let mut knowledge_ids: Vec<String> = task.selected_knowledge_ids.clone();
-    for citation in &citations {
-        if citation.source_kind == writing_records::CitationSourceKind::Knowledge {
-            knowledge_ids.push(citation.source_id.clone());
-            evidence.push(fact_check::FactEvidence {
-                source_kind: writing_records::CitationSourceKind::Knowledge,
-                source_id: citation.source_id.clone(),
-                quote: citation.quote.clone(),
-                outdated: false,
-            });
-        }
-    }
-    knowledge_ids.retain(|id| !id.trim().is_empty());
-    knowledge_ids.sort();
-    knowledge_ids.dedup();
-    let expired_subjects: Vec<String> = match vault {
-        Some(vault) => match knowledge_quality::load_config(config_dir) {
-            Ok(config) => knowledge_quality::check_expiry(
-                vault,
-                now as i64,
-                offset_minutes,
-                config.expiry_days,
-            )
-            .map(|report| report.expired.into_iter().map(|item| item.subject).collect())
-            .unwrap_or_default(),
-            Err(error) => {
-                warnings.push(format!("知识过期配置读取失败：{error}"));
-                Vec::new()
-            }
-        },
-        None => Vec::new(),
-    };
-    if let Some(vault) = vault {
-        for id in &knowledge_ids {
-            if evidence
-                .iter()
-                .any(|item| item.source_id == *id && !item.quote.trim().is_empty())
-            {
-                continue;
-            }
-            match knowledge_vault::read_vault_note(vault, id) {
-                Ok(note) => evidence.push(fact_check::FactEvidence {
-                    source_kind: writing_records::CitationSourceKind::Knowledge,
-                    source_id: id.clone(),
-                    quote: note.content,
-                    outdated: false,
-                }),
-                Err(error) => warnings.push(format!("知识条目 {id} 读取失败：{error}")),
-            }
-        }
-    }
-    let mut merged: Vec<fact_check::FactEvidence> = Vec::new();
-    for item in evidence {
-        if let Some(existing) = merged.iter_mut().find(|existing| {
-            existing.source_kind == item.source_kind
-                && existing.source_id == item.source_id
-                && existing.quote == item.quote
-        }) {
-            existing.outdated |= item.outdated;
-        } else {
-            merged.push(item);
-        }
-    }
-    for item in merged.iter_mut() {
-        if item.source_kind == writing_records::CitationSourceKind::Knowledge
-            && expired_subjects
-                .iter()
-                .any(|subject| knowledge_subject_matches(subject, &item.source_id))
-        {
-            item.outdated = true;
-        }
-    }
-    Ok(merged)
-}
-
-pub(crate) fn writing_factcheck_run_impl(
-    root: &std::path::Path,
-    policy: &profile_rules::RulePolicy,
-    request: fact_check::FactCheckRunRequest,
-    now: f64,
-    vault: Option<&std::path::Path>,
-    config_dir: &std::path::Path,
-    offset_minutes: i32,
-) -> Result<fact_check::FactCheckRunResponse, String> {
-    let (writing_id, counts) = gate_user_text(&request.writing_id, policy, "写作任务编号")?;
-    let task = writing_store::read_writing_task(root, &writing_id)?;
-    let allowed = task.status == writing_store::STATUS_WRITING
-        || task.status == writing_store::STATUS_FACT_CHECKING
-        || task.status == writing_store::STATUS_PENDING_REVIEW;
-    if !allowed {
-        return Err(format!(
-            "写作任务当前状态为「{}」；只有「{}」「{}」或「{}」可以运行事实核验。",
-            task.status,
-            writing_store::STATUS_WRITING,
-            writing_store::STATUS_FACT_CHECKING,
-            writing_store::STATUS_PENDING_REVIEW
-        ));
-    }
-    let full_text = writing_section::compose_full_text_for(root, &writing_id)?;
-    let mut warnings = Vec::new();
-    let mut evidence = Vec::new();
-    for id in &task.selected_material_ids {
-        let material = material_store::read_material(root, id)
-            .map_err(|error| format!("读取已选素材 {id} 失败：{error}"))?;
-        let quote = if material.source_quote.trim().is_empty() {
-            material.content.clone()
-        } else {
-            material.source_quote.clone()
-        };
-        if quote.trim().is_empty() {
-            warnings.push(format!("素材 {id} 没有可核验的来源原文。"));
-            continue;
-        }
-        evidence.push(fact_check::FactEvidence {
-            source_kind: writing_records::CitationSourceKind::Material,
-            source_id: id.clone(),
-            quote,
-            outdated: false,
-        });
-    }
-    evidence.extend(fact_check_knowledge_evidence(
-        root,
-        &task,
-        &request.knowledge_evidence,
-        vault,
-        config_dir,
-        now,
-        offset_minutes,
-        &mut warnings,
-    )?);
-    let outcome = fact_check::run_fact_check(&full_text, &evidence, &request.annotations)?;
-    let existing_ids: Vec<String> = writing_records::list_fact_checks(root, &writing_id)?
-        .into_iter()
-        .map(|record| record.record_id)
-        .collect();
-    let mut appended = 0usize;
-    let mut skipped_existing = 0usize;
-    for finding in &outcome.findings {
-        if existing_ids
-            .iter()
-            .any(|record_id| record_id == &finding.record_id)
-        {
-            skipped_existing += 1;
-            continue;
-        }
-        writing_records::append_fact_check(
-            root,
-            &writing_id,
-            &writing_records::FactCheckDraft {
-                record_id: Some(finding.record_id.clone()),
-                section_no: finding.section_no,
-                paragraph_no: finding.paragraph_no,
-                check_object: finding.check_object,
-                conclusion: finding.conclusion,
-                basis: finding.basis.clone(),
-                fact_text: Some(finding.fact_text.clone()),
-            },
-            now,
-        )?;
-        appended += 1;
-    }
-    let records = writing_records::list_fact_checks(root, &writing_id)?;
-    Ok(fact_check::FactCheckRunResponse {
-        writing_id: task.writing_id,
-        status: task.status,
-        records,
-        conflicts: outcome.conflicts,
-        stats: outcome.stats,
-        appended,
-        skipped_existing,
-        warnings,
-        masked: counts.any(),
-        masked_id_card: counts.id_card,
-        masked_phone: counts.phone,
-    })
-}
-
-pub(crate) fn writing_factcheck_resolve_impl(
-    root: &std::path::Path,
-    policy: &profile_rules::RulePolicy,
-    request: fact_check::FactCheckResolveRequest,
-) -> Result<fact_check::FactCheckResolveResponse, String> {
-    let (writing_id, mut counts) =
-        gate_user_text(&request.writing_id, policy, "写作任务编号")?;
-    let resolution = writing_records::ResolutionStatus::from_label(&request.resolution)?;
-    if resolution == writing_records::ResolutionStatus::Unresolved {
-        return Err("核验处理状态只能由用户改为「已接受」「已修改」或「已删除来源项」。"
-            .to_string());
-    }
-    let note = match request.note {
-        Some(note) if !note.trim().is_empty() => {
-            if note.chars().count() > 500 {
-                return Err("核验处理备注最多 500 字符。".to_string());
-            }
-            let (masked, extra) = gate_user_text(&note, policy, "核验处理备注")?;
-            add_counts(&mut counts, extra);
-            Some(masked)
-        }
-        _ => None,
-    };
-    let record = writing_records::update_resolution(
-        root,
-        &writing_id,
-        &request.record_id,
-        &request.resolution,
-    )?;
-    Ok(fact_check::FactCheckResolveResponse {
-        record,
-        note,
-        masked: counts.any(),
-        masked_id_card: counts.id_card,
-        masked_phone: counts.phone,
-    })
-}
-
-/// OD-WT-609：运行事实核验。只读正文与已选依据，结论经 603 追加落盘。
-#[tauri::command(async)]
-pub(crate) fn writing_factcheck_run(
-    state: State<'_, SharedHost>,
-    request: fact_check::FactCheckRunRequest,
-) -> Result<fact_check::FactCheckRunResponse, String> {
-    let root = work_root(&state)?;
-    let policy = current_rule_policy(&state)?;
-    let paths = {
-        let host = state.lock().unwrap();
-        host.paths.clone()
-    };
-    let vault = configured_vault_root(&paths).ok();
-    let offset = worklog_offset_minutes(&state);
-    writing_factcheck_run_impl(
-        &root,
-        &policy,
-        request,
-        task_shell::now_secs(),
-        vault.as_deref(),
-        &paths.config,
-        offset,
-    )
-}
-
-/// OD-WT-609：用户处理单条核验结论，走 603 按行重写。
-#[tauri::command(async)]
-pub(crate) fn writing_factcheck_resolve(
-    state: State<'_, SharedHost>,
-    request: fact_check::FactCheckResolveRequest,
-) -> Result<fact_check::FactCheckResolveResponse, String> {
-    let root = work_root(&state)?;
-    let policy = current_rule_policy(&state)?;
-    writing_factcheck_resolve_impl(&root, &policy, request)
-}
-
 // ---------------------------------------------------------------------------
 // 第四阶段：审阅修改与版本 IPC（OD-WT-608）
 //
@@ -839,88 +437,6 @@ pub(crate) fn writing_factcheck_resolve(
 // 同一路径写入正文与快照，再经 601 追加应用留痕。版本恢复必须显式确认，
 // 状态不变、只追加「恢复 vX」状态记录。
 // ---------------------------------------------------------------------------
-
-pub(crate) fn writing_review_impl(
-    root: &std::path::Path,
-    policy: &profile_rules::RulePolicy,
-    request: writing_review::ReviewRequest,
-) -> Result<writing_review::WritingReviewPrompt, String> {
-    let (writing_id, counts) = gate_user_text(&request.writing_id, policy, "写作任务编号")?;
-    let mut total = counts;
-    let mut instruction = request.instruction;
-    if !instruction.trim().is_empty() {
-        let (masked, extra) = gate_user_text(&instruction, policy, "审阅补充说明")?;
-        instruction = masked;
-        add_counts(&mut total, extra);
-    }
-    let mut prompt = writing_review::build_review_prompt(
-        root,
-        &writing_review::ReviewRequest {
-            writing_id,
-            instruction,
-        },
-    )?;
-    prompt.masked = total.any();
-    prompt.masked_id_card = total.id_card;
-    prompt.masked_phone = total.phone;
-    Ok(prompt)
-}
-
-#[allow(dead_code)]
-pub(crate) fn writing_review_apply_finding_impl(
-    root: &std::path::Path,
-    policy: &profile_rules::RulePolicy,
-    request: writing_review::ReviewApplyRequest,
-    now: f64,
-) -> Result<writing_review::ReviewFindingApplied, String> {
-    writing_review_apply_finding_impl_with_stage(root, policy, request, now, |_, _| Ok(()))
-}
-
-fn writing_review_apply_finding_impl_with_stage<F>(
-    root: &std::path::Path,
-    policy: &profile_rules::RulePolicy,
-    mut request: writing_review::ReviewApplyRequest,
-    now: f64,
-    stage_examples: F,
-) -> Result<writing_review::ReviewFindingApplied, String>
-where
-    F: FnOnce(&writing_review::ReviewFindingApplied, &str) -> Result<(), String>,
-{
-    let (writing_id, counts) = gate_user_text(&request.writing_id, policy, "写作任务编号")?;
-    request.writing_id = writing_id;
-    let mut total = counts;
-    if let Some(note) = request.note.clone() {
-        if !note.trim().is_empty() {
-            let (masked, extra) = gate_user_text(&note, policy, "审阅修订说明")?;
-            request.note = Some(masked);
-            add_counts(&mut total, extra);
-        }
-    }
-    let (finding_id, extra) =
-        gate_user_text(&request.finding.finding_id, policy, "审阅问题编号")?;
-    request.finding.finding_id = finding_id;
-    add_counts(&mut total, extra);
-    let (description, extra) =
-        gate_user_text(&request.finding.description, policy, "审阅问题描述")?;
-    request.finding.description = description;
-    add_counts(&mut total, extra);
-    if !request.finding.suggestion.trim().is_empty() {
-        let (suggestion, extra) =
-            gate_user_text(&request.finding.suggestion, policy, "审阅修改建议")?;
-        request.finding.suggestion = suggestion;
-        add_counts(&mut total, extra);
-    }
-    let draft_counts = gate_section_draft(&mut request.draft, policy)?;
-    add_counts(&mut total, draft_counts);
-    let mut applied = writing_review::apply_finding(root, &request, now)?;
-    applied.masked = total.any();
-    applied.masked_id_card = total.id_card;
-    applied.masked_phone = total.phone;
-    if let Err(error) = stage_examples(&applied, &request.draft.content) {
-        eprintln!("写作范例暂存失败（审阅修订已保留）：{error}");
-    }
-    Ok(applied)
-}
 
 pub(crate) fn writing_version_list_impl(
     root: &std::path::Path,
@@ -950,50 +466,6 @@ pub(crate) fn writing_version_restore_impl(
     let (writing_id, _) = gate_user_text(&request.writing_id, policy, "写作任务编号")?;
     request.writing_id = writing_id;
     writing_review::restore_version(root, &request, now)
-}
-
-/// OD-WT-608：构建十维审阅提示词。只读任务、大纲与正文，不写任何文件。
-#[tauri::command(async)]
-pub(crate) fn writing_review(
-    state: State<'_, SharedHost>,
-    request: writing_review::ReviewRequest,
-) -> Result<writing_review::WritingReviewPrompt, String> {
-    let root = work_root(&state)?;
-    let policy = current_rule_policy(&state)?;
-    writing_review_impl(&root, &policy, request)
-}
-
-/// OD-WT-608：用户应用某条审阅问题 → 607 确认通道写正文/快照 + 状态记录留痕。
-#[tauri::command(async)]
-pub(crate) fn writing_review_apply_finding(
-    state: State<'_, SharedHost>,
-    request: writing_review::ReviewApplyRequest,
-) -> Result<writing_review::ReviewFindingApplied, String> {
-    let root = work_root(&state)?;
-    let policy = current_rule_policy(&state)?;
-    let paths = {
-        let host = state.lock().unwrap();
-        host.paths.clone()
-    };
-    let offset = worklog_offset_minutes(&state);
-    writing_review_apply_finding_impl_with_stage(
-        &root,
-        &policy,
-        request,
-        task_shell::now_secs(),
-        |applied, content| {
-            knowledge_examples::stage_text_examples(
-                &paths,
-                &policy,
-                offset,
-                &applied.writing_id,
-                applied.section_no,
-                applied.version,
-                content,
-            )
-            .map(|_| ())
-        },
-    )
 }
 
 /// OD-WT-608：版本列表（含每版说明与段落差异摘要）。
@@ -1029,90 +501,6 @@ pub(crate) fn writing_version_restore(
     writing_version_restore_impl(&root, &policy, request, task_shell::now_secs())
 }
 
-
-#[tauri::command(async)]
-pub(crate) fn writing_parse_requirement(
-    state: State<'_, SharedHost>,
-    text: String,
-) -> Result<writing_parse::WritingParsePrompt, String> {
-    let policy = current_rule_policy(&state)?;
-    let app_root = {
-        let host = state.lock().unwrap();
-        host.paths.root.clone()
-    };
-    let (masked_text, counts) = gate_user_text(&text, &policy, "写作需求")?;
-    let config = EngineConfig::from_env(&app_root)?;
-    let prompt = writing_parse::build_requirement_prompt(
-        &config.python,
-        &config.engine_dir,
-        &masked_text,
-    )?;
-    Ok(writing_parse::WritingParsePrompt {
-        prompt,
-        user_input_text: masked_text,
-        masked: counts.any(),
-        masked_id_card: counts.id_card,
-        masked_phone: counts.phone,
-    })
-}
-
-/// OD-WT-604：解析落地。校验模型输出并返回草稿；本命令不落盘，
-/// 用户确认后才经 writing_create_from_requirement 创建任务。
-#[tauri::command(async)]
-pub(crate) fn writing_parse_requirement_apply(
-    result_text: String,
-) -> Result<writing_parse::WritingRequirementApplied, String> {
-    writing_parse::validate_requirement_payload(&result_text)
-}
-
-/// 用户确认草稿后的创建路径：所有字段再过一次红线与掩码，
-/// 再交给 writing_store 落盘，初始状态固定为「需求待整理」。
-pub(crate) fn writing_create_from_requirement_impl(
-    root: &std::path::Path,
-    policy: &profile_rules::RulePolicy,
-    mut draft: writing_parse::WritingRequirementDraft,
-    now: f64,
-) -> Result<writing_parse::WritingTaskCreated, String> {
-    let mut counts = profile_rules::MaskCounts::default();
-    for (value, target) in [
-        (&mut draft.title, "写作标题"),
-        (&mut draft.topic, "写作主题"),
-        (&mut draft.writing_purpose, "写作目的"),
-        (&mut draft.audience, "目标受众"),
-        (&mut draft.writing_period, "写作周期"),
-        (&mut draft.expected_length, "预计篇幅"),
-        (&mut draft.writing_style, "写作风格"),
-    ] {
-        if let Some(text) = value.as_mut() {
-            let (masked, extra) = gate_user_text(text, policy, target)?;
-            *text = masked;
-            add_counts(&mut counts, extra);
-        }
-    }
-    for item in draft.requirements.iter_mut() {
-        let (masked, extra) = gate_user_text(item, policy, "写作要求")?;
-        *item = masked;
-        add_counts(&mut counts, extra);
-    }
-    let task = writing_parse::create_writing_task_from_requirement(root, &draft, now)?;
-    Ok(writing_parse::WritingTaskCreated {
-        task,
-        masked: counts.any(),
-        masked_id_card: counts.id_card,
-        masked_phone: counts.phone,
-    })
-}
-
-/// OD-WT-604：用户确认后创建写作任务（调 601 writing_store create）。
-#[tauri::command(async)]
-pub(crate) fn writing_create_from_requirement(
-    state: State<'_, SharedHost>,
-    draft: writing_parse::WritingRequirementDraft,
-) -> Result<writing_parse::WritingTaskCreated, String> {
-    let root = work_root(&state)?;
-    let policy = current_rule_policy(&state)?;
-    writing_create_from_requirement_impl(&root, &policy, draft, task_shell::now_secs())
-}
 
 /// OD-WT-610：写作任务列表（只读）。
 ///
@@ -1242,26 +630,6 @@ pub(crate) fn writing_model_preference_save_impl(
     writing_store::save_model_preference(root, &writing_id, preference, now)
 }
 
-pub(crate) fn writing_model_preference_get_impl(
-    root: &std::path::Path,
-    policy: &profile_rules::RulePolicy,
-    writing_id: &str,
-) -> Result<Option<writing_store::WritingModelPreference>, String> {
-    let (writing_id, _) = gate_user_text(writing_id, policy, "写作任务编号")?;
-    writing_store::read_model_preference(root, &writing_id)
-}
-
-/// OD-WT-812：读取本稿件模型偏好；没有偏好时返回 null。
-#[tauri::command(async)]
-pub(crate) fn writing_model_preference_get(
-    state: State<'_, SharedHost>,
-    writing_id: String,
-) -> Result<Option<writing_store::WritingModelPreference>, String> {
-    let root = work_root(&state)?;
-    let policy = current_rule_policy(&state)?;
-    writing_model_preference_get_impl(&root, &policy, &writing_id)
-}
-
 /// OD-WT-812：保存或清除本稿件模型偏好；不重启引擎、不新增状态记录。
 #[tauri::command(async)]
 pub(crate) fn writing_model_preference_save(
@@ -1271,129 +639,6 @@ pub(crate) fn writing_model_preference_save(
     let root = work_root(&state)?;
     let policy = current_rule_policy(&state)?;
     writing_model_preference_save_impl(&root, &policy, request, task_shell::now_secs())
-}
-
-/// OD-WT-712：写前思考提示词。只读任务、素材摘要、知识节选与风格段，
-/// 模型调用仍由界面侧 submitTask 提交；本命令不写任何文件。
-pub(crate) fn writing_think_impl(
-    root: &std::path::Path,
-    config_dir: &std::path::Path,
-    policy: &profile_rules::RulePolicy,
-    request: writing_think::ThinkPromptRequest,
-) -> Result<writing_think::WritingThinkPrompt, String> {
-    let (writing_id, counts) = gate_user_text(&request.writing_id, policy, "写作任务编号")?;
-    let mut total = counts;
-    let mut instruction = request.instruction;
-    if let Some(text) = instruction.clone() {
-        if !text.trim().is_empty() {
-            let (masked, extra) = gate_user_text(&text, policy, "写前思考补充关注点")?;
-            instruction = Some(masked);
-            add_counts(&mut total, extra);
-        }
-    }
-    let mut prompt = writing_think::generate_think_prompt(
-        root,
-        config_dir,
-        &writing_think::ThinkPromptRequest {
-            writing_id,
-            instruction,
-        },
-    )?;
-    prompt.masked = total.any();
-    prompt.masked_id_card = total.id_card;
-    prompt.masked_phone = total.phone;
-    Ok(prompt)
-}
-
-#[tauri::command(async)]
-pub(crate) fn writing_think(
-    state: State<'_, SharedHost>,
-    request: writing_think::ThinkPromptRequest,
-) -> Result<writing_think::WritingThinkPrompt, String> {
-    let root = work_root(&state)?;
-    let policy = current_rule_policy(&state)?;
-    let config_dir = {
-        let host = state.lock().unwrap();
-        host.paths.config.clone()
-    };
-    writing_think_impl(&root, &config_dir, &policy, request)
-}
-
-/// 写前思考落地：只校验模型文本，返回结构化结果；用户勾选前不落盘。
-#[tauri::command(async)]
-pub(crate) fn writing_think_apply(result_text: String) -> Result<writing_think::ThinkPayload, String> {
-    writing_think::validate_think_payload(&result_text)
-}
-
-/// 用户勾选后才把观点/要点追加进需求要点，带标记行并留「写前思考采纳」记录。
-#[derive(Debug, Clone, serde::Deserialize)]
-#[serde(deny_unknown_fields)]
-pub(crate) struct WritingThinkAdoptRequest {
-    pub(crate) writing_id: String,
-    #[serde(default)]
-    pub(crate) viewpoints: Vec<String>,
-    #[serde(default)]
-    pub(crate) key_points: Vec<String>,
-}
-
-pub(crate) fn writing_think_adopt_impl(
-    root: &std::path::Path,
-    policy: &profile_rules::RulePolicy,
-    request: WritingThinkAdoptRequest,
-    now: f64,
-) -> Result<writing_store::WritingTask, String> {
-    let (writing_id, counts) = gate_user_text(&request.writing_id, policy, "写作任务编号")?;
-    let task = writing_store::read_writing_task(root, &writing_id)?;
-    if !writing_think::status_allows_think(&task.status) {
-        return Err(format!(
-            "写作任务当前状态为「{}」；只有「{}」「{}」或「{}」可以采纳写前思考。",
-            task.status,
-            writing_store::STATUS_NEEDS_ORGANIZING,
-            writing_store::STATUS_COLLECTING_MATERIALS,
-            writing_store::STATUS_OUTLINE_PENDING
-        ));
-    }
-    let mut total = counts;
-    let mut items: Vec<String> = Vec::new();
-    for (list, target) in [
-        (&request.viewpoints, "写前思考采纳观点"),
-        (&request.key_points, "写前思考采纳要点"),
-    ] {
-        for item in list {
-            let trimmed = item.trim();
-            if trimmed.is_empty() {
-                continue;
-            }
-            if trimmed.chars().count() > writing_think::MAX_ADOPT_ITEM_CHARS {
-                return Err(format!(
-                    "{target}单条最多 {} 字。",
-                    writing_think::MAX_ADOPT_ITEM_CHARS
-                ));
-            }
-            let (masked, extra) = gate_user_text(trimmed, policy, target)?;
-            add_counts(&mut total, extra);
-            items.push(masked);
-        }
-    }
-    let requirements = writing_think::merge_requirements(&task.requirements, &items)?;
-    let patch = writing_store::WritingTaskPatch {
-        requirements: Some(requirements),
-        reason: Some("写前思考采纳".to_string()),
-        ..Default::default()
-    };
-    let _ = total;
-    writing_store::update_writing_brief(root, &writing_id, &patch, now)
-}
-
-/// OD-WT-712：采纳写前思考观点/要点，只更新需求要点，不碰大纲与正文。
-#[tauri::command(async)]
-pub(crate) fn writing_think_adopt(
-    state: State<'_, SharedHost>,
-    request: WritingThinkAdoptRequest,
-) -> Result<writing_store::WritingTask, String> {
-    let root = work_root(&state)?;
-    let policy = current_rule_policy(&state)?;
-    writing_think_adopt_impl(&root, &policy, request, task_shell::now_secs())
 }
 
 // ---------------------------------------------------------------------------
@@ -1517,21 +762,6 @@ pub(crate) fn writing_assistant_messages(
     writing_assistant_messages_impl(&root, &policy, request, task_shell::now_secs())
 }
 
-/// OD-WT-810：只读一致性检查，不修改正文或引用。
-#[tauri::command(async)]
-pub(crate) fn writing_consistency_check(
-    state: State<'_, SharedHost>,
-    writing_id: String,
-) -> Result<writing_assistant::ConsistencyReport, String> {
-    let root = work_root(&state)?;
-    let policy = current_rule_policy(&state)?;
-    let (writing_id, _) = gate_user_text(&writing_id, &policy, "写作任务编号")?;
-    if !crate::worklog_records::is_safe_id(&writing_id) {
-        return Err(format!("写作任务编号不合法：{writing_id:?}"));
-    }
-    writing_assistant::consistency_check(&root, &writing_id)
-}
-
 pub(crate) fn writing_research_prompt_impl(
     root: &std::path::Path,
     policy: &profile_rules::RulePolicy,
@@ -1631,16 +861,6 @@ pub(crate) fn writing_draft_commit_impl(
     writing_draft::draft_commit(root, &request, now)
 }
 
-pub(crate) fn writing_draft_discard_impl(
-    root: &std::path::Path,
-    policy: &profile_rules::RulePolicy,
-    writing_id: &str,
-    now: f64,
-) -> Result<writing_draft::DraftDiscardOutcome, String> {
-    let (writing_id, _) = gate_user_text(writing_id, policy, "写作任务编号")?;
-    writing_draft::draft_discard(root, &writing_id, now)
-}
-
 pub(crate) fn writing_quick_start_impl(
     root: &std::path::Path,
     policy: &profile_rules::RulePolicy,
@@ -1699,17 +919,6 @@ pub(crate) fn writing_draft_commit(
     let root = work_root(&state)?;
     let policy = current_rule_policy(&state)?;
     writing_draft_commit_impl(&root, &policy, request, task_shell::now_secs())
-}
-
-/// OD-WT-801：丢弃草稿，不产生版本。
-#[tauri::command(async)]
-pub(crate) fn writing_draft_discard(
-    state: State<'_, SharedHost>,
-    writing_id: String,
-) -> Result<writing_draft::DraftDiscardOutcome, String> {
-    let root = work_root(&state)?;
-    let policy = current_rule_policy(&state)?;
-    writing_draft_discard_impl(&root, &policy, &writing_id, task_shell::now_secs())
 }
 
 /// OD-WT-801：空白快速起稿；不调用模型，创建单节大纲并进入写作中。
@@ -1785,20 +994,6 @@ pub(crate) fn writing_status_transition(
     let root = work_root(&state)?;
     let policy = current_rule_policy(&state)?;
     writing_status_transition_impl(&root, &policy, request, task_shell::now_secs())
-}
-
-/// OD-WT-613：citations / factcheck 只读查询。
-#[tauri::command(async)]
-pub(crate) fn writing_records_query(
-    state: State<'_, SharedHost>,
-    request: export_engine::RecordsQueryRequest,
-) -> Result<export_engine::RecordsQueryResult, String> {
-    let root = work_root(&state)?;
-    let policy = current_rule_policy(&state)?;
-    let (writing_id, _) = gate_user_text(&request.writing_id, &policy, "写作任务编号")?;
-    let mut request = request;
-    request.writing_id = writing_id;
-    export_engine::query_records(&root, &request)
 }
 
 /// OD-WT-613：文稿导出。MD 三态、公文 DOCX、阅读 PDF、公众号 HTML。

@@ -645,46 +645,6 @@ pub(crate) fn engine_reclaim_foreign_owner(state: State<'_, SharedHost>) -> Resu
     }))
 }
 
-/// 会话清单：需要引擎启动，因此与描述命令共用同一准入判定。
-#[tauri::command(async)]
-pub(crate) fn engine_list_sessions(
-    app: tauri::AppHandle,
-    state: State<'_, SharedHost>,
-    cwd: Option<String>,
-    after_cursor: Option<String>,
-) -> Result<serde_json::Value, serde_json::Value> {
-    let sink = bridge_sink(app);
-    with_engine_call(
-        &sink,
-        state.inner(),
-        admission::DESCRIBE_REFUSAL_MESSAGE,
-        move |host, _grant, _descriptor| {
-            host.bridge
-                .list_sessions(cwd.as_deref(), after_cursor.as_deref())
-        },
-    )
-}
-
-/// 重开既有会话：恢复会话不等于恢复任务，也不会重放任何轮次。
-#[tauri::command(async)]
-pub(crate) fn engine_recover_session(
-    app: tauri::AppHandle,
-    state: State<'_, SharedHost>,
-    engine_session_id: String,
-    workspace_token: Option<String>,
-) -> Result<serde_json::Value, serde_json::Value> {
-    let sink = bridge_sink(app);
-    with_engine_call(
-        &sink,
-        state.inner(),
-        admission::DESCRIBE_REFUSAL_MESSAGE,
-        move |host, _grant, _descriptor| {
-            host.bridge
-                .recover_session(&engine_session_id, workspace_token.as_deref())
-        },
-    )
-}
-
 /// 会话分支：调用 DSH 原生 session/fork，按本轮 turn/end 的精确序号建子会话。
 /// 与其它触达引擎的命令一样走 with_engine_call（准入与权限世代校验）。
 #[tauri::command(async)]
@@ -702,22 +662,6 @@ pub(crate) fn engine_fork_session(
         move |host, _grant, _descriptor| {
             host.bridge.fork_session(&engine_session_id, at_seq)
         },
-    )
-}
-
-/// 任务台账（只读元数据）。台账在 OmniDesk 自己的数据根内，不接触 DSH 数据。
-#[tauri::command(async)]
-pub(crate) fn engine_task_records(
-    app: tauri::AppHandle,
-    state: State<'_, SharedHost>,
-    limit: Option<u32>,
-) -> Result<serde_json::Value, serde_json::Value> {
-    let sink = bridge_sink(app);
-    with_engine_call(
-        &sink,
-        state.inner(),
-        admission::DESCRIBE_REFUSAL_MESSAGE,
-        move |host, _grant, _descriptor| host.bridge.list_task_records(limit.unwrap_or(100)),
     )
 }
 

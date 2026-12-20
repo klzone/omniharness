@@ -89,7 +89,7 @@ class AtomPromptTests(unittest.TestCase):
             "source_ids": ["src-aaaaaaaaaaaa"],
             "batch_id": "b-20261201-01",
         }
-        engine_dir = Path(__file__).resolve().parents[1]
+        engine_dir = Path(__file__).resolve().parents[2] / "engine"
         proc = subprocess.run(
             [sys.executable, "-m", "omnidesk_engine.knowledge_ingest"],
             cwd=str(engine_dir),

@@ -80,3 +80,20 @@ desktop/tsconfig.tsbuildinfo
 runtime/pnpm/
 acceptance/
 .preview/
+
+# Local caches, coverage reports, and temporary runtime state
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+*.egg-info/
+.coverage
+htmlcov/
+*.tsbuildinfo
+*.bak
+*.bak-*
+*.tmp-*
+*.sqlite-wal
+*.sqlite-shm
+coverage/
+playwright-report/
+test-results/

@@ -10,7 +10,7 @@
 //   * 场景预设的规则来自可编辑的流程包；**不可关闭**的写作规则由 aiDraft 的组装器统一带上。
 
 import { buildDraftPrompt } from "./aiDraft";
-import type { PeriodReviewPeriod } from "./workIntent";
+import type { PeriodReviewPeriod } from "./types/workrecord";
 import { INTENT_CLOSE, INTENT_OPEN } from "./workIntentDecision";
 
 export interface ConversationTurn {

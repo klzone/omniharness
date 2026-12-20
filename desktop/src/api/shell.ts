@@ -4,10 +4,8 @@
 
 import { invoke } from "@tauri-apps/api/core";
 import type {
-  AnalysisRunResponse,
   AnalyzeApplied,
   AnalyzePrompt,
-  ArchiveReceipt,
   AvailabilityConfig,
   CandidateListing,
   CapabilityReceipt,
@@ -21,19 +19,12 @@ import type {
   ConfirmEdits,
   DiagnosticsMetadata,
   EngineModelCatalog,
-  ExplanationSource,
-  FactCheckResolveInput,
-  FactCheckResolveResult,
-  FactCheckRunInput,
-  FactCheckRunResult,
   IntegrityReport,
   KnowledgeAuditReport,
   KnowledgeDeepQueryResponse,
   KnowledgeGovernanceRecord,
-  KnowledgeIngestApplyReport,
   KnowledgeIngestInit,
   KnowledgeIngestPrepare,
-  KnowledgeLinkReferences,
   KnowledgeLinkReport,
   KnowledgeLinkStageReport,
   KnowledgeLinkSubjectKind,
@@ -54,14 +45,10 @@ import type {
   LibraryRootInfo,
   LinkReport,
   LocalRootInfo,
-  MaterialDeleteOutcome,
   MaterialDetail,
   MaterialDraftInput,
   MaterialFilter,
   MaterialListing,
-  MaterialPatchInput,
-  MaterialQueryInput,
-  MaterialQueryResponse,
   MaterialRead,
   MaterialReviewAction,
   MigrationPreview,
@@ -74,7 +61,6 @@ import type {
   OfflineArtifactContent,
   OfflineArtifactEntry,
   OfflineFlowPackResponse,
-  OfflineFlowResponse,
   ParkedSkillView,
   PeriodReviewCollect,
   PeriodReviewListing,
@@ -104,15 +90,11 @@ import type {
   ProfileTrashRestoreReceipt,
   ProjectDraftInput,
   ProjectInfo,
-  ProjectItemRecord,
-  ProjectItemsListing,
-  ProjectItemsSaveReceipt,
   ProjectListing,
   ProjectOverview,
   ProjectPatchInput,
   ProjectReviewRead,
   ProjectReviewReceipt,
-  ProjectSummary,
   ReadingAnnotation,
   ReadingAnnotationDraft,
   ReadingAnnotationPatch,
@@ -140,11 +122,6 @@ import type {
   RssPresetSource,
   RssSubscription,
   SampleCatalog,
-  SaveArtifactReceipt,
-  SceneOverviewResponse,
-  ScheduleAdjustmentReport,
-  ScheduleEntry,
-  ScheduleGenerateReport,
   ScheduleListing,
   SensitiveBlockTerm,
   SensitiveDictEntry,
@@ -168,29 +145,15 @@ import type {
   TaskQuadrant,
   TaskQuadrantView,
   TaskSaved,
-  TaskTypeCatalog,
   TrashMove,
-  UsageReadResult,
-  UsageRecord,
-  WeeklySummary,
   WikiConsolidationFailureSummary,
   WikiHistoryEntry,
-  WikiWriteResult,
   WorkRecord,
   WorkRecordRevision,
   WorkRecordSaved,
   WorkTask,
   WorkTaskState,
-  WorkflowSample,
   WorkingRootInfo,
-  WorklogAppendReceipt,
-  WorklogArchiveList,
-  WorklogDestinationReceipt,
-  WorklogMergeReceipt,
-  WorklogMoveManyReceipt,
-  WorklogRedateReceipt,
-  WorklogReportRead,
-  WorklogWeekRead,
   WorklogWeekView,
   WritingArchiveInput,
   WritingArchiveOutcome,
@@ -200,11 +163,8 @@ import type {
   WritingAssistantPrompt,
   WritingCollectInput,
   WritingCollectResponse,
-  WritingConsistencyReport,
   WritingDraftCommitInput,
   WritingDraftCommitResult,
-  WritingDraftDiscardInput,
-  WritingDraftDiscardResult,
   WritingDraftSaveInput,
   WritingDraftSaveResult,
   WritingDraftState,
@@ -214,26 +174,13 @@ import type {
   WritingKnowledgeFeedbackInput,
   WritingKnowledgeFeedbackOutcome,
   WritingMaterial,
-  WritingModelPreference,
   WritingOutlineConfirmInput,
   WritingOutlineConfirmed,
   WritingOutlineGenerateInput,
   WritingOutlinePrompt,
-  WritingOutlineSectionMaterialsInput,
   WritingQuickStartInput,
-  WritingRecordsQueryInput,
-  WritingRecordsQueryResult,
-  WritingRequirementApplied,
-  WritingRequirementDraft,
-  WritingRequirementPrompt,
   WritingResearchApplied,
   WritingResearchPrompt,
-  WritingReviewApplied,
-  WritingReviewApplyInput,
-  WritingReviewInput,
-  WritingReviewPrompt,
-  WritingSectionConfirmInput,
-  WritingSectionConfirmed,
   WritingSectionGenerateInput,
   WritingSectionPrompt,
   WritingSectionReviseInput,
@@ -248,10 +195,6 @@ import type {
   WritingStyleCardList,
   WritingTask,
   WritingTaskCandidates,
-  WritingTaskCreated,
-  WritingThinkAdoptInput,
-  WritingThinkPrompt,
-  WritingThinkResult,
   WritingUpdateInput,
   WritingVersionDiff,
   WritingVersionDiffInput,
@@ -273,7 +216,7 @@ import { normalizeError } from "./shared";
  * 读取切换所需的档位证据：先看引擎目录，空/缺失时再看 Profile 的显式声明。
  * 只读非机密元数据，不发网络请求，不接触凭据。
  */
-export async function collectModelEffortEvidence(input: {
+async function collectModelEffortEvidence(input: {
   sourceProfile: string;
   provider: string;
   model: string;
@@ -310,11 +253,6 @@ export async function collectModelEffortEvidence(input: {
     });
   },
 
-  taskTypes(): Promise<TaskTypeCatalog> {
-    return invoke<TaskTypeCatalog>("task_types").catch((e) => {
-      throw new Error(normalizeError(e));
-    });
-  },
 
   samples(): Promise<SampleCatalog> {
     return invoke<SampleCatalog>("task_samples").catch((e) => {
@@ -322,11 +260,6 @@ export async function collectModelEffortEvidence(input: {
     });
   },
 
-  explanationRules(): Promise<{ rules: string }> {
-    return invoke<{ rules: string }>("task_explanation_rules").catch((e) => {
-      throw new Error(normalizeError(e));
-    });
-  },
 
   localRootInfo(): Promise<LocalRootInfo> {
     return invoke<LocalRootInfo>("task_local_root_info").catch((e) => {
@@ -355,125 +288,11 @@ export async function collectModelEffortEvidence(input: {
     });
   },
 
-  /**
-   * 追加一条随手记（OD-ARCH-089 S2）。
-   *
-   * 写盘由宿主确定性完成（只追加、不重写），模型只负责缺项追问。
-   * 回执里 `ok=false` 必须原样呈现给用户，不能假装已记录。
-   */
-  worklogAppend(
-    text: string,
-    destination?: string,
-    entryDate?: string,
-  ): Promise<WorklogAppendReceipt> {
-    return invoke<WorklogAppendReceipt>("worklog_append", {
-      text,
-      destination: destination ?? null,
-      // OD-ARCH-103：输入里认出的补录日期（当前 ISO 周内、不晚于今天）；
-      // null 表示没有认出，由宿主用当天，行为与 089 一致。
-      entryDate: entryDate ?? null,
-    }).catch((e) => {
-      throw new Error(normalizeError(e));
-    });
-  },
 
-  /**
-   * 改一条记录的「去向」（OD-ARCH-099 S02）。
-   *
-   * 只改周文件里属于这条记录的那一行。`expectText` 是界面读到的正文，宿主用它
-   * 校验定位，对不上就拒绝并原样返回原因；`ok=false` 时文件没有变化。
-   */
-  worklogSetDestination(args: {
-    week: string;
-    date: string;
-    index: number;
-    destination: string;
-    expectText: string;
-  }): Promise<WorklogDestinationReceipt> {
-    return invoke<WorklogDestinationReceipt>("worklog_set_destination", {
-      week: args.week,
-      date: args.date,
-      index: args.index,
-      destination: args.destination,
-      expectText: args.expectText,
-    }).catch((e) => {
-      throw new Error(normalizeError(e));
-    });
-  },
 
-  /**
-   * 改一条记录的日期（OD-ARCH-103 S3）。
-   *
-   * 引擎看不到宿主命令，所以这条由界面在识别出纯日期纠正时直接调用，不叫模型。
-   * `expectText` 是落盘回执里的正文，宿主用它校验定位；对不上就拒绝且不改文件。
-   */
-  worklogRedate(args: {
-    week: string;
-    fromDate: string;
-    index: number;
-    toDate: string;
-    expectText: string;
-  }): Promise<WorklogRedateReceipt> {
-    return invoke<WorklogRedateReceipt>("worklog_redate", {
-      week: args.week,
-      fromDate: args.fromDate,
-      index: args.index,
-      toDate: args.toDate,
-      expectText: args.expectText,
-    }).catch((e) => {
-      throw new Error(normalizeError(e));
-    });
-  },
 
-  /**
-   * 批量改日期（OD-ARCH-104）。
-   *
-   * 随手记的语义判定由模型给出，界面校验通过后把 moves 一次性交给宿主：
-   * 一次读入、逐条按 `expectText` 校验、全部通过才重写一次。任一条对不上
-   * 就整批拒绝，`ok=false` 且文件一字未动。
-   */
-  worklogMoveMany(args: {
-    week: string;
-    moves: Array<{ date: string; index: number; to: string; expectText: string }>;
-  }): Promise<WorklogMoveManyReceipt> {
-    return invoke<WorklogMoveManyReceipt>("worklog_move_many", {
-      week: args.week,
-      moves: args.moves,
-    }).catch((e) => {
-      throw new Error(normalizeError(e));
-    });
-  },
 
-  /**
-   * 把一句补充并入已有记录（OD-ARCH-132）。
-   *
-   * 语义由模型判定（这句是不是在补充上一条），这里只执行：按 date + index +
-   * expectText 定位，对不上就拒绝且文件一字未动；成功时只有目标行变长。
-   */
-  worklogMerge(args: {
-    week: string;
-    date: string;
-    index: number;
-    expectText: string;
-    text: string;
-  }): Promise<WorklogMergeReceipt> {
-    return invoke<WorklogMergeReceipt>("worklog_merge", {
-      week: args.week,
-      date: args.date,
-      index: args.index,
-      expectText: args.expectText,
-      text: args.text,
-    }).catch((e) => {
-      throw new Error(normalizeError(e));
-    });
-  },
 
-  /** 读当周工作记录（周报用）。只读：不存在时 `exists=false`，不建文件。 */
-  worklogReadWeek(week?: string): Promise<WorklogWeekRead> {
-    return invoke<WorklogWeekRead>("worklog_read_week", { week: week ?? null }).catch((e) => {
-      throw new Error(normalizeError(e));
-    });
-  },
 
   /** 结构化周视图（OD-WR-311）：按记录库 ISO 周过滤，不解析 Markdown。 */
   worklogWeekView(week?: string): Promise<WorklogWeekView> {
@@ -560,49 +379,9 @@ export async function collectModelEffortEvidence(input: {
     });
   },
 
-  /**
-   * 列周记录与周报归档（OD-ARCH-091 W3）。
-   *
-   * 只扫文件系统元数据，不读正文、不调模型。目录不存在返回空列表而不是错误；
-   * 文件名不合约定（`2026-W99.md`、`随手记.md`……）由宿主跳过并在 `skipped` 计数，
-   * 界面照实说明，不改名、不猜测。
-   */
-  worklogArchiveList(): Promise<WorklogArchiveList> {
-    return invoke<WorklogArchiveList>("worklog_archive_list").catch((e) => {
-      throw new Error(normalizeError(e));
-    });
-  },
 
-  /**
-   * 读一份周报正文（OD-ARCH-091）。
-   *
-   * `fileName` 形如 `2026-W44-周报.md`；宿主先校验文件名再拼接路径，
-   * 所以这里不拼路径、不做字符串清洗，交出去的只能是文件名。
-   */
-  worklogReadReport(fileName: string): Promise<WorklogReportRead> {
-    return invoke<WorklogReportRead>("worklog_read_report", { fileName }).catch((e) => {
-      throw new Error(normalizeError(e));
-    });
-  },
 
-  /** 报告归档进知识库「报告/」；同名同来源幂等（OD-WR-312）。 */
-  archiveReportToVault(fileName: string, period?: string): Promise<ArchiveReceipt> {
-    return invoke<ArchiveReceipt>("archive_report_to_vault", {
-      fileName,
-      period: period ?? null,
-    }).catch((e) => {
-      throw new Error(normalizeError(e));
-    });
-  },
 
-  /** 已发布成果归档进知识库「归档成果/」；草稿拒绝。 */
-  archiveArtifactToVault(relativePath: string): Promise<ArchiveReceipt> {
-    return invoke<ArchiveReceipt>("archive_artifact_to_vault", {
-      relativePath,
-    }).catch((e) => {
-      throw new Error(normalizeError(e));
-    });
-  },
 
   /** 临时层清理预览：只读，不写盘（OD-WR-313）。 */
   workCleanupPreview(): Promise<CleanupPreview> {
@@ -746,11 +525,6 @@ export async function collectModelEffortEvidence(input: {
     });
   },
 
-  taskAppendProgress(id: string, text: string): Promise<TaskSaved> {
-    return invoke<TaskSaved>("task_append_progress", { id, text }).catch((e) => {
-      throw new Error(normalizeError(e));
-    });
-  },
 
   /** 用户调整重要性（OD-QS-405）：source 固定 user，理由必填。 */
   taskSetImportance(id: string, importance: TaskImportance, reason: string): Promise<TaskSaved> {
@@ -791,19 +565,7 @@ export async function collectModelEffortEvidence(input: {
     });
   },
 
-  /** 用户补充预计耗时；null 表示清除。 */
-  taskSetEstimated(id: string, minutes: number | null): Promise<WorkTask> {
-    return invoke<WorkTask>("task_set_estimated", { id, minutes }).catch((e) => {
-      throw new Error(normalizeError(e));
-    });
-  },
 
-  /** 用户设置前置任务；存在性与无环由宿主校验。 */
-  taskSetDependency(id: string, dependsOn: string[]): Promise<WorkTask> {
-    return invoke<WorkTask>("task_set_dependency", { id, dependsOn }).catch((e) => {
-      throw new Error(normalizeError(e));
-    });
-  },
 
   /** 任务四象限视图（OD-QS-410）：只读派生，不落盘。 */
   taskQuadrantViews(utcOffsetMinutes?: number): Promise<TaskQuadrantView[]> {
@@ -814,51 +576,10 @@ export async function collectModelEffortEvidence(input: {
     });
   },
 
-  /** 重新生成排期建议（OD-QS-409）：不动已确认/锁定，只补新建议。 */
-  scheduleGenerate(utcOffsetMinutes?: number): Promise<ScheduleGenerateReport> {
-    return invoke<ScheduleGenerateReport>("schedule_generate", {
-      utcOffsetMinutes: utcOffsetMinutes ?? null,
-    }).catch((e) => {
-      throw new Error(normalizeError(e));
-    });
-  },
 
-  scheduleConfirm(id: string): Promise<ScheduleEntry> {
-    return invoke<ScheduleEntry>("schedule_confirm", { id }).catch((e) => {
-      throw new Error(normalizeError(e));
-    });
-  },
 
-  scheduleAdjust(
-    id: string,
-    startAt: string,
-    endAt: string,
-    reason: string,
-  ): Promise<ScheduleAdjustmentReport> {
-    return invoke<ScheduleAdjustmentReport>("schedule_adjust", {
-      id,
-      startAt,
-      endAt,
-      reason,
-    }).catch((e) => {
-      throw new Error(normalizeError(e));
-    });
-  },
 
-  scheduleCancel(id: string, reason?: string): Promise<ScheduleEntry> {
-    return invoke<ScheduleEntry>("schedule_cancel", {
-      id,
-      reason: reason ?? null,
-    }).catch((e) => {
-      throw new Error(normalizeError(e));
-    });
-  },
 
-  scheduleLock(id: string): Promise<ScheduleEntry> {
-    return invoke<ScheduleEntry>("schedule_lock", { id }).catch((e) => {
-      throw new Error(normalizeError(e));
-    });
-  },
 
   /** 列出排期条目及派生状态；任务完成/取消后显示「已失效」。 */
   scheduleList(): Promise<ScheduleListing> {
@@ -976,14 +697,6 @@ export async function collectModelEffortEvidence(input: {
     });
   },
 
-  /** 反向查询：知识条目相对路径 → 引用它的记录/任务/素材（读取时派生）。 */
-  knowledgeLinkByKnowledge(knowledgeId: string): Promise<KnowledgeLinkReferences> {
-    return invoke<KnowledgeLinkReferences>("knowledge_link_by_knowledge", {
-      knowledgeId,
-    }).catch((e) => {
-      throw new Error(normalizeError(e));
-    });
-  },
 
   /**
    * 对话分类（OD-ARCH-062 S1）：读宿主持久化的分类表。
@@ -1427,18 +1140,6 @@ export async function collectModelEffortEvidence(input: {
     });
   },
 
-  /** 新建一篇根内 Markdown 笔记；目标已存在时宿主拒绝，绝不覆盖。 */
-  knowledgeVaultCreateNote(
-    relativePath: string,
-    content: string,
-  ): Promise<KnowledgeVaultNote> {
-    return invoke<KnowledgeVaultNote>("knowledge_vault_create_note", {
-      relativePath,
-      content,
-    }).catch((e) => {
-      throw new Error(normalizeError(e));
-    });
-  },
 
   /** 保存已有笔记；expectedSha256 来自打开时读取，冲突时宿主不写入。 */
   knowledgeVaultSaveNote(
@@ -1518,12 +1219,6 @@ export async function collectModelEffortEvidence(input: {
     });
   },
 
-  /** 回滚到历史快照；写入形成新版本，不抹历史。 */
-  wikiRollback(path: string, targetSha256: string): Promise<WikiWriteResult> {
-    return invoke<WikiWriteResult>("wiki_rollback", { path, targetSha256 }).catch((e) => {
-      throw new Error(normalizeError(e));
-    });
-  },
 
   /** Plan 8：读取最近的知识库写入台账（新到旧，默认 10 条）。 */
   wikiRecentUpdates(limit = 10): Promise<WikiHistoryEntry[]> {
@@ -1774,14 +1469,6 @@ export async function collectModelEffortEvidence(input: {
     });
   },
 
-  /** 校验模型 JSON 并逐卡落盘、更新索引、归档原文。 */
-  knowledgeIngestApply(resultText: string): Promise<KnowledgeIngestApplyReport> {
-    return invoke<KnowledgeIngestApplyReport>("knowledge_ingest_apply", {
-      resultText,
-    }).catch((e) => {
-      throw new Error(normalizeError(e));
-    });
-  },
 
   /** 把文件字节列表准入 raw/（S1 宿主命令；前端通常走路径版本）。 */
   knowledgeRawAdmit(
@@ -2064,23 +1751,6 @@ export async function collectModelEffortEvidence(input: {
     return inflight;
   },
 
-  /**
-   * 改为「跟随 DSH 设置」（OD-ARCH-050 S5）。
-   *
-   * 把 OmniDesk 自己的模型覆盖文件归档到旁边（不删除），并停掉当前引擎：
-   * 下次任务会按 DSH Profile 里配置的 provider / 默认模型启动。
-   */
-  clearModelRoute(): Promise<{
-    ok: boolean;
-    archived: string | null;
-    note: string;
-  }> {
-    return invoke<{ ok: boolean; archived: string | null; note: string }>(
-      "task_clear_model_route",
-    ).catch((e) => {
-      throw new Error(normalizeError(e));
-    });
-  },
 
   // -------------------------------------------------------------------------
   // 原生设置页（OD-ARCH-053）。密钥只在保存时单向传入，永不回读。
@@ -2300,27 +1970,7 @@ export async function collectModelEffortEvidence(input: {
     });
   },
 
-  runAnalysis(inputText: string): Promise<AnalysisRunResponse> {
-    return invoke<AnalysisRunResponse>("task_run_analysis", { inputText }).catch(
-      (e) => {
-        throw new Error(normalizeError(e));
-      },
-    );
-  },
 
-  explanationPrompt(input: {
-    taskType: string;
-    inputText: string;
-    fingerprint: string;
-  }): Promise<{ prompt: string }> {
-    return invoke<{ prompt: string }>("task_explanation_prompt", {
-      taskType: input.taskType,
-      inputText: input.inputText,
-      fingerprint: input.fingerprint,
-    }).catch((e) => {
-      throw new Error(normalizeError(e));
-    });
-  },
 
   /**
    * 幂等准备引擎任务的隔离工作目录（本地数据根），并返回其绝对路径。
@@ -2338,82 +1988,11 @@ export async function collectModelEffortEvidence(input: {
     });
   },
 
-  saveArtifact(input: {
-    taskType: string;
-    inputText: string;
-    explanationText: string;
-    explanationSource: ExplanationSource;
-    userConfirmed: boolean;
-    confirmationNote: string;
-    fingerprint: string;
-  }): Promise<SaveArtifactReceipt> {
-    return invoke<SaveArtifactReceipt>("task_save_artifact", {
-      request: {
-        task_type: input.taskType,
-        input_text: input.inputText,
-        explanation_text: input.explanationText,
-        explanation_source: input.explanationSource,
-        user_confirmed: input.userConfirmed,
-        confirmation_note: input.confirmationNote,
-        fingerprint: input.fingerprint,
-      },
-    }).catch((e) => {
-      throw new Error(normalizeError(e));
-    });
-  },
 
-  recordUsage(input: {
-    taskType: string;
-    completed: boolean;
-    usable: boolean;
-    reworkKind: string;
-    blocker: string;
-    durationBucket: string | null;
-    reuseWillingness: boolean;
-  }): Promise<UsageRecord> {
-    return invoke<UsageRecord>("task_usage_record", {
-      input: {
-        task_type: input.taskType,
-        completed: input.completed,
-        usable: input.usable,
-        rework_kind: input.reworkKind,
-        blocker: input.blocker,
-        duration_bucket: input.durationBucket,
-        reuse_willingness: input.reuseWillingness,
-      },
-    }).catch((e) => {
-      throw new Error(normalizeError(e));
-    });
-  },
 
-  usageView(): Promise<UsageReadResult> {
-    return invoke<UsageReadResult>("task_usage_view").catch((e) => {
-      throw new Error(normalizeError(e));
-    });
-  },
 
-  usageDelete(recordId: string): Promise<{ deleted: number }> {
-    return invoke<{ deleted: number }>("task_usage_delete", { recordId }).catch(
-      (e) => {
-        throw new Error(normalizeError(e));
-      },
-    );
-  },
 
-  usageClear(): Promise<{ cleared: boolean }> {
-    return invoke<{ cleared: boolean }>("task_usage_clear").catch((e) => {
-      throw new Error(normalizeError(e));
-      });
-  },
 
-  /** 编译期嵌入的纯虚拟流程样例（周记录、项目跟进）。 */
-  workflowSamples(): Promise<{ samples: WorkflowSample[] }> {
-    return invoke<{ samples: WorkflowSample[] }>("workflow_samples").catch(
-      (e) => {
-        throw new Error(normalizeError(e));
-      },
-    );
-  },
 
   /** 读取仓库外流程包；失败时整次拒绝，界面不得退回看似成功的默认文案。 */
   offlineFlowPack(): Promise<OfflineFlowPackResponse> {
@@ -2422,57 +2001,10 @@ export async function collectModelEffortEvidence(input: {
     });
   },
 
-  weeklySummary(inputText: string): Promise<OfflineFlowResponse<WeeklySummary>> {
-    return invoke<OfflineFlowResponse<WeeklySummary>>("task_weekly_summary", {
-      inputText,
-    }).catch((e) => {
-      throw new Error(normalizeError(e));
-    });
-  },
 
-  writingPlan(input: {
-    purpose: string;
-    audience: string;
-    requirements: string;
-    facts: string;
-  }): Promise<OfflineFlowResponse<never>> {
-    return invoke<OfflineFlowResponse<never>>("task_writing_plan", {
-      purpose: input.purpose,
-      audience: input.audience,
-      requirements: input.requirements,
-      facts: input.facts,
-    }).catch((e) => {
-      throw new Error(normalizeError(e));
-    });
-  },
 
-  projectSummary(
-    inputText: string,
-    today: string | null,
-  ): Promise<OfflineFlowResponse<ProjectSummary>> {
-    return invoke<OfflineFlowResponse<ProjectSummary>>("task_project_summary", {
-      inputText,
-      today,
-    }).catch((e) => {
-      throw new Error(normalizeError(e));
-    });
-  },
 
-  /**
-   * 项目事项清单（OD-ARCH-102 S01）：应用数据根下的 project-items.v1.json。
-   * 只读写这一个文件；`today` 不参与存储，逾期在界面按当天现算。
-   */
-  projectItemsRead(): Promise<ProjectItemsListing> {
-    return invoke<ProjectItemsListing>("project_items_read").catch((e) => {
-      throw new Error(normalizeError(e));
-    });
-  },
 
-  projectItemsSave(items: ProjectItemRecord[]): Promise<ProjectItemsSaveReceipt> {
-    return invoke<ProjectItemsSaveReceipt>("project_items_save", { items }).catch((e) => {
-      throw new Error(normalizeError(e));
-    });
-  },
 
   /** 新建项目（OD-KM-508）：名称与目标过宿主闸门后才落盘。 */
   projectCreate(draft: ProjectDraftInput): Promise<ProjectInfo> {
@@ -2533,15 +2065,6 @@ export async function collectModelEffortEvidence(input: {
   // 写作素材（OD-KM-506）。AI 只经既有分析链路暂存候选，审核状态只由用户动作推进。
   // -------------------------------------------------------------------------
 
-  /**
-   * AI 素材提取准备：复用 worklog_record_analyze 的门禁与提示词（已注入既有素材清单）。
-   * 模型调用仍由界面提交；结果经 workRecordAnalyzeApply 落暂存候选，不写正式素材。
-   */
-  materialExtractFromRecord(recordId: string): Promise<AnalyzePrompt> {
-    return invoke<AnalyzePrompt>("material_extract_from_record", { recordId }).catch((e) => {
-      throw new Error(normalizeError(e));
-    });
-  },
 
   /** 用户主动收藏；标题、正文、来源引用与标签过宿主闸门后才落盘。 */
   materialCreate(draft: MaterialDraftInput): Promise<WritingMaterial> {
@@ -2574,31 +2097,8 @@ export async function collectModelEffortEvidence(input: {
     });
   },
 
-  /** 编辑正文/类型/标签等；用户文本过闸门，并追加一条审核记录。 */
-  materialEdit(id: string, patch: MaterialPatchInput): Promise<WritingMaterial> {
-    return invoke<WritingMaterial>("material_edit", { id, patch }).catch((e) => {
-      throw new Error(normalizeError(e));
-    });
-  },
 
-  /** 移出素材库：先同步移除任务素材包与大纲映射，再移入回收目录。 */
-  materialDelete(id: string, reason?: string | null): Promise<MaterialDeleteOutcome> {
-    return invoke<MaterialDeleteOutcome>("material_delete", { id, reason: reason ?? null }).catch(
-      (e) => {
-        throw new Error(normalizeError(e));
-      },
-    );
-  },
 
-  /**
-   * 第四阶段素材查询（OD-KM-509）：默认只返回已确认素材。
-   * 关键词只在宿主本地匹配标题与正文，不落盘、不外发。
-   */
-  materialQuery(query: MaterialQueryInput = {}): Promise<MaterialQueryResponse> {
-    return invoke<MaterialQueryResponse>("material_query", { query }).catch((e) => {
-      throw new Error(normalizeError(e));
-    });
-  },
 
   /**
    * 智能素材收集（OD-WT-605）：默认只返回已确认素材；待审核需显式打开。
@@ -2658,33 +2158,8 @@ export async function collectModelEffortEvidence(input: {
     );
   },
 
-  /**
-   * 写作需求解析准备（OD-WT-604）：宿主过门禁、红线与掩码后返回提示词。
-   * 模型调用由界面侧提交，与工作记录解析同一条既有通道。
-   */
-  writingRequirementPrepare(text: string): Promise<WritingRequirementPrompt> {
-    return invoke<WritingRequirementPrompt>("writing_parse_requirement", { text }).catch((e) => {
-      throw new Error(normalizeError(e));
-    });
-  },
 
-  /** 解析落地：校验模型输出并返回草稿；不落盘，等待用户确认补全。 */
-  writingRequirementApply(resultText: string): Promise<WritingRequirementApplied> {
-    return invoke<WritingRequirementApplied>("writing_parse_requirement_apply", {
-      resultText,
-    }).catch((e) => {
-      throw new Error(normalizeError(e));
-    });
-  },
 
-  /** 用户确认后创建写作任务，初始状态＝需求待整理。 */
-  writingCreateFromRequirement(
-    draft: WritingRequirementDraft,
-  ): Promise<WritingTaskCreated> {
-    return invoke<WritingTaskCreated>("writing_create_from_requirement", { draft }).catch((e) => {
-      throw new Error(normalizeError(e));
-    });
-  },
 
   /** 写作任务列表（OD-WT-610 只读）：排序与状态/类型白名单由 601 宿主校验。 */
   writingList(
@@ -2712,17 +2187,6 @@ export async function collectModelEffortEvidence(input: {
     });
   },
 
-  /**
-   * 读取本稿件的模型偏好（OD-WT-812）。没有偏好时返回 null。
-   * 只读 frontmatter，不启动引擎、不改任务。
-   */
-  writingModelPreferenceGet(writingId: string): Promise<WritingModelPreference | null> {
-    return invoke<WritingModelPreference | null>("writing_model_preference_get", {
-      writingId,
-    }).catch((e) => {
-      throw new Error(normalizeError(e));
-    });
-  },
 
   /**
    * 保存或清除本稿件的模型偏好（OD-WT-812）。
@@ -2779,16 +2243,6 @@ export async function collectModelEffortEvidence(input: {
     });
   },
 
-  /** 调整本章素材映射：只改本章 material_ids，不改结构与状态。 */
-  writingOutlineSetSectionMaterials(
-    input: WritingOutlineSectionMaterialsInput,
-  ): Promise<WritingOutlineConfirmed> {
-    return invoke<WritingOutlineConfirmed>("writing_outline_set_section_materials", { request: input }).catch(
-      (e) => {
-        throw new Error(normalizeError(e));
-      },
-    );
-  },
 
   /**
    * 章节生成准备（OD-WT-607）：宿主校验任务状态、已确认大纲与本章素材后返回
@@ -2802,14 +2256,6 @@ export async function collectModelEffortEvidence(input: {
     );
   },
 
-  /** 用户确认章节稿：写正文.md + 完整正文快照，并追加本章引用。 */
-  writingSectionConfirm(input: WritingSectionConfirmInput): Promise<WritingSectionConfirmed> {
-    return invoke<WritingSectionConfirmed>("writing_section_confirm", { request: input }).catch(
-      (e) => {
-        throw new Error(normalizeError(e));
-      },
-    );
-  },
 
   /** 读取当前正文中的指定章节；未确认时 content 为 null。 */
   writingSectionGet(writingId: string, sectionNo: number): Promise<WritingSectionState> {
@@ -2850,14 +2296,6 @@ export async function collectModelEffortEvidence(input: {
     });
   },
 
-  /** 丢弃草稿：仅在用户明确选择时调用，界面先保留可复制的草稿文本。 */
-  writingDraftDiscard(input: WritingDraftDiscardInput): Promise<WritingDraftDiscardResult> {
-    return invoke<WritingDraftDiscardResult>("writing_draft_discard", {
-      request: input,
-    }).catch((e) => {
-      throw new Error(normalizeError(e));
-    });
-  },
 
   /** 三入口之一「直接开始写」：无简报也能建任务，首句进入草稿层。 */
   writingQuickStart(input: WritingQuickStartInput = {}): Promise<WritingTask> {
@@ -2911,14 +2349,6 @@ export async function collectModelEffortEvidence(input: {
     });
   },
 
-  /** 一致性检查（只读）：问题清单供审校页签展示。 */
-  writingConsistencyCheck(writingId: string): Promise<WritingConsistencyReport> {
-    return invoke<WritingConsistencyReport>("writing_consistency_check", {
-      writingId,
-    }).catch((e) => {
-      throw new Error(normalizeError(e));
-    });
-  },
 
   /** 专题研究提示词；stage 由宿主校验。 */
   writingResearchPrompt(input: {
@@ -2943,78 +2373,12 @@ export async function collectModelEffortEvidence(input: {
     });
   },
 
-  /**
-   * 写前思考准备（OD-WT-712）：素材收集中/大纲待确认时可用。
-   * 宿主读素材摘要、知识节选与风格段后返回提示词；本命令不写文件。
-   */
-  writingThink(input: {
-    writing_id: string;
-    instruction?: string | null;
-  }): Promise<WritingThinkPrompt> {
-    return invoke<WritingThinkPrompt>("writing_think", {
-      request: { writing_id: input.writing_id, instruction: input.instruction ?? null },
-    }).catch((e) => {
-      throw new Error(normalizeError(e));
-    });
-  },
 
-  /** 校验模型思考 JSON；只返回展示结果，不落盘。 */
-  writingThinkApply(resultText: string): Promise<WritingThinkResult> {
-    return invoke<WritingThinkResult>("writing_think_apply", { resultText }).catch((e) => {
-      throw new Error(normalizeError(e));
-    });
-  },
 
-  /** 用户勾选后才把观点/要点追加进需求要点，并留「写前思考采纳」记录。 */
-  writingThinkAdopt(input: WritingThinkAdoptInput): Promise<WritingTask> {
-    return invoke<WritingTask>("writing_think_adopt", { request: input }).catch((e) => {
-      throw new Error(normalizeError(e));
-    });
-  },
 
-  /**
-   * 运行事实核验（OD-WT-609）：确定性引擎读正文与已选素材/知识依据，
-   * 结论经 603 追加到 factcheck.jsonl；返回完整清单、本次新追加数与统计。
-   * annotations 为章节生成侧四分法标注，由界面把最近稿件标注随车传入。
-   */
-  writingFactcheckRun(input: FactCheckRunInput): Promise<FactCheckRunResult> {
-    return invoke<FactCheckRunResult>("writing_factcheck_run", { request: input }).catch((e) => {
-      throw new Error(normalizeError(e));
-    });
-  },
 
-  /** 用户处理单条核验结论：已接受/已修改/已删除来源项，走 603 按行重写。 */
-  writingFactcheckResolve(input: FactCheckResolveInput): Promise<FactCheckResolveResult> {
-    return invoke<FactCheckResolveResult>("writing_factcheck_resolve", { request: input }).catch(
-      (e) => {
-        throw new Error(normalizeError(e));
-      },
-    );
-  },
 
-  /**
-   * 十维审阅准备（OD-WT-608）：宿主校验任务状态（写作中/待核验/待审核）后
-   * 返回提示词。AI 只产出问题清单，不改写正文；模型调用仍由界面侧提交。
-   */
-  writingReview(input: WritingReviewInput): Promise<WritingReviewPrompt> {
-    return invoke<WritingReviewPrompt>("writing_review", { request: input }).catch((e) => {
-      throw new Error(normalizeError(e));
-    });
-  },
 
-  /**
-   * 用户应用某条审阅问题：修订稿走 607 同一确认路径写正文与快照，
-   * 并在写作任务状态记录追加「应用审阅问题 …」留痕。
-   */
-  writingReviewApplyFinding(
-    input: WritingReviewApplyInput,
-  ): Promise<WritingReviewApplied> {
-    return invoke<WritingReviewApplied>("writing_review_apply_finding", {
-      request: input,
-    }).catch((e) => {
-      throw new Error(normalizeError(e));
-    });
-  },
 
   /**
    * 个人写作风格卡（OD-WT-708/709）：列表、保存候选、确认、停用、删除。
@@ -3089,14 +2453,6 @@ export async function collectModelEffortEvidence(input: {
     });
   },
 
-  /** citations / factcheck 只读查询（OD-WT-613）：按类型、章节、段落与结论收窄。 */
-  writingRecordsQuery(input: WritingRecordsQueryInput): Promise<WritingRecordsQueryResult> {
-    return invoke<WritingRecordsQueryResult>("writing_records_query", { request: input }).catch(
-      (e) => {
-        throw new Error(normalizeError(e));
-      },
-    );
-  },
 
   /**
    * 文稿导出（OD-WT-613）：MD 三态 / 公文 DOCX / 阅读 PDF / 公众号 HTML。
@@ -3156,36 +2512,6 @@ export async function collectModelEffortEvidence(input: {
     });
   },
 
-  /** 保存离线成果：必须人工确认，不覆盖已有文件，落仓库外本地数据目录。 */
-  saveOffline(input: {
-    scenario: string;
-    title: string;
-    markdown: string;
-    userConfirmed: boolean;
-    /** 成果是否包含模型初稿；只有实际取得模型文本时才可为 true。 */
-    aiAssisted?: boolean;
-    /**
-     * 写动作来源（OD-ARCH-046）。缺省 human；模型 / 定时来源必须同时给出
-     * 宿主发出的待确认编号，否则宿主直接拒绝。界面上的“确认”按钮应调用
-     * pendingConfirm，而不是带上 userConfirmed 直接写。
-     */
-    source?: "human" | "model" | "scheduler";
-    pendingId?: string | null;
-  }): Promise<SaveArtifactReceipt> {
-    return invoke<SaveArtifactReceipt>("task_save_offline", {
-      request: {
-        scenario: input.scenario,
-        title: input.title,
-        markdown: input.markdown,
-        user_confirmed: input.userConfirmed,
-        ai_assisted: input.aiAssisted ?? false,
-        source: input.source ?? "human",
-        pending_id: input.pendingId ?? null,
-      },
-    }).catch((e) => {
-      throw new Error(normalizeError(e));
-    });
-  },
 
   /** 已保存的离线成果（只读元数据，按时间倒序）。 */
   offlineArtifacts(includeSubdirs = false): Promise<{ items: OfflineArtifactEntry[] }> {
@@ -3197,17 +2523,6 @@ export async function collectModelEffortEvidence(input: {
     });
   },
 
-  /**
-   * 场景状态汇总（OD-ARCH-060 S1/S5）：待确认条数、本周/本月成果计数与本周截止日。
-   * 全部由宿主从已落盘的元数据数出来，不读正文、不调模型。
-   */
-  sceneOverview(scenarios?: string[]): Promise<SceneOverviewResponse> {
-    return invoke<SceneOverviewResponse>("scene_overview", {
-      scenarios: scenarios ?? null,
-    }).catch((e) => {
-      throw new Error(normalizeError(e));
-    });
-  },
 
   /** 重新打开一条已保存成果；只读，不改写原文件。 */
   readOfflineArtifact(fileName: string): Promise<OfflineArtifactContent> {
@@ -3218,15 +2533,6 @@ export async function collectModelEffortEvidence(input: {
     });
   },
 
-  /**
-   * 只读读取用户**明确给出绝对路径**的一个材料文件（OD-ARCH-026）。
-   * 一次一个文件，不列目录、不递归；白名单扩展名、大小上限与 UTF-8 由宿主强制。
-   */
-  readMaterial(path: string): Promise<MaterialRead> {
-    return invoke<MaterialRead>("task_read_material", { path }).catch((e) => {
-      throw new Error(normalizeError(e));
-    });
-  },
 
   /** 可引用来源根（成果目录 + 知识库）；由宿主解析，前端不指定根（OD-ARCH-077）。 */
   referenceRoots(): Promise<{ roots: ReferenceRoot[] }> {
