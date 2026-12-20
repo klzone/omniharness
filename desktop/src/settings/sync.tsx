@@ -18,6 +18,19 @@ function formatEpoch(value: number | null | undefined): string {
   return date.toLocaleString("zh-CN", { hour12: false });
 }
 
+function offlineDetail(output: string): string {
+  const line = output
+    .split(/\r?\n/)
+    .reverse()
+    .find((item) => item.includes("[offline_skipped]"));
+  if (!line) return "";
+  let detail = line.replace(/^.*?\[offline_skipped\]\s*/, "");
+  detail = detail.replace(/；本轮未修改[^。]*。?\s*$/, "").trim();
+  detail = detail.replace(/^网络不可用或服务端离线：/, "").trim();
+  if (detail.length > 180) detail = detail.slice(0, 180) + "…";
+  return detail;
+}
+
 export function SyncPage() {
   const [status, setStatus] = useState<SyncStatusView | null>(null);
   const [enabled, setEnabled] = useState(false);
@@ -99,7 +112,12 @@ export function SyncPage() {
       if (result.ok) {
         setMessage(dryRun ? "变更预览完成，没有写入任何文件" : "本轮同步完成");
       } else if (result.exit_code === 2) {
-        setMessage("Mac 暂时不可达，本轮已跳过；本地文件与同步状态未改动");
+        const detail = offlineDetail(result.output);
+        setMessage(
+          detail
+            ? "Mac 暂时不可达（" + detail + "），本轮已跳过；本地文件与同步状态未改动"
+            : "Mac 暂时不可达，本轮已跳过；本地文件与同步状态未改动",
+        );
       } else if (result.exit_code === 3) {
         setError("认证失败：请检查 Service Token 的 Client ID/Secret 与 Cloudflare Access 策略");
       } else {

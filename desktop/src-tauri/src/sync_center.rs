@@ -460,22 +460,25 @@ fn write_embedded_script(paths: &AppPaths) -> Result<PathBuf, String> {
 }
 
 fn trim_output(text: &str) -> String {
-    if text.chars().count() <= OUTPUT_LIMIT_CHARS {
+    let count = text.chars().count();
+    if count <= OUTPUT_LIMIT_CHARS {
         text.to_string()
     } else {
-        let mut out: String = text.chars().take(OUTPUT_LIMIT_CHARS).collect();
-        out.push_str("\n…（已截断）");
-        out
+        // 失败原因通常在输出末尾（例如 [offline_skipped]），保留首尾而不是只留开头。
+        let keep = OUTPUT_LIMIT_CHARS / 2;
+        let head: String = text.chars().take(keep).collect();
+        let tail: String = text.chars().skip(count - keep).collect();
+        format!("{head}\n…（中间已截断）…\n{tail}")
     }
 }
 
 fn summarize_message(stdout: &str, stderr: &str, exit_code: i32) -> String {
     let combined = if stderr.trim().is_empty() {
-        stdout
+        stdout.to_string()
     } else if stdout.trim().is_empty() {
-        stderr
+        stderr.to_string()
     } else {
-        stdout
+        format!("{}\n{}", stdout.trim_end(), stderr.trim_end())
     };
     let line = combined
         .lines()
@@ -828,5 +831,25 @@ mod tests {
             let _ = server.join();
             assert!(result.status.last_sync.is_some());
         });
+    }
+
+    #[test]
+    fn trimmed_output_keeps_tail_error() {
+        let head = "[plan] 开始\n";
+        let tail = "[offline_skipped] 网络不可用或服务端离线：GET /api/sync/manifest：timed out";
+        let text = format!("{}{}{}", head, "x".repeat(OUTPUT_LIMIT_CHARS + 200), tail);
+        let trimmed = trim_output(&text);
+        assert!(trimmed.contains("中间已截断"));
+        assert!(trimmed.ends_with(tail));
+        assert!(trimmed.chars().count() <= OUTPUT_LIMIT_CHARS + 20);
+    }
+
+    #[test]
+    fn summary_prefers_offline_line_from_stderr() {
+        let stdout = "[plan] 只计算变更计划\n[plan] 合计：拉取 0";
+        let stderr = "Traceback...\n[offline_skipped] 网络不可用或服务端离线：timed out";
+        let message = summarize_message(stdout, stderr, 2);
+        assert!(message.starts_with("[offline_skipped]"));
+        assert!(message.contains("timed out"));
     }
 }

@@ -18,7 +18,9 @@ from __future__ import annotations
 
 import argparse
 import base64
+import gzip
 import hashlib
+import http.client
 import json
 import os
 import shutil
@@ -35,7 +37,7 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 from urllib.error import HTTPError, URLError
 from urllib.parse import urlencode, urlsplit
-from urllib.request import Request, urlopen
+from urllib.request import HTTPSHandler, Request, build_opener
 
 SCOPE_NAMES = (
     "knowledge",
@@ -49,8 +51,10 @@ SCOPE_NAMES = (
     "reading",
 )
 SYNC_MAX_FILE_BYTES = 20 * 1024 * 1024
-HTTP_TIMEOUT_SECONDS = 30.0
-OFFLINE_HTTP_STATUS = frozenset({502, 503, 504, 521, 522, 523, 524, 530})
+HTTP_TIMEOUT_SECONDS = 60.0
+HTTP_RETRY_ATTEMPTS = 3
+HTTP_RETRY_DELAYS_SECONDS = (0.5, 1.5)
+OFFLINE_HTTP_STATUS = frozenset({502, 503, 504, 520, 521, 522, 523, 524, 530})
 CONFLICT_HISTORY_LIMIT = 500
 
 # 与服务端 gateway_sync.py 的忽略清单保持对齐。
@@ -131,6 +135,7 @@ class SyncConfig:
     def request_headers(self) -> Dict[str, str]:
         headers = {
             "Accept": "application/json, */*",
+            "Accept-Encoding": "gzip",
             "User-Agent": "OmniDeskSync/1.0",
         }
         # 生产通道优先使用 Cloudflare Service Token；本地/测试通道用 Bearer。
@@ -368,6 +373,72 @@ def save_state(path: Path, state: Dict[str, Any]) -> None:
     _atomic_write_bytes(path, payload)
 
 
+def _resolved_addresses(host: str, port: int) -> List[Tuple[Any, ...]]:
+    infos = socket.getaddrinfo(host, port, 0, socket.SOCK_STREAM)
+    ipv4 = [item for item in infos if item[0] == socket.AF_INET]
+    ipv6 = [item for item in infos if item[0] == socket.AF_INET6]
+    others = [item for item in infos if item[0] not in (socket.AF_INET, socket.AF_INET6)]
+    return ipv4 + ipv6 + others
+
+
+class _FallbackHTTPSConnection(http.client.HTTPSConnection):
+    """逐个地址完成 TCP + TLS 握手；优先 IPv4，失败后再试 IPv6。
+
+    urllib 默认只在 TCP 连接失败时回退地址。在双栈网络里，如果 IPv6 TCP
+    能连上但 TLS 握手被重置，它不会再尝试 IPv4，导致同步在无代理网络下
+    直接报错；这里把 TLS 握手也纳入逐地址回退。
+    """
+
+    def connect(self) -> None:
+        if self._tunnel_host:
+            super().connect()
+            return
+        last_error: Optional[BaseException] = None
+        for family, socktype, proto, _canonname, sockaddr in _resolved_addresses(
+            self.host, self.port
+        ):
+            sock: Optional[socket.socket] = None
+            try:
+                sock = socket.socket(family, socktype, proto)
+                if self.timeout is not socket._GLOBAL_DEFAULT_TIMEOUT:
+                    sock.settimeout(self.timeout)
+                if self.source_address:
+                    sock.bind(self.source_address)
+                sock.connect(sockaddr)
+                try:
+                    sock.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
+                except OSError:
+                    pass
+                self.sock = self._context.wrap_socket(sock, server_hostname=self.host)
+                return
+            except OSError as exc:
+                last_error = exc
+                if sock is not None:
+                    try:
+                        sock.close()
+                    except OSError:
+                        pass
+                self.sock = None
+        if last_error is not None:
+            raise last_error
+        raise OSError("域名没有可用地址：" + self.host)
+
+
+class _FallbackHTTPSHandler(HTTPSHandler):
+    def https_open(self, req: Request) -> Any:
+        return self.do_open(_FallbackHTTPSConnection, req, context=self._context)
+
+
+_HTTP_OPENER: Any = None
+
+
+def _urlopen(request: Request, *, timeout: float) -> Any:
+    global _HTTP_OPENER
+    if _HTTP_OPENER is None:
+        _HTTP_OPENER = build_opener(_FallbackHTTPSHandler())
+    return _HTTP_OPENER.open(request, timeout=timeout)
+
+
 class SyncTransport:
     """urllib 封装：统一认证头、错误分类与响应校验。"""
 
@@ -391,23 +462,75 @@ class SyncTransport:
         if payload is not None:
             data = json.dumps(payload, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
             headers["Content-Type"] = "application/json; charset=utf-8"
+        last_error: Optional[OfflineError] = None
+        for attempt in range(1, HTTP_RETRY_ATTEMPTS + 1):
+            try:
+                return self._open_once(
+                    method,
+                    path,
+                    url,
+                    headers,
+                    data,
+                )
+            except OfflineError as exc:
+                last_error = exc
+                if attempt >= HTTP_RETRY_ATTEMPTS:
+                    raise
+                delay = HTTP_RETRY_DELAYS_SECONDS[
+                    min(attempt - 1, len(HTTP_RETRY_DELAYS_SECONDS) - 1)
+                ]
+                print(
+                    "[retry] "
+                    + method
+                    + " "
+                    + path
+                    + " 第 "
+                    + str(attempt)
+                    + "/"
+                    + str(HTTP_RETRY_ATTEMPTS)
+                    + " 次失败："
+                    + str(exc)
+                    + "；"
+                    + str(delay)
+                    + "s 后重试"
+                )
+                time.sleep(delay)
+        raise last_error or OfflineError("网络请求失败")
+
+    def _open_once(
+        self,
+        method: str,
+        path: str,
+        url: str,
+        headers: Dict[str, str],
+        data: Optional[bytes],
+    ) -> Tuple[bytes, Dict[str, str]]:
         request = Request(url, data=data, headers=headers, method=method)
         try:
-            with urlopen(request, timeout=HTTP_TIMEOUT_SECONDS) as response:
+            with _urlopen(request, timeout=HTTP_TIMEOUT_SECONDS) as response:
                 raw = response.read()
                 response_headers = {key.lower(): value for key, value in response.headers.items()}
-                return raw, response_headers
         except HTTPError as exc:
             body = b""
             try:
                 body = exc.read()
             except OSError:
                 pass
-            self._raise_http_error(exc.code, body)
+            try:
+                self._raise_http_error(exc.code, body)
+            except OfflineError as offline:
+                raise OfflineError(f"{method} {path}：{offline}") from exc
             raise ApiError("HTTP " + str(exc.code)) from exc
         except (URLError, socket.timeout, TimeoutError, ConnectionError, OSError) as exc:
             reason = getattr(exc, "reason", exc)
-            raise OfflineError(str(reason)) from exc
+            raise OfflineError(f"{method} {path}：{reason}") from exc
+        encoding = response_headers.get("content-encoding", "").strip().lower()
+        if encoding == "gzip" and raw:
+            try:
+                raw = gzip.decompress(raw)
+            except (OSError, EOFError) as exc:
+                raise ApiError(f"{method} {path}：响应 gzip 解压失败") from exc
+        return raw, response_headers
 
     @staticmethod
     def _raise_http_error(status: int, raw_body: bytes) -> None:
@@ -455,7 +578,10 @@ class SyncTransport:
         return parsed
 
     def download(self, scope: str, rel_path: str) -> Tuple[bytes, str]:
-        raw, headers = self._open("GET", "/api/sync/file", query={"scope": scope, "path": rel_path})
+        try:
+            raw, headers = self._open("GET", "/api/sync/file", query={"scope": scope, "path": rel_path})
+        except OfflineError as exc:
+            raise OfflineError(f"同步域 {scope}：{exc}") from exc
         digest = _sha256_bytes(raw)
         declared = headers.get("x-omni-sha256", "").strip().lower()
         if declared and declared != digest:
@@ -467,6 +593,8 @@ class SyncTransport:
     def fetch_manifest(self, scope: str) -> Dict[str, Dict[str, Any]]:
         try:
             payload = self.json_request("GET", "/api/sync/manifest", query={"scope": scope})
+        except OfflineError as exc:
+            raise OfflineError(f"同步域 {scope}：{exc}") from exc
         except ApiError as exc:
             if exc.status == 400 and ("不存在" in str(exc) or "未配置" in str(exc)):
                 raise MissingScopeError(str(exc)) from exc
@@ -832,26 +960,31 @@ def _execute_network_phase(
                 }
                 try:
                     result = transport.json_request("POST", "/api/sync/file", payload=payload)
-                except ConflictError:
-                    try:
-                        conflict_change = PlannedChange(
-                            "conflict",
-                            change.rel_path,
-                            expected_local_sha=digest,
-                            expected_remote_sha=None,
-                            make_conflict_copy=True,
-                            is_conflict=True,
-                        )
-                        stage_remote(conflict_change)
-                    except NotFoundError:
-                        # 远端在 409 之后又被删除：按新建重试一次。
-                        result = transport.json_request(
-                            "POST",
-                            "/api/sync/file",
-                            payload={**payload, "expected_sha256": None},
-                        )
+                except ConflictError as exc:
+                    # 上传成功但响应在链路中丢失时，重试会得到 409 且
+                    # current_sha256 恰好等于刚上传的内容；按成功处理，避免误报冲突。
+                    if exc.current_sha256.strip().lower() == digest.lower():
+                        result = {"sha256": digest, "size": len(raw), "mtime": time.time()}
                     else:
-                        continue
+                        try:
+                            conflict_change = PlannedChange(
+                                "conflict",
+                                change.rel_path,
+                                expected_local_sha=digest,
+                                expected_remote_sha=None,
+                                make_conflict_copy=True,
+                                is_conflict=True,
+                            )
+                            stage_remote(conflict_change)
+                        except NotFoundError:
+                            # 远端在 409 之后又被删除：按新建重试一次。
+                            result = transport.json_request(
+                                "POST",
+                                "/api/sync/file",
+                                payload={**payload, "expected_sha256": None},
+                            )
+                        else:
+                            continue
                 else:
                     snapshot[change.rel_path] = {
                         "sha256": str(result.get("sha256") or digest),

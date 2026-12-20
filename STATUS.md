@@ -1,5 +1,13 @@
 # 执行状态
 
+## 0.2.100：Windows 双端同步读超时修复（2026-12-20）
+
+- **用户实机证据（file fact）：** Windows 0.2.99 同步输出为 `2026/12/20 13:03:02 [offline_skipped] 网络不可用或服务端离线: the read operation time out;本轮未修改本地文件与快照。`；Mac Gateway 与 cloudflared 均正常运行，公网同步接口返回 200，非服务端离线。
+- **根因（file fact + 网络实测）：** 当前网络直连该域名时 IPv6 TCP 可连接但 TLS 握手被重置，IPv4 直连正常（curl `-4` 8/8 返回 302，`curl -6` 5/5 在约 0.18s 重置）；同步脚本使用标准 `urllib`，只在 TCP 失败时切换地址，TLS 失败不重试 IPv4。Windows 未配置代理时容易命中异常线路并在读取响应时超时（新增的 `reading` 清单未压缩约 568KB）。
+- **改动（file fact）：** `scripts/omnidesk_sync.py` 新增 IPv4 优先、逐地址完成 TCP+TLS 握手的 HTTPS 传输；网络失败自动重试 2 次（共 3 次尝试），单次超时 30→60 秒，请求 gzip 并解压，离线错误带方法与路径；上传响应丢失重试遇到同摘要 409 时按成功处理。`sync_center.rs` 输出截断保留首尾、合并 stderr 摘要；`sync.tsx` 把 `[offline_skipped]` 具体原因显示在顶部提示；`win-sync-setup.md` 补充排障说明。
+- **验证（script，实际执行）：** `PYTHONPATH=engine python3 -m pytest -q tests/gateway/test_sync_transport.py tests/gateway/test_sync_client.py tests/gateway/test_sync_api.py tests/gateway/test_cf_service_token.py` → 32 passed；`npm run build` 通过；`cargo test --lib --offline sync_center -- --test-threads=1` → 7 passed；真实公网 Gateway 无系统代理直连拉取 `reading`/`work`/`library`/`artifacts` 清单全部成功，`--dry-run` 退出码 0 且未写状态文件。
+- **未验证：** 未在 Windows 实机安装 0.2.100 复测；未验证 Windows 本机是否禁用 IPv6、是否存在系统代理。
+
 ## 任务提取重复字段解析修复（2026-12-17）
 
 - **根因（file fact）：** 提交 8f71ebbeca 为 RawCandidate.importance_reason 加了 serde alias = "importance_reason_note"。当模型同时输出 importance_reason 和 importance_reason_note 时，serde 将两个键映射到同一字段并报 duplicate field，整包被判为「不符合约定结构」，记录被标记为解析失败，正文不改动。

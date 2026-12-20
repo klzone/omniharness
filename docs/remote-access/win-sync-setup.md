@@ -152,7 +152,16 @@ powershell -ExecutionPolicy Bypass -File scripts\install-win-sync-task.ps1 -Unin
 检查 Client ID/Secret 是否完整、是否已删除或过期；检查 Access 应用策略里 Include 是否选中了该 Service Token；检查 Windows 时间是否准确。修正后重新执行 `--once`。
 
 **`[offline_skipped]` / 退出码 2**
-Mac 关机、隧道断开、DNS 或网络不可用。本轮不会修改本地文件与快照，`--watch` 会在下一个周期自动重试。手动恢复后用 `--once` 确认。
+Mac 关机、隧道断开、DNS 或网络不可用。客户端会对网络失败自动重试 2 次（共 3 次尝试），并在重试输出里打印具体失败点；仍失败时本轮不会修改本地文件与快照，`--watch` 会在下一个周期自动重试。
+
+设置页顶部的提示只显示“Mac 暂时不可达”，具体原因在下方「同步输出（退出码 2）」或状态卡片的“最近一次运行”里：
+
+- `timed out` / `ConnectionResetError` / `WinError 10054`：跨境链路或本机网络抖动；国内直连 Cloudflare 时较常见。客户端会优先使用 IPv4，并在 TLS 握手失败时回退到其他解析地址，同时对清单和文件请求启用 gzip 与自动重试；若仍持续失败，则需要切换到能稳定访问 Cloudflare 的网络。
+- `HTTP 520 / 522 / 523 / 524 / 530`：Cloudflare 到 Mac 的隧道暂时不可用；在 Mac 上检查 `cloudflared` 与 Gateway 服务，确认 Mac 未休眠。
+- `getaddrinfo failed`：域名解析失败，检查 Gateway 地址拼写与本机 DNS。
+- `Connection refused` / `WinError 10061`：Windows 系统代理或环境变量代理指向了未运行的端口；关闭失效代理，或给 Gateway 域名设置直连例外。
+
+确认网络恢复后，重新点「立即同步」或在命令行执行 `--once`。
 
 **出现 `.win-conflict-*` 文件**
 说明双端都改过同一文件，内容已完整保留。比较两份内容后保留需要的一版，另一份可手动移入 `.trash/`。`--status` 会列出最近 10 条冲突记录。
