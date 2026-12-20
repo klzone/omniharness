@@ -200,9 +200,9 @@ export function WorkspacePage({ s }: { s: SettingsPageState }) {
         </details>
 
         <details className="tech">
-          <summary>库根（工作记录、周报与 @ 引用）</summary>
+          <summary>库根（工作记录、复盘与 @ 引用）</summary>
           <p className="hint">
-            库根是工作记录、周报与 <code>@</code> 引用的共同根，默认
+            库根是工作记录、复盘与 <code>@</code> 引用的共同根，默认
             <span className="mono"> {libraryInfo?.default_root ?? "~/OmniDesk/库"}</span>。
             这里改的是<strong>之后的 @ 引用</strong>指向哪里；技能文件仍写入数据根的
             <span className="mono"> 库/</span> 目录。知识库使用下方单独的
@@ -522,7 +522,7 @@ export function WorkspacePage({ s }: { s: SettingsPageState }) {
           <p className="hint">
             只圈定两类：已归档报告覆盖期内的记录，以及完成/取消超过
             {cleanupPreview ? " " + cleanupPreview.retention_days : " 90"} 天的任务。
-            草稿、被未完成任务引用的记录、待审核候选永不入选；清理只移到 work/.trash/，不直接删除。
+            草稿、被未完成任务引用的记录、待审核候选永不入选；清理只移到本地回收站，不直接删除。
           </p>
           <div className="actions">
             <button

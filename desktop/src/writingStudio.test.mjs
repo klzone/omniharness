@@ -67,16 +67,13 @@ test("追加段落不丢原字，空稿纸直接落下", () => {
   assert.equal(appendParagraphs("原有内容\n", "\n新增内容\n"), "原有内容\n\n新增内容");
 });
 
-test("书架摘录、阅读分钟与轻/严肃模式默认值", () => {
+test("书架摘录、阅读分钟与统一轻写作模式", () => {
   assert.equal(firstSentence("第一句。第二句。"), "第一句。");
   assert.equal(firstSentence(""), "");
   assert.equal(readingMinutes(0), 1);
   assert.equal(readingMinutes(801), 3);
   assert.equal(defaultWritingMode({ quick_start: true }, 1), "light");
   assert.equal(defaultWritingMode({ document_type: "自由写作", selected_material_ids: ["m"] }, 4), "light");
-  assert.equal(defaultWritingMode({ quick_start: true }, 3), "formal");
-  assert.equal(defaultWritingMode({ quick_start: true, selected_material_ids: ["m"] }, 1), "formal");
-  assert.equal(defaultWritingMode({ quick_start: false }, 1), "formal");
-  assert.equal(defaultWritingMode({ quick_start: false }, 3), "formal");
+  assert.equal(defaultWritingMode({ quick_start: false, selected_material_ids: ["m"] }, 3), "light");
   assert.equal(defaultWritingMode(null, 0), "light");
 });

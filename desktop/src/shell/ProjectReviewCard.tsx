@@ -281,7 +281,7 @@ export function ProjectReviewCard({
       const saved = await shell.projectReviewSave(selected, taskIds, result.content);
       announce({
         kind: "ok",
-        text: "已写入项目复盘草稿" + (saved.backup ? "，旧草稿已备份为 .bak" : "") + "。",
+        text: "已写入项目复盘草稿" + (saved.backup ? "，旧草稿已自动备份" : "") + "。",
       });
       setReview(null);
       setReviewLoading(true);
@@ -320,7 +320,7 @@ export function ProjectReviewCard({
     announce(null);
     try {
       await shell.knowledgeReviewStage(review.body, [review.path]);
-      announce({ kind: "ok", text: "已提交知识审核队列，请到「知识审核」裁决。" });
+      announce({ kind: "ok", text: "已提交知识审核队列，请到「知识库 → 维护」查看。" });
       onChanged?.();
     } catch (e) {
       announce({ kind: "err", text: errText(e) });

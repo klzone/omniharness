@@ -15,23 +15,13 @@ import type {
   WritingSectionState,
   WritingTask,
   WritingTaskStatus,
-  WritingVersionSummary,
-  WritingReviewApplied,
 } from "../types";
 import { ModelPicker, type ModelRouteGroup } from "./ModelPicker";
 import { WritingArchivePanel } from "./WritingArchivePanel";
 import { Icon } from "../components/Icon";
 import { ConfirmDialog } from "./ConfirmDialog";
-import { WritingCollectPanel } from "./WritingCollectPanel";
 import { WritingExportPanel } from "./WritingExportPanel";
-import { WritingFactCheckPanel } from "./WritingFactCheckPanel";
-import { WritingMaterialBasket } from "./WritingMaterialBasket";
-import { WritingOutlineEditor } from "./WritingOutlineEditor";
-import { WritingReviewPanel } from "./WritingReviewPanel";
-import { WritingReviewWorkspace } from "./WritingReviewWorkspace";
-import { WritingSectionEditor } from "./WritingSectionEditor";
 import { WritingVersionPanel } from "./WritingVersionPanel";
-import { WritingThinkPanel } from "./WritingWorkbench";
 import { runWritingPrompt, WritingAssistantRail } from "./WritingAssistantRail";
 import type { SelectionAnchor } from "./selectionAnchor";
 import {
@@ -40,7 +30,6 @@ import {
 } from "./writingModelContext";
 import {
   CanvasStatusBar,
-  OutlineRail,
   WritingCanvas,
   saveLabel,
   writingCanvasWords,
@@ -48,11 +37,9 @@ import {
   type WritingSaveState,
 } from "./WritingCanvas";
 import {
-  defaultWritingMode,
   firstSentence,
   readingMinutes,
   relativeTime,
-  type WritingMode,
 } from "../writingStudioModel";
 
 import {
@@ -72,17 +59,8 @@ import {
   parseVerification,
   SelectionVerifyCard,
   SelectionPreviewCard,
-  shortTime,
-  countWords,
   paragraphsOf,
   isMissingOutline,
-  FLOW_STEPS,
-  FLOW_STATUSES,
-  stepOf,
-  stageOf,
-  MORE_MENU_GROUPS,
-  WritingBriefPanel,
-  WritingStylePanel,
   cnNumber,
   readActiveId,
   writeActiveId,
@@ -93,9 +71,7 @@ import {
 } from "./WritingDeskPanels";
 
 /**
- * 写作台（OD-WD-001）：文档居中，左边大纲，右边当前章节上下文。
- * 大纲/本章/核验/审阅/版本/归档继续复用既有编辑器，放进独立抽屉，
- * 主画布只保留已确认正文和下一步动作。
+ * 文案写作台：画布居中，右侧 AI 助手（对话 + 来源），多模板排版导出。
  */
 export function WritingDesk({
   artifacts,
@@ -111,6 +87,7 @@ export function WritingDesk({
   onOpenThread,
   onNewThread,
   onNavigateHome,
+  onOpenSettings,
 }: WritingDeskProps) {
   const [tasks, setTasks] = useState<WritingTask[]>([]);
   const [entryOpen, setEntryOpen] = useState(true);
@@ -119,34 +96,19 @@ export function WritingDesk({
   const [writingId, setWritingId] = useState<string | null>(() => readActiveId());
   const [task, setTask] = useState<WritingTask | null>(null);
   const [outline, setOutline] = useState<WritingOutlineConfirmed | null>(null);
-  const [outlineWritingId, setOutlineWritingId] = useState<string | null>(null);
   const [outlineLoading, setOutlineLoading] = useState(false);
   const [outlineError, setOutlineError] = useState<string | null>(null);
   const [sectionStates, setSectionStates] = useState<Record<number, WritingSectionState>>({});
   const [sectionsLoading, setSectionsLoading] = useState(false);
   const [activeSectionNo, setActiveSectionNo] = useState<number | null>(null);
-  const [versions, setVersions] = useState<WritingVersionSummary[]>([]);
   const [drawer, setDrawer] = useState<DrawerState | null>(null);
   const [notice, setNotice] = useState<Notice | null>(null);
-  const [prefillRequirement, setPrefillRequirement] = useState("");
-  const [contextTab, setContextTab] = useState<"materials" | "factcheck" | "versions">("materials");
   const [reloadTick, setReloadTick] = useState(0);
   const [draftSections, setDraftSections] = useState<Record<number, string>>({});
   const [draftState, setDraftState] = useState<"loading" | "ready" | "missing">("loading");
   const [draftConflict, setDraftConflict] = useState(false);
   const [saveState, setSaveState] = useState<WritingSaveState>({ kind: "idle" });
   const [focusMode, setFocusMode] = useState(false);
-  const [viewMode, setViewMode] = useState<"write" | "review">("write");
-  const [writingMode, setWritingMode] = useState<WritingMode>("light");
-  const [reviewBusy, setReviewBusy] = useState(false);
-  const [locateTarget, setLocateTarget] = useState<{
-    sectionNo: number;
-    paragraphNo: number;
-    tick: number;
-  } | null>(null);
-  // 共创默认态（OD-WT-900 W2）：右栏 AI 助手默认展开，左栏目录保持收起；
-  // 用户点「专注」或手动收起时才隐藏右栏。
-  const [outlineCollapsed, setOutlineCollapsed] = useState(true);
   const [assistantCollapsed, setAssistantCollapsed] = useState(false);
   const [assistantFocusTick, setAssistantFocusTick] = useState(0);
   const [assistantResearchTick, setAssistantResearchTick] = useState(0);
@@ -159,7 +121,6 @@ export function WritingDesk({
   const [selectionEdit, setSelectionEdit] = useState<SelectionEdit | null>(null);
   const [selectionSeconds, setSelectionSeconds] = useState<number | null>(null);
   const [selectionStopping, setSelectionStopping] = useState(false);
-  const [stageMenuOpen, setStageMenuOpen] = useState(false);
   const [moreOpen, setMoreOpen] = useState(false);
   const [titleDraft, setTitleDraft] = useState("");
   const [quickSeed, setQuickSeed] = useState("");
@@ -202,11 +163,8 @@ export function WritingDesk({
   const selectionTimerRef = useRef<number | null>(null);
   /** 每个稿件固定续接同一引擎会话（OD-WT-812）；刷新页面后从空会话重新开始。 */
   const writingSessionRef = useRef<Record<string, string>>({});
-  const modeTaskRef = useRef<string | null>(null);
-  const modeUserRef = useRef<string | null>(null);
 
-  // 首页写作场景把一段对话交给「带入写作」后，只经本机缓存交接一次来源文本；
-  // 后续仍走既有的需求解析与任务创建，不另造会话或任务入口。
+  // 首页或随记把一段内容交给「带入写作」后，直接新建自由稿件并绑定为本稿来源。
   useEffect(() => {
     let raw: string | null = null;
     try {
@@ -217,7 +175,7 @@ export function WritingDesk({
     }
     if (!raw) return;
     try {
-      const parsed = JSON.parse(raw) as { text?: unknown; action?: unknown };
+      const parsed = JSON.parse(raw) as { text?: unknown; title?: unknown; action?: unknown };
       if (parsed.action === "sources") {
         setDrawer({ kind: "sources" });
         return;
@@ -227,12 +185,12 @@ export function WritingDesk({
         return;
       }
       if (typeof parsed.text !== "string" || !parsed.text.trim()) return;
-      setPrefillRequirement(parsed.text);
-      setDrawer({ kind: "library", tab: "tasks" });
-      setNotice({ kind: "ok", text: "已带入来源内容，正在整理写作需求。" });
+      const titleHint = typeof parsed.title === "string" ? parsed.title : undefined;
+      void startDraftWithSource(parsed.text, titleHint);
     } catch {
       // 缓存内容损坏时静默丢弃，不让写作页打不开。
     }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   useEffect(() => {
@@ -325,23 +283,6 @@ export function WritingDesk({
   }, [tasks, writingId, listLoading, entryOpen]);
 
   const activeWritingId = task?.writing_id ?? null;
-
-  // 双模式默认值：快速起稿默认轻写作；素材包或多章正式稿件默认严肃材料。
-  // 同一稿件内只判定一次，之后由用户手动切换，避免刷新时覆盖选择。
-  useEffect(() => {
-    if (!task) {
-      modeTaskRef.current = null;
-      modeUserRef.current = null;
-      return;
-    }
-    if (modeUserRef.current === task.writing_id) return;
-    const sectionCount =
-      outlineWritingId === task.writing_id ? outline?.outline.sections.length ?? 0 : 0;
-    const key = task.writing_id + ":" + sectionCount;
-    if (modeTaskRef.current === key) return;
-    modeTaskRef.current = key;
-    setWritingMode(defaultWritingMode(task, sectionCount));
-  }, [task, outline, outlineWritingId]);
 
   // 书房入口的作品书架：只读已打开的稿件正文做首句摘录，不在前端伪造摘要。
   useEffect(() => {
@@ -485,7 +426,6 @@ export function WritingDesk({
   useEffect(() => {
     if (!activeWritingId) {
       setOutline(null);
-      setOutlineWritingId(null);
       setOutlineError(null);
       setSectionStates({});
       setActiveSectionNo(null);
@@ -495,7 +435,6 @@ export function WritingDesk({
     }
     let alive = true;
     const writingIdForLoad = activeWritingId;
-    setOutlineWritingId(writingIdForLoad);
     setOutlineLoading(true);
     setOutlineError(null);
     setOutline(null);
@@ -567,25 +506,6 @@ export function WritingDesk({
   }, [activeWritingId]);
 
   useEffect(() => {
-    if (!activeWritingId) {
-      setVersions([]);
-      return;
-    }
-    let alive = true;
-    shell
-      .writingVersionList(activeWritingId)
-      .then((result) => {
-        if (alive) setVersions(result.versions);
-      })
-      .catch(() => {
-        if (alive) setVersions([]);
-      });
-    return () => {
-      alive = false;
-    };
-  }, [activeWritingId, reloadTick]);
-
-  useEffect(() => {
     if (activeSectionNo === null) return;
     const target = document.getElementById("wd-section-" + String(activeSectionNo));
     target?.scrollIntoView({ block: "nearest" });
@@ -654,84 +574,11 @@ export function WritingDesk({
     () => outline?.outline.sections.find((section) => section.no === activeSectionNo) ?? null,
     [outline, activeSectionNo],
   );
-  const activeState = activeSectionNo !== null ? sectionStates[activeSectionNo] ?? null : null;
-  const draftDiffers = Boolean(
-    outline &&
-      outline.outline.sections.some(
-        (section) =>
-          Object.prototype.hasOwnProperty.call(draftSections, section.no) &&
-          (draftSections[section.no] ?? "") !== (sectionStates[section.no]?.content ?? ""),
-      ),
-  );
-  const activeWords = countWords(activeState?.content);
   const wordCount = writingCanvasWords(outline, sectionStates, draftSections);
-  const confirmedCount = outline
-    ? outline.outline.sections.filter((section) => sectionStates[section.no]?.confirmed).length
-    : 0;
-  const progress = outline && outline.outline.sections.length > 0
-    ? Math.round((confirmedCount / outline.outline.sections.length) * 100)
-    : 0;
-  const currentVersion = versions.find((entry) => entry.current) ?? versions[0] ?? null;
   const readOnly =
     task?.status === "已定稿" || task?.status === "已归档" || task?.status === "已取消";
-  const stepNo = stepOf(task?.status);
-  const stepInfo = FLOW_STEPS[stepNo - 1];
-  const stage = stageOf(task?.status);
-  const earlyStage =
-    task?.status === "需求待整理" ||
-    task?.status === "素材收集中" ||
-    task?.status === "大纲待确认";
-  const activeSectionLabel = activeSection
-    ? "第 " + activeSection.no + " 章 · " + activeSection.heading
-    : "未选章节";
-  /** 需求首行的来源标记（前端降级关联，不新增任务字段）。 */
-  const sourceThreadTitle = task?.requirements.match(/^来源：对话《(.+?)》/m)?.[1] ?? null;
-
-  /** 点步骤回到对应页面；退回时按状态表迁移，向前仍走「下一步」主按钮。 */
-  async function goToStep(target: number) {
-    if (!task) return;
-    // 待审核时第 5 步已经在核验之后，第 6 步「定稿」要可以直接打开，不受步骤序号挡住。
-    const reviewLane = task.status === "待审核";
-    if (target > stepNo && !(reviewLane && target === 6)) return;
-    if (readOnly && target !== 1 && target !== 6) return;
-    if (target === 1) {
-      setDrawer({ kind: "brief" });
-      return;
-    }
-    if (target === 6) {
-      if (task.status === "已定稿" || task.status === "已归档") {
-        setDrawer({ kind: "archive" });
-      } else if (reviewLane) {
-        setDrawer({ kind: "review" });
-      } else {
-        setDrawer({ kind: "archive" });
-      }
-      return;
-    }
-    const to = FLOW_STATUSES[target - 1];
-    // 待审核点第 5 步只打开核验记录；FLOW_STATUSES[4] 是待核验，不能把状态退回去。
-    const sameLane = task.status === to || (to === "待核验" && reviewLane);
-    if (!sameLane) {
-      try {
-        await shell.writingStatusTransition({
-          writing_id: task.writing_id,
-          to,
-          reason: "用户从写作流程返回：" + FLOW_STEPS[target - 1].label,
-        });
-        bump();
-      } catch (error) {
-        setNotice({ kind: "err", text: errText(error) });
-        return;
-      }
-    }
-    if (target === 2) setDrawer({ kind: "collect" });
-    else if (target === 3) setDrawer({ kind: "outline" });
-    else if (target === 4) setDrawer({ kind: "section", sectionNo: activeSectionNo ?? 1 });
-    else if (target === 5) setDrawer({ kind: "factcheck" });
-  }
 
   function openLibrary(tab: LibraryTab) {
-    setPrefillRequirement("");
     setDrawer({ kind: "library", tab });
   }
 
@@ -742,7 +589,7 @@ export function WritingDesk({
       setTasks((previous) => previous.filter((item) => item.writing_id !== target.writing_id));
       setTask((current) => (current?.writing_id === target.writing_id ? null : current));
       setDeleteTarget(null);
-      setNotice({ kind: "ok", text: "已移入写作回收目录（work/.trash/写作/），可手动找回。" });
+      setNotice({ kind: "ok", text: "稿件已移入本地回收站，原文件不会立即丢失。" });
     } catch (error) {
       setNotice({ kind: "err", text: "删除失败：" + errText(error) });
     } finally {
@@ -756,10 +603,7 @@ export function WritingDesk({
     const local = tasks.find((item) => item.writing_id === writingIdToOpen) ?? null;
     setWritingId(writingIdToOpen);
     writeActiveId(writingIdToOpen);
-    setPrefillRequirement("");
     setDrawer(null);
-    setViewMode("write");
-    setLocateTarget(null);
     setSeedPrompt(null);
     setAssistantSelection(null);
     setAssistantSelectionRange(null);
@@ -1102,98 +946,6 @@ export function WritingDesk({
     setActiveSectionNo(sectionNo);
   }
 
-  async function switchWritingMode(next: "write" | "review") {
-    if (next === viewMode) return;
-    if (!task) return;
-    if (next === "review") {
-      const wasFocus = focusRef.current;
-      if (wasFocus) await toggleFocusMode();
-      if (wasFocus) {
-        draftRef.current = {};
-        setDraftSections({});
-        dirtyRef.current = false;
-      } else {
-        const saved = await flushDraft();
-        if (saved && draftDiffers) {
-          try {
-            const result = await shell.writingDraftCommit({
-              writing_id: task.writing_id,
-              note: "进入审校前提交草稿",
-            });
-            draftRef.current = {};
-            setDraftSections({});
-            dirtyRef.current = false;
-            if (typeof result.version === "number") draftBaseRef.current = result.version;
-            setSaveState({ kind: "saved", at: Date.now() });
-            bump();
-            setNotice({
-              kind: "ok",
-              text: "未提交的草稿已提交为第 " + result.version + " 版，审校基于该版本。",
-            });
-          } catch (error) {
-            setNotice({
-              kind: "err",
-              text: "草稿暂未提交，审校将基于上次确认的正文：" + errText(error),
-            });
-          }
-        } else if (saved && draftState === "ready" && Object.keys(draftRef.current).length > 0) {
-          // 草稿与已确认正文一致时删掉草稿文件，避免审校写入后被旧草稿覆盖显示。
-          try {
-            await shell.writingDraftDiscard({ writing_id: task.writing_id });
-            draftRef.current = {};
-            setDraftSections({});
-            dirtyRef.current = false;
-          } catch {
-            // 草稿清理失败不阻断审校；界面仍按已确认正文展示。
-          }
-        }
-      }
-      setCanvasSelection(null);
-      setSelectionEdit(null);
-      setDrawer(null);
-    }
-    setViewMode(next);
-  }
-
-  /** 审校问题定位：写作模式选中对应段落，审校模式滚动到只读段落并高亮。 */
-  function locateReviewIssue(sectionNo: number, paragraphNo: number) {
-    setActiveSectionNo(sectionNo);
-    setLocateTarget({ sectionNo, paragraphNo, tick: Date.now() });
-  }
-
-  /** 外部写入（应用审阅问题）已更新章节正文，丢掉旧的草稿覆盖，回落到章节状态。 */
-  function dropDraftSection(sectionNo: number) {
-    const next = { ...draftRef.current };
-    delete next[sectionNo];
-    draftRef.current = next;
-    setDraftSections(next);
-    dirtyRef.current = false;
-    setSaveState({ kind: "saved", at: Date.now() });
-    const writingIdForDraft = writingIdRef.current;
-    if (writingIdForDraft && Object.keys(next).length === 0) {
-      void shell.writingDraftDiscard({ writing_id: writingIdForDraft }).catch(() => {
-        // 草稿文件清理失败不阻断已成功的审阅写入。
-      });
-    }
-    bump();
-  }
-
-  /** 撤销批量后整份正文回到批量前版本，草稿覆盖全部失效。 */
-  function resetDraftCache() {
-    draftRef.current = {};
-    setDraftSections({});
-    dirtyRef.current = false;
-    setDraftConflict(false);
-    setSaveState({ kind: "idle" });
-    const writingIdForDraft = writingIdRef.current;
-    if (writingIdForDraft) {
-      void shell.writingDraftDiscard({ writing_id: writingIdForDraft }).catch(() => {
-        // 撤销已恢复正文；残留草稿清理失败只影响下次打开时的显示。
-      });
-    }
-    bump();
-  }
-
   function typewriterScroll(element: HTMLTextAreaElement) {
     if (!focusRef.current) return;
     if (rafRef.current !== null) cancelAnimationFrame(rafRef.current);
@@ -1270,27 +1022,8 @@ export function WritingDesk({
     focusRef.current = true;
     setFocusMode(true);
     setDrawer(null);
-    setStageMenuOpen(false);
     setMoreOpen(false);
     await applyFullscreen(true);
-  }
-
-  /** 模式切换只改变视图密度；正文、草稿、素材包与大纲都不动。 */
-  function toggleWritingMode() {
-    const next: WritingMode = writingMode === "light" ? "formal" : "light";
-    modeUserRef.current = task?.writing_id ?? null;
-    setWritingMode(next);
-    setOutlineCollapsed(next === "light");
-    if (next === "light" && viewMode === "review") setViewMode("write");
-    setStageMenuOpen(false);
-    setMoreOpen(false);
-    setNotice({
-      kind: "ok",
-      text:
-        next === "light"
-          ? "已切到轻写作模式，正文和草稿都保留。"
-          : "已切到严肃材料模式，素材、核验与审校全部保留。",
-    });
   }
 
   async function reloadDraft() {
@@ -1365,7 +1098,7 @@ export function WritingDesk({
     if (modelScope === "default") {
       setNotice({
         kind: "err",
-        text: "默认模型在首页设置：保存会重启引擎，并可能中断在途会话。",
+        text: "默认模型在设置页配置：保存会重启引擎，并可能中断在途会话。",
       });
       return;
     }
@@ -1439,7 +1172,6 @@ export function WritingDesk({
       setTask(created);
       writeActiveId(created.writing_id);
       setQuickSeed("");
-      setOutlineCollapsed(true);
       setAssistantCollapsed(false);
       setAssistantSelection(null);
       setAssistantSelectionRange(null);
@@ -1484,29 +1216,6 @@ export function WritingDesk({
   commitRef.current = commitDraft;
   toggleFocusRef.current = toggleFocusMode;
 
-  /** 核验完成后的提交审阅：待核验→待审核，直接进入十维审阅面板。 */
-  async function submitForReview(): Promise<void> {
-    if (!task) return;
-    if (task.status === "待审核") {
-      setDrawer({ kind: "review" });
-      return;
-    }
-    try {
-      await shell.writingStatusTransition({
-        writing_id: task.writing_id,
-        to: "待审核",
-        reason: "用户提交审阅",
-      });
-      setNotice({ kind: "ok", text: "已提交审阅，可以查看十维问题并按需应用修订。" });
-      bump();
-      setDrawer({ kind: "review" });
-    } catch (error) {
-      const text = errText(error);
-      setNotice({ kind: "err", text });
-      throw error;
-    }
-  }
-
   async function finalizeTask() {
     if (!task) return;
     try {
@@ -1540,8 +1249,7 @@ export function WritingDesk({
   }
 
   /**
-   * 轻写作完成：提交草稿并按既有状态表走到已定稿，再打开四格式导出。
-   * 不做事实核验或十维审校；需要这些能力时用户可切回严肃材料模式。
+   * 完成并导出：保存当前草稿并推进至「已定稿」，随后打开多格式排版导出抽屉。
    */
   async function finishLightAndExport() {
     if (!task || finishing) return;
@@ -1550,13 +1258,13 @@ export function WritingDesk({
       const hasText =
         Object.values(draftRef.current).some((value) => value.trim().length > 0) ||
         Object.values(sectionStates).some((state) => (state.content ?? "").trim().length > 0);
-      if (!hasText) throw new Error("正文还是空的，先写一点再完成。");
+      if (!hasText) throw new Error("正文还是空的，先写一点再定稿导出。");
       const saved = await flushDraft();
       if (!saved) throw new Error("草稿尚未保存，先处理保存冲突再完成。");
       if (Object.values(draftRef.current).some((value) => value.trim().length > 0)) {
         const committed = await shell.writingDraftCommit({
           writing_id: task.writing_id,
-          note: "轻写作完成",
+          note: "完成并定稿导出",
         });
         draftRef.current = {};
         setDraftSections({});
@@ -1565,6 +1273,9 @@ export function WritingDesk({
       }
       let status: WritingTaskStatus = task.status;
       const route: Array<[WritingTaskStatus, WritingTaskStatus]> = [
+        ["需求待整理", "素材收集中"],
+        ["素材收集中", "大纲待确认"],
+        ["大纲待确认", "写作中"],
         ["写作中", "待核验"],
         ["待核验", "待审核"],
         ["待审核", "已定稿"],
@@ -1574,17 +1285,14 @@ export function WritingDesk({
         await shell.writingStatusTransition({
           writing_id: task.writing_id,
           to,
-          reason: "轻写作完成并导出",
+          reason: "完成并导出",
         });
         status = to;
       }
       if (status !== "已定稿" && status !== "已归档") {
-        throw new Error(
-          "当前状态「" + task.status + "」还不能直接完成；请切到严肃材料模式走核验与审校。",
-        );
+        throw new Error("当前稿件状态（" + task.status + "）无法定稿。");
       }
       setFinishExportOpen(false);
-      setViewMode("write");
       setDrawer({ kind: "archive" });
       setNotice({ kind: "ok", text: "已定稿，选择导出格式。" });
       bump();
@@ -1595,128 +1303,128 @@ export function WritingDesk({
     }
   }
 
-  async function confirmDemand() {
-    if (!task) return;
+  /** 将一段外部来源（对话/工作记录/知识卡片）直接创建为新稿并挂载进本稿来源。 */
+  async function startDraftWithSource(sourceText: string, sourceTitle?: string) {
+    const content = sourceText.trim();
+    if (!content) return;
+    setQuickBusy(true);
+    setQuickError(null);
     try {
-      await shell.writingStatusTransition({
-        writing_id: task.writing_id,
-        to: "素材收集中",
-        reason: "用户确认写作需求",
+      const cleanTitle = sourceTitle?.trim()
+        || content.match(/^来源：.+?《(.+?)》/m)?.[1]?.trim()
+        || content.split(/\r?\n/)[0].trim().slice(0, 40)
+        || null;
+      const created = await shell.writingQuickStart({
+        title: cleanTitle ? cleanTitle.slice(0, 80) : null,
+        document_type: null,
+        seed_text: null,
       });
-      setNotice({ kind: "ok", text: "需求已确认，开始收集素材。" });
+      const matTitle = (cleanTitle || "带入来源").slice(0, 180);
+      const mat = await shell.materialCreate({
+        title: matTitle,
+        content,
+        material_type: "工作事实",
+        source_type: "user",
+        source_quote: content.slice(0, 2000),
+        source_location: "带入写作来源",
+        event_date: new Date().toISOString().slice(0, 10),
+        tags: ["带入来源"],
+      });
+      await shell.materialReview(mat.material_id, "confirm", "带入写作一键入本稿");
+      await shell.writingSelectMaterials({
+        writing_id: created.writing_id,
+        adopt_material_ids: [mat.material_id],
+      });
+      setTasks((previous) => [
+        created,
+        ...previous.filter((item) => item.writing_id !== created.writing_id),
+      ]);
+      setDrawer(null);
+      setEntryOpen(false);
+      setWritingId(created.writing_id);
+      setTask(created);
+      writeActiveId(created.writing_id);
+      setAssistantCollapsed(false);
+      setAssistantSelection(null);
+      setAssistantSelectionRange(null);
       bump();
+      setNotice({
+        kind: "ok",
+        text: `已创建新稿并将「${matTitle}」加入本稿来源，可在右侧直接让 AI 基于来源起稿。`,
+      });
     } catch (error) {
-      setNotice({ kind: "err", text: errText(error) });
+      setNotice({ kind: "err", text: "带入写作失败：" + errText(error) });
+    } finally {
+      setQuickBusy(false);
     }
   }
 
   function useThreadForWriting(thread: SceneThread) {
-    // 首行「来源：对话《标题》」是前端最小可行的双向关联标记（不新增后端字段）：
-    // 它会随需求解析进入 requirements，写作页据此显示来源，也能在任务文件里回查。
-    setPrefillRequirement(threadSourceText(thread));
-    setDrawer({ kind: "library", tab: "tasks" });
+    void startDraftWithSource(threadSourceText(thread), thread.title || undefined);
   }
 
-  function useSourceText(text: string) {
-    setPrefillRequirement(text);
-    setDrawer({ kind: "library", tab: "tasks" });
+  function useSourceText(text: string, title?: string) {
+    void startDraftWithSource(text, title);
   }
 
-  const selectedPackCount = task
-    ? task.selected_material_ids.length + task.selected_knowledge_ids.length
-    : 0;
-
-  type NextStep = { title: string; detail: string; label: string; run: () => void };
-  let nextStep: NextStep = {
-    title: "材料写作",
-    detail: "选择一份稿件继续，或从一段写作需求开始。",
-    label: "所有稿件",
-    run: () => openLibrary("tasks"),
-  };
-  if (task) {
-    switch (task.status) {
-      case "需求待整理":
-        nextStep = {
-          title: "需求待整理",
-          detail: "先核对左侧文档简报；可先写前思考理清思路，再确认需求进入素材收集。",
-          label: "确认需求，开始收集素材",
-          run: () => void confirmDemand(),
-        };
-        break;
-      case "素材收集中":
-        nextStep = selectedPackCount > 0
-          ? {
-              title: "素材收集中",
-              detail: "素材包已就绪；也可以继续联网检索或采纳候选，再生成大纲。",
-              label: "生成大纲",
-              run: () => setDrawer({ kind: "outline" }),
-            }
-          : {
-              title: "素材收集中",
-              detail: "在素材收集里联网检索、采纳候选，或先确认素材。",
-              label: "收集素材",
-              run: () => setDrawer({ kind: "collect" }),
-            };
-        break;
-      case "大纲待确认":
-        nextStep = {
-          title: "大纲待确认",
-          detail: "生成或修改大纲，确认后进入写作。",
-          label: "编辑大纲",
-          run: () => setDrawer({ kind: "outline" }),
-        };
-        break;
-      case "写作中":
-        nextStep = {
-          title: "写作中",
-          detail: "逐章生成或编辑正文。",
-          label: "编辑本章",
-          run: () => setDrawer({ kind: "section", sectionNo: activeSectionNo ?? 1 }),
-        };
-        break;
-      case "待核验":
-        nextStep = {
-          title: "待核验",
-          detail: "核验事实与引用，处理冲突后再提交审阅。",
-          label: "开始核验",
-          run: () => setDrawer({ kind: "factcheck" }),
-        };
-        break;
-      case "待审核":
-        nextStep = {
-          title: "待审核",
-          detail: "审阅建议并定稿。",
-          label: "打开审阅",
-          run: () => setDrawer({ kind: "review" }),
-        };
-        break;
-      case "已定稿":
-        nextStep = {
-          title: "已定稿",
-          detail: "导出 Word、PDF、Markdown 或公众号 HTML。",
-          label: "导出",
-          run: () => setDrawer({ kind: "archive" }),
-        };
-        break;
-      case "已归档":
-        nextStep = {
-          title: "已归档",
-          detail: "这份材料已归档，可查看成果或复制为新稿。",
-          label: "查看成果",
-          run: () => setDrawer({ kind: "archive" }),
-        };
-        break;
-      case "已取消":
-        nextStep = {
-          title: "已取消",
-          detail: "这份任务已取消。",
-          label: "查看任务",
-          run: () => openLibrary("tasks"),
-        };
-        break;
-      default:
-        break;
+  /** 为尚未初始化大纲的旧稿件一键展开单章空白画布。 */
+  async function ensureBlankCanvasOutline() {
+    if (!task) return;
+    try {
+      let status: WritingTaskStatus = task.status;
+      if (status === "需求待整理") {
+        await shell.writingStatusTransition({
+          writing_id: task.writing_id,
+          to: "素材收集中",
+          reason: "展开空白画布",
+        });
+        status = "素材收集中";
+      }
+      if (status === "素材收集中") {
+        await shell.writingStatusTransition({
+          writing_id: task.writing_id,
+          to: "大纲待确认",
+          reason: "展开空白画布",
+        });
+      }
+      await shell.writingOutlineConfirm({
+        writing_id: task.writing_id,
+        outline: {
+          title: task.title || "未命名文稿",
+          writing_purpose: task.writing_purpose || task.title || "自由写作",
+          core_points: [],
+          sections: [
+            {
+              no: 1,
+              heading: "正文",
+              sub_headings: [],
+              focus: "正文",
+              material_ids: [],
+              knowledge_ids: [],
+              inherit_materials: true,
+              expected_words: 1500,
+            },
+          ],
+        },
+        note: "展开空白画布",
+      });
+      bump();
+      setNotice({ kind: "ok", text: "已展开空白画布，可直接开始写作。" });
+    } catch (error) {
+      setNotice({ kind: "err", text: "展开空白画布失败：" + errText(error) });
     }
+  }
+
+  function askAssistantGenerateSection(sectionNo: number) {
+    selectCanvasSection(sectionNo);
+    setAssistantCollapsed(false);
+    const sec = outline?.outline.sections.find((s) => s.no === sectionNo);
+    const multi = (outline?.outline.sections.length ?? 0) > 1;
+    const prompt =
+      multi && sec
+        ? `请结合本稿已选来源与上下文，直接撰写第 ${sectionNo} 章「${sec.heading}」的正文内容。`
+        : "请结合本稿已选来源与上下文，直接开始撰写正文初稿。";
+    setSeedPrompt({ text: prompt, nonce: Date.now() });
   }
 
   function renderDrawer() {
@@ -1726,12 +1434,13 @@ export function WritingDesk({
         <LibraryDrawer
           tab={drawer.tab}
           onTab={(tab) => setDrawer({ kind: "library", tab })}
-          onClose={() => {
-            setPrefillRequirement("");
-            setDrawer(null);
-          }}
+          onClose={() => setDrawer(null)}
           task={task}
+          tasks={tasks}
+          tasksLoading={listLoading}
           onOpenTask={selectTask}
+          onNewDraft={() => void quickStart(null)}
+          onDeleteTask={(item) => setDeleteTarget(item)}
           artifacts={artifacts}
           artifactsLoaded={artifactsLoaded}
           artifactsError={artifactsError}
@@ -1745,10 +1454,7 @@ export function WritingDesk({
           onOpenThread={onOpenThread}
           onNewThread={onNewThread}
           onNavigateHome={onNavigateHome}
-          initialRequirement={prefillRequirement}
           onUseForWriting={useThreadForWriting}
-          onOpenOutline={() => setDrawer({ kind: "outline" })}
-          onOpenSection={() => setDrawer({ kind: "section", sectionNo: activeSectionNo ?? 1 })}
         />
       );
     }
@@ -1766,171 +1472,6 @@ export function WritingDesk({
     if (!task) return null;
     const close = () => setDrawer(null);
     switch (drawer.kind) {
-      case "think":
-        return (
-          <Drawer title="写前思考" onClose={close} narrow>
-            <WritingThinkPanel
-              writingId={task.writing_id}
-              onAdopted={() => bump()}
-              onOpenOutline={() => setDrawer({ kind: "outline" })}
-            />
-          </Drawer>
-        );
-      case "outline":
-        return (
-          <Drawer title="编辑大纲" onClose={close}>
-            <WritingOutlineEditor
-              writingId={task.writing_id}
-              onOutlineConfirmed={() => {
-                bump();
-                close();
-              }}
-            />
-          </Drawer>
-        );
-      case "section":
-        return (
-          <Drawer title={`编辑本章 · 第 ${drawer.sectionNo} 章`} onClose={close}>
-            <WritingSectionEditor
-              writingId={task.writing_id}
-              initialSectionNo={drawer.sectionNo}
-              onSectionConfirmed={() => {
-                bump();
-                close();
-              }}
-            />
-          </Drawer>
-        );
-      case "collect":
-        return (
-          <Drawer title="素材收集" onClose={close}>
-            <WritingCollectPanel
-              writingId={task.writing_id}
-              canNext={task.status === "素材收集中" || task.status === "大纲待确认"}
-              nextHint={task.status === "需求待整理" ? "先确认需求，再生成大纲。" : undefined}
-              searchTopic={[task.topic, task.title].find((value) => value.trim().length > 0) ?? ""}
-              onSelected={() => bump()}
-              onNext={() => setDrawer({ kind: "outline" })}
-              onOpenMaterials={() => setDrawer({ kind: "materials" })}
-            />
-          </Drawer>
-        );
-      case "materials":
-        return (
-          <Drawer title="素材库" onClose={close}>
-            <WritingMaterialBasket />
-          </Drawer>
-        );
-      case "brief":
-        return (
-          <Drawer title="文档简报" onClose={close}>
-            <WritingBriefPanel
-              task={task}
-              onSaved={bump}
-              onOpenCollect={() => setDrawer({ kind: "collect" })}
-              onOpenOutline={() => setDrawer({ kind: "outline" })}
-              onOpenStyle={() => setDrawer({ kind: "style" })}
-            />
-          </Drawer>
-        );
-      case "style":
-        return (
-          <Drawer title="风格设置" onClose={close}>
-            <WritingStylePanel initialType={task.document_type} />
-          </Drawer>
-        );
-      case "context":
-        return (
-          <Drawer title="本章资料" onClose={close}>
-            <div className="flex min-h-0 flex-col">
-              <div className="wd-context-tabs" role="tablist" aria-label="章节上下文">
-                {(["materials", "factcheck", "versions"] as const).map((tab) => (
-                  <button
-                    key={tab}
-                    type="button"
-                    role="tab"
-                    aria-selected={contextTab === tab}
-                    className={"wd-context-tab " + (contextTab === tab ? "active" : "")}
-                    onClick={() => setContextTab(tab)}
-                    data-writing-context-tab={tab}
-                  >
-                    {tab === "materials" ? "资料" : tab === "factcheck" ? "核验" : "版本"}
-                  </button>
-                ))}
-              </div>
-              <div className="wd-context-body">
-                {contextTab === "materials" ? (
-                  <>
-                    <div className="flex items-center gap-2 text-[11.5px] text-[color:var(--od-neu-ink-3)]">
-                      <span>素材 {task.selected_material_ids.length} · 知识 {task.selected_knowledge_ids.length}</span>
-                      <button type="button" className="ml-auto text-[color:var(--od-neu-accent-ink)]" onClick={() => setDrawer({ kind: "collect" })}>
-                        管理
-                      </button>
-                    </div>
-                    <div className="wd-context-card">
-                      <div className="label">本章映射</div>
-                      <div className="value">
-                        {activeSection ? "第 " + activeSection.no + " 章 · " + activeSection.heading : "尚未选择章节"}
-                      </div>
-                      <div className="note">
-                        {activeSection
-                          ? "大纲映射 " + activeSection.material_ids.length + " 条素材 · " + activeSection.knowledge_ids.length + " 条知识"
-                          : "大纲确认后，这里显示本章用的素材与知识。"}
-                      </div>
-                    </div>
-                    <div className="wd-context-card">
-                      <div className="label">章节进度</div>
-                      <div className="value">
-                        {confirmedCount} / {outline?.outline.sections.length ?? "—"} 章已确认
-                      </div>
-                      <div className="note">本章已写 {activeWords} 字 · 全文进度 {progress}%</div>
-                    </div>
-                    <div className="wd-context-card">
-                      <div className="label">文档简报</div>
-                      <div className="value">{task.document_type} · {task.writing_period || "未注周期"}</div>
-                      <div className="note">受众 {task.audience || "—"} · 目的 {task.writing_purpose || "—"}</div>
-                    </div>
-                    <button type="button" className="wr-ghost-button mt-3 w-full" onClick={() => setDrawer({ kind: "materials" })}>
-                      打开素材库
-                    </button>
-                  </>
-                ) : contextTab === "factcheck" ? (
-                  <>
-                    <div className="wd-context-card">
-                      <div className="label">事实核验</div>
-                      <div className="value">本章与全文引用</div>
-                      <div className="note">核验结论在独立面板里逐条处理。冲突左右并列，不自动合并。</div>
-                    </div>
-                    <button type="button" className="wr-primary-button mt-3 w-full" onClick={() => setDrawer({ kind: "factcheck" })}>
-                      打开核验
-                    </button>
-                  </>
-                ) : (
-                  <>
-                    <div className="wd-context-card">
-                      <div className="label">当前版本</div>
-                      <div className="value">{currentVersion ? "第 " + currentVersion.version + " 版" : "—"}</div>
-                      <div className="note">{currentVersion ? shortTime(currentVersion.at) : "还没有版本记录。"}</div>
-                    </div>
-                    <button type="button" className="wr-ghost-button mt-3 w-full" onClick={() => setDrawer({ kind: "versions" })}>
-                      打开版本
-                    </button>
-                  </>
-                )}
-              </div>
-              <div className="wd-context-foot">
-                <span>{currentVersion ? "第 " + currentVersion.version + " 版" : "—"}</span>
-                <span className="ml-auto">{shortTime(task.updated_at)} 保存</span>
-              </div>
-            </div>
-          </Drawer>
-        );
-      case "factcheck":
-        return (
-          <Drawer title="事实核验" onClose={close}>
-            <WritingFactCheckPanel writingId={task.writing_id} onReviewReady={submitForReview} />
-          </Drawer>
-        );
       case "versions":
         return (
           <Drawer title="版本" onClose={close}>
@@ -1939,16 +1480,6 @@ export function WritingDesk({
               status={task.status}
               onRestored={() => bump()}
               onFinalize={finalizeTask}
-            />
-          </Drawer>
-        );
-      case "review":
-        return (
-          <Drawer title="十维审阅" onClose={close}>
-            <WritingReviewPanel
-              writingId={task.writing_id}
-              onApplied={() => bump()}
-              onOpenVersions={() => setDrawer({ kind: "versions" })}
             />
           </Drawer>
         );
@@ -1970,14 +1501,6 @@ export function WritingDesk({
                 status={task.status}
                 onArchived={() => bump()}
               />
-              <button
-                type="button"
-                className="wr-ghost-button"
-                onClick={() => setDrawer({ kind: "style" })}
-                data-writing-style-open=""
-              >
-                风格设置
-              </button>
             </div>
           </Drawer>
         );
@@ -1990,7 +1513,7 @@ export function WritingDesk({
     <ConfirmDialog
       open={deleteTarget !== null}
       title="删除这份稿件？"
-      description={deleteTarget ? "「" + deleteTarget.title + "」会移入写作回收目录（work/.trash/写作/），原文件内容保留，可手动找回。" : ""}
+      description={deleteTarget ? "「" + deleteTarget.title + "」会移入本地回收站，原文件内容保留，不会立即丢失。" : ""}
       confirmLabel={deleteBusy ? "正在删除…" : "删除"}
       onConfirm={() => { if (deleteTarget) void deleteWriting(deleteTarget); }}
       onCancel={() => setDeleteTarget(null)}
@@ -2005,7 +1528,7 @@ export function WritingDesk({
       <WritingSubmitSettingsContext.Provider value={submitSettings}>
       <div className="wd-page wd-canvas-page" data-writing-desk="" data-writing-board="">
         <header className="wd-canvas-top" data-writing-desk-head="">
-          <div className="wd-canvas-back-static">材料写作</div>
+          <div className="wd-canvas-back-static">文案写作</div>
           <div className="wd-canvas-title-static">开始写作</div>
           <div className="wd-canvas-top-actions">
             <button type="button" className="wr-ghost-button" onClick={() => openLibrary("tasks")}>
@@ -2087,16 +1610,6 @@ export function WritingDesk({
                 空白纸直接写
               </button>
             </div>
-            <div className="wd-study-mode">
-              <span>轻写作模式 · 随笔 / 心得 / 复盘</span>
-              <button
-                type="button"
-                onClick={() => openLibrary("tasks")}
-                data-writing-formal-entry=""
-              >
-                切换到严肃材料模式
-              </button>
-            </div>
           </div>
 
           {listError ? (
@@ -2128,14 +1641,14 @@ export function WritingDesk({
                           <span className="wd-shelf-meta">
                             {preview?.words ? preview.words + " 字 · " : ""}
                             {relativeTime(item.updated_at)}
-                            {item.quick_start ? null : " · " + item.status}
+                            {item.status === "已定稿" || item.status === "已归档" ? " · " + item.status : null}
                           </span>
                         </button>
                         <button
                           type="button"
                           className="wd-shelf-delete"
                           aria-label={"删除 " + item.title}
-                          data-hover-hint="移入写作回收目录（work/.trash/写作/），可手动找回"
+                          data-hover-hint="删除后移入本地回收站，原文件不会立即丢失"
                           onClick={() => setDeleteTarget(item)}
                         >
                           <Icon name="trash" className="w-3.5 h-3.5" />
@@ -2156,7 +1669,7 @@ export function WritingDesk({
     );
   }
 
-  const showFallbackPaper = draftState === "missing" && outline !== null && !earlyStage;
+  const showFallbackPaper = draftState === "missing" && outline !== null;
 
   const writingModelHeader = (
     <div className="pb-2" data-writing-model-scopes="">
@@ -2195,14 +1708,14 @@ export function WritingDesk({
               ? defaultRoute.provider + " / " + defaultRoute.model
               : "尚未读取默认路由"}
           </span>
-          {onNavigateHome ? (
+          {(onOpenSettings ?? onNavigateHome) ? (
             <button
               type="button"
-              onClick={() => onNavigateHome()}
+              onClick={() => (onOpenSettings ?? onNavigateHome)()}
               className="shrink-0 rounded-md bg-primary/10 px-2 py-1 text-[10.5px] text-primary"
               data-writing-model-default-home=""
             >
-              去首页设置
+              去设置
             </button>
           ) : null}
         </div>
@@ -2255,7 +1768,7 @@ export function WritingDesk({
         catalog={modelCatalog}
         engineProfile={engineProfile}
         effort={scopeEffort}
-        busy={modelPreferenceBusy || selectionSeconds !== null || assistantBusy || reviewBusy}
+        busy={modelPreferenceBusy || selectionSeconds !== null || assistantBusy}
         loading={modelRoutes.length === 0 && !modelCatalog}
         dropUp={dropUp}
         panelWidth={304}
@@ -2281,30 +1794,17 @@ export function WritingDesk({
           type="button"
           className="wd-canvas-back"
           onClick={() => {
-            if (writingMode === "light") {
-              void flushDraft();
-              setEntryOpen(true);
-              return;
-            }
-            openLibrary("tasks");
+            void flushDraft();
+            setEntryOpen(true);
           }}
         >
-          {writingMode === "light" ? "← 作品" : "← 稿件库"}
+          ← 作品
         </button>
-        {writingMode === "formal" && sourceThreadTitle ? (
-          <span
-            className="wd-canvas-source-note"
-            data-writing-source-thread={sourceThreadTitle}
-            title={"需求首行记录了来源：对话《" + sourceThreadTitle + "》"}
-          >
-            来自对话《{sourceThreadTitle}》
-          </span>
-        ) : null}
         <input
           className="wd-canvas-title"
           value={titleDraft}
           aria-label="稿件标题"
-          disabled={task.status === "已归档" || task.status === "已取消" || viewMode === "review"}
+          disabled={task.status === "已归档" || task.status === "已取消"}
           onChange={(event) => setTitleDraft(event.target.value)}
           onBlur={() => void saveTitle()}
           onKeyDown={(event) => {
@@ -2312,114 +1812,13 @@ export function WritingDesk({
           }}
         />
         <div className="wd-canvas-top-actions">
-          {writingMode === "light" ? (
-            <>
-              <span
-                className={"wd-canvas-save is-" + saveState.kind}
-                title={saveState.kind === "error" ? saveState.message : undefined}
-                data-writing-save-state={saveState.kind}
-              >
-                {saveLabel(saveState)}
-              </span>
-              {task.status === "已定稿" ? (
-                <button
-                  type="button"
-                  className="wd-canvas-quiet-btn"
-                  onClick={() => void reopenFinalizedForEdit()}
-                  data-writing-reopen-edit=""
-                >
-                  重新编辑
-                </button>
-              ) : null}
-              <button
-                type="button"
-                className="wd-canvas-quiet-btn"
-                onClick={() => {
-                  if (task.status === "已定稿" || task.status === "已归档") {
-                    setDrawer({ kind: "archive" });
-                  } else {
-                    setFinishExportOpen(true);
-                  }
-                }}
-                data-writing-export=""
-              >
-                导出
-              </button>
-            </>
-          ) : (
-            <>
-          <div className="wd-mode-switch" role="tablist" aria-label="写作与审校">
-            {(
-              [
-                ["write", "写作"],
-                ["review", "审校"],
-              ] as const
-            ).map(([key, label]) => (
-              <button
-                key={key}
-                type="button"
-                role="tab"
-                className={"wd-mode-switch-btn" + (viewMode === key ? " is-active" : "")}
-                aria-selected={viewMode === key}
-                onClick={() => void switchWritingMode(key)}
-                data-writing-mode={key}
-              >
-                {label}
-              </button>
-            ))}
-          </div>
-          {modelChip(false)}
-          <div className="wd-canvas-menu-anchor">
-            <button
-              type="button"
-              className="wd-canvas-stage"
-              title={`写作阶段：${stage.label} · ${task.status} · ${task.document_type}`}
-              onClick={() => setStageMenuOpen((value) => !value)}
-              aria-expanded={stageMenuOpen}
-              data-writing-stage={stage.label}
-            >
-              <span className="wd-canvas-stage-dot" aria-hidden="true" />
-              <span className="wd-canvas-stage-label">{stage.label}</span>
-            </button>
-            {stageMenuOpen ? (
-              <>
-                <button
-                  type="button"
-                  className="fixed inset-0 z-30 cursor-default"
-                  aria-label="关闭阶段菜单"
-                  onClick={() => setStageMenuOpen(false)}
-                />
-                <div className="wd-canvas-stage-menu" data-writing-steps="" role="group" aria-label="写作流程">
-                  {FLOW_STEPS.map((item, index) => {
-                    const number = index + 1;
-                    const current = number === stepNo;
-                    const reachable = number <= stepNo || (task.status === "待审核" && number === 6);
-                    return (
-                      <button
-                        key={item.label}
-                        type="button"
-                        className={
-                          "wd-step-chip " +
-                          (number < stepNo ? "done " : "") +
-                          (current ? "current" : "")
-                        }
-                        onClick={() => {
-                          setStageMenuOpen(false);
-                          void goToStep(number);
-                        }}
-                        disabled={!reachable || (readOnly && number !== 1 && number !== 6)}
-                        aria-current={current ? "step" : undefined}
-                        data-writing-step={number}
-                      >
-                        {item.label}
-                      </button>
-                    );
-                  })}
-                  <p className="wd-canvas-stage-note">完整状态：{task.status}</p>
-                </div>
-              </>
-            ) : null}
-          </div>
+          <span
+            className={"wd-canvas-save is-" + saveState.kind}
+            title={saveState.kind === "error" ? saveState.message : undefined}
+            data-writing-save-state={saveState.kind}
+          >
+            {saveLabel(saveState)}
+          </span>
           {task.status === "已定稿" ? (
             <button
               type="button"
@@ -2440,16 +1839,10 @@ export function WritingDesk({
                 setFinishExportOpen(true);
               }
             }}
-            data-writing-direct-finalize=""
+            data-writing-export=""
           >
-            {task.status === "已定稿" || task.status === "已归档"
-              ? "导出"
-              : viewMode === "review"
-                ? "跳过审校，直接定稿"
-                : "直接定稿"}
+            导出
           </button>
-            </>
-          )}
           <button
             type="button"
             className="wd-canvas-focus-btn"
@@ -2479,95 +1872,50 @@ export function WritingDesk({
                   onClick={() => setMoreOpen(false)}
                 />
                 <div className="wd-canvas-more-menu">
-                  {writingMode === "light" ? (
-                    <>
-                      <div className="wd-canvas-more-group">
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setMoreOpen(false);
-                            void flushDraft();
-                            setDrawer({ kind: "archive" });
-                          }}
-                        >
-                          导出归档
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setMoreOpen(false);
-                            setDrawer({ kind: "versions" });
-                          }}
-                        >
-                          版本
-                        </button>
-                      </div>
-                      <div className="wd-canvas-more-sep" aria-hidden="true" />
-                      <div className="wd-canvas-more-group">
-                        <button type="button" onClick={toggleWritingMode} data-writing-mode-toggle="light">
-                          切换到严肃材料
-                        </button>
-                      </div>
-                      <div className="wd-canvas-more-sep" aria-hidden="true" />
-                      <div className="wd-canvas-more-group">
-                        <button
-                          type="button"
-                          className="wd-canvas-more-danger"
-                          data-writing-delete=""
-                          onClick={() => {
-                            setMoreOpen(false);
-                            setDeleteTarget(task);
-                          }}
-                        >
-                          删除这篇稿件…
-                        </button>
-                      </div>
-                    </>
-                  ) : (
-                    <>
-                      {MORE_MENU_GROUPS.map((group, groupIndex) => (
-                        <div className="wd-canvas-more-group" key={groupIndex}>
-                          {groupIndex > 0 ? (
-                            <div className="wd-canvas-more-sep" aria-hidden="true" />
-                          ) : null}
-                          {group.map(([kind, label]) => (
-                            <button
-                              key={kind}
-                              type="button"
-                              onClick={() => {
-                                setMoreOpen(false);
-                                if (kind === "archive") void flushDraft();
-                                setDrawer({ kind });
-                              }}
-                              data-writing-context={kind === "context" ? "" : undefined}
-                            >
-                              {label}
-                            </button>
-                          ))}
-                        </div>
-                      ))}
-                      <div className="wd-canvas-more-sep" aria-hidden="true" />
-                      <div className="wd-canvas-more-group">
-                        <button type="button" onClick={toggleWritingMode} data-writing-mode-toggle="formal">
-                          切换到轻写作
-                        </button>
-                      </div>
-                      <div className="wd-canvas-more-sep" aria-hidden="true" />
-                      <div className="wd-canvas-more-group">
-                        <button
-                          type="button"
-                          className="wd-canvas-more-danger"
-                          data-writing-delete=""
-                          onClick={() => {
-                            setMoreOpen(false);
-                            setDeleteTarget(task);
-                          }}
-                        >
-                          删除这篇稿件…
-                        </button>
-                      </div>
-                    </>
-                  )}
+                  <div className="wd-canvas-more-group">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setMoreOpen(false);
+                        openLibrary("tasks");
+                      }}
+                    >
+                      所有稿件
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setMoreOpen(false);
+                        void flushDraft();
+                        setDrawer({ kind: "archive" });
+                      }}
+                    >
+                      导出归档
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setMoreOpen(false);
+                        setDrawer({ kind: "versions" });
+                      }}
+                    >
+                      历史版本
+                    </button>
+                  </div>
+                  <div className="wd-canvas-more-sep" aria-hidden="true" />
+                  <div className="wd-canvas-more-group">
+                    <button
+                      type="button"
+                      className="wd-canvas-more-danger"
+                      data-writing-delete=""
+                      onClick={() => {
+                        setMoreOpen(false);
+                        setDeleteTarget(task);
+                      }}
+                    >
+                      删除这篇稿件…
+                    </button>
+                  </div>
                 </div>
               </>
             ) : null}
@@ -2591,82 +1939,18 @@ export function WritingDesk({
 
       <div
         className={
-          "wd-canvas-shell" +
+          "wd-canvas-shell is-writing-light is-outline-collapsed" +
           (focusMode ? " is-focus" : "") +
-          (writingMode === "light" ? " is-writing-light" : "") +
-          (outlineCollapsed ? " is-outline-collapsed" : "") +
-          (viewMode !== "review" && assistantCollapsed ? " is-assistant-collapsed" : "")
+          (assistantCollapsed ? " is-assistant-collapsed" : "")
         }
       >
-        {!focusMode && writingMode === "formal" ? (
-          <OutlineRail
-            outline={outline}
-            sectionStates={sectionStates}
-            draft={draftSections}
-            activeSectionNo={activeSectionNo}
-            collapsed={outlineCollapsed}
-            onToggle={() => setOutlineCollapsed((value) => !value)}
-            onSelect={selectCanvasSection}
-            onOpenVersions={() => setDrawer({ kind: "versions" })}
-            onOpenOutline={() => setDrawer({ kind: "outline" })}
-          />
-        ) : null}
-
         <main className="wd-canvas-main" aria-label="正文">
-          {earlyStage && writingMode === "formal" ? (
-            <section className="wd-canvas-actionbar" data-writing-actionbar="">
-              <span className="wd-canvas-actionbar-status">{task.status}</span>
-              <span className="wd-canvas-actionbar-hint">{nextStep.detail}</span>
-              <div className="wd-canvas-actionbar-actions">
-                {task.status === "需求待整理" ? (
-                  <button
-                    type="button"
-                    className="wr-ghost-button"
-                    onClick={() => setDrawer({ kind: "think" })}
-                    data-writing-think-open=""
-                    title="可选：先让 AI 帮你理清思路，再确认需求"
-                  >
-                    写前思考
-                  </button>
-                ) : null}
-                <button type="button" className="wr-primary-button" onClick={nextStep.run}>
-                  {nextStep.label}
-                </button>
-                {task.status === "素材收集中" || task.status === "大纲待确认" ? (
-                  <button
-                    type="button"
-                    className="wr-ghost-button"
-                    onClick={() => setDrawer({ kind: "think" })}
-                    data-writing-think-open=""
-                  >
-                    写前思考
-                  </button>
-                ) : null}
-              </div>
-            </section>
-          ) : null}
-
-          {earlyStage && writingMode === "formal" ? (
-            <div className="wd-canvas-early-note" data-writing-early="">
-              <p>正文画布会在确认大纲后出现。当前先完成「{stepInfo?.label ?? "开始"}」这一步。</p>
-              <span>
-                素材与知识 {selectedPackCount} 条
-                {activeWords > 0 ? " · 本章 " + activeWords + " 字" : ""}
-              </span>
-            </div>
-          ) : showFallbackPaper ? (
+          {showFallbackPaper ? (
             <div className="wd-canvas-fallback" data-writing-canvas-fallback="">
               <div className="wd-canvas-fallback-note">
-                画布需要新宿主，当前显示只读纸面。草稿保存与专注编辑在升级宿主后可用。
+                当前运行环境未加载草稿保存接口，以下显示只读正文。
               </div>
               <article className="wd-paper" data-writing-paper="">
-                {writingMode === "light" ? null : (
-                  <>
-                    <h1>{titleDraft.trim() || task.title}</h1>
-                    <div className="sub">{task.writing_period || task.document_type}</div>
-                    <div className="rule" />
-                  </>
-                )}
                 {outline?.outline.sections.map((section) => {
                   const state = sectionStates[section.no];
                   const active = section.no === activeSectionNo;
@@ -2706,22 +1990,22 @@ export function WritingDesk({
               subtitle={task.writing_period || task.document_type}
               outline={outline}
               sectionStates={sectionStates}
-              draft={viewMode === "review" ? {} : draftSections}
+              draft={draftSections}
               draftAvailable={draftState === "ready"}
               sectionsLoading={sectionsLoading}
-              readOnly={readOnly || viewMode === "review"}
+              readOnly={readOnly}
               focusMode={focusMode}
-              reviewMode={viewMode === "review"}
-              locateTarget={locateTarget}
+              reviewMode={false}
+              locateTarget={null}
               activeSectionNo={activeSectionNo}
               saveState={saveState}
               conflict={draftConflict}
-              minimal={writingMode === "light"}
+              minimal={true}
               onSelectSection={selectCanvasSection}
               onChange={handleDraftChange}
               onFlush={() => void flushDraft()}
-              onOpenSection={(sectionNo) => setDrawer({ kind: "section", sectionNo })}
-              onOpenOutline={() => setDrawer({ kind: "outline" })}
+              onOpenSection={(sectionNo) => askAssistantGenerateSection(sectionNo)}
+              onOpenOutline={() => void ensureBlankCanvasOutline()}
               onReloadDraft={() => void reloadDraft()}
               onCopyDraft={() => void copyDraftContent()}
               onTypewriter={typewriterScroll}
@@ -2753,48 +2037,31 @@ export function WritingDesk({
         </main>
 
         {!focusMode ? (
-          viewMode === "review" && writingMode === "formal" ? (
-            <WritingReviewWorkspace
-              writingId={task.writing_id}
-              status={task.status}
-              onLocate={locateReviewIssue}
-              onApplied={(result: WritingReviewApplied) => dropDraftSection(result.section_no)}
-              onRestored={resetDraftCache}
-              onOpenVersions={() => setDrawer({ kind: "versions" })}
-              onNotice={(kind, text) => setNotice({ kind, text })}
-              onBusyChange={setReviewBusy}
-            />
-          ) : (
-            <WritingAssistantRail
-              writingId={task.writing_id}
-              sectionNo={activeSectionNo}
-              sectionHeading={activeSection?.heading ?? null}
-              sectionContent={activeSectionNo ? sectionText(activeSectionNo) : ""}
-              selectionText={assistantSelection ?? canvasSelection}
-              selectionRange={assistantSelectionRange ?? canvasSelectionRange}
-              collapsed={assistantCollapsed}
-              writingMode={writingMode}
-              onToggle={() => setAssistantCollapsed((value) => !value)}
-              focusSignal={assistantFocusTick}
-              seedPrompt={seedPrompt}
-              onSeedConsumed={() => setSeedPrompt(null)}
-              researchSignal={assistantResearchTick}
-              onApplySection={applyAssistantSection}
-              readSectionText={(sectionNo) => sectionText(sectionNo)}
-              onApplySectionRange={(sectionNo, start, end, original, replacement) =>
-                replaceInDraft(sectionNo, original, replacement, start, end)
-              }
-              onApplySectionText={(sectionNo, original, replacement) =>
-                replaceInDraft(sectionNo, original, replacement)
-              }
-              onOpenOutline={() => setDrawer({ kind: "outline" })}
-              onOpenReview={() => setDrawer({ kind: "review" })}
-              onOpenReviewMode={() => void switchWritingMode("review")}
-              onNotice={(kind, text) => setNotice({ kind, text })}
-              onRefreshWriting={bump}
-              onBusyChange={setAssistantBusy}
-            />
-          )
+          <WritingAssistantRail
+            writingId={task.writing_id}
+            sectionNo={activeSectionNo}
+            sectionHeading={activeSection?.heading ?? null}
+            sectionContent={activeSectionNo ? sectionText(activeSectionNo) : ""}
+            selectionText={assistantSelection ?? canvasSelection}
+            selectionRange={assistantSelectionRange ?? canvasSelectionRange}
+            collapsed={assistantCollapsed}
+            onToggle={() => setAssistantCollapsed((value) => !value)}
+            focusSignal={assistantFocusTick}
+            seedPrompt={seedPrompt}
+            onSeedConsumed={() => setSeedPrompt(null)}
+            researchSignal={assistantResearchTick}
+            onApplySection={applyAssistantSection}
+            readSectionText={(sectionNo) => sectionText(sectionNo)}
+            onApplySectionRange={(sectionNo, start, end, original, replacement) =>
+              replaceInDraft(sectionNo, original, replacement, start, end)
+            }
+            onApplySectionText={(sectionNo, original, replacement) =>
+              replaceInDraft(sectionNo, original, replacement)
+            }
+            onNotice={(kind, text) => setNotice({ kind, text })}
+            onRefreshWriting={bump}
+            onBusyChange={setAssistantBusy}
+          />
         ) : null}
       </div>
 
@@ -2852,13 +2119,8 @@ export function WritingDesk({
 
       <CanvasStatusBar
         words={wordCount}
-        saveState={saveState}
-        activeLabel={activeSectionLabel}
         focusMode={focusMode}
-        currentVersion={currentVersion?.version ?? outline?.version ?? null}
-        mode={writingMode}
-        onToggleMode={toggleWritingMode}
-        modelSlot={writingMode === "light" ? modelChip(true) : null}
+        modelSlot={modelChip(true)}
         reading={readingMinutes(wordCount)}
       />
 
@@ -2866,9 +2128,9 @@ export function WritingDesk({
 
       <ConfirmDialog
         open={finishExportOpen}
-        title="直接定稿并导出"
-        description="将直接提交当前草稿并定稿，跳过事实核验与 AI 审校，随后打开四格式导出面板。"
-        confirmLabel={finishing ? "正在定稿…" : "直接定稿并导出"}
+        title="完成定稿并导出"
+        description="将保存并定稿当前内容，随后打开多格式排版导出面板（定稿后仍可随时点「重新编辑」修改标题与正文）。"
+        confirmLabel={finishing ? "正在定稿…" : "定稿并导出"}
         onConfirm={() => void finishLightAndExport()}
         onCancel={() => setFinishExportOpen(false)}
         testId="writing-finish-export"

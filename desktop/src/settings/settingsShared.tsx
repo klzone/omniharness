@@ -342,8 +342,8 @@ export function MetaRow({ label, value, source }: { label: string; value: string
 /** 场景键 → 用户看得懂的名字；未知键原样显示，不猜。 */
 export function sceneLabel(key: string): string {
   // OD-ARCH-108：工作记录场景按流程拆了绑定，标签要让人看出是哪一条流程。
-  if (key === "weekly-note") return SCENES.weekly.label + " · 随手记";
-  if (key === "weekly-report") return SCENES.weekly.label + " · 周报";
+  if (key === "weekly-note") return SCENES.weekly.label + " · 记录";
+  if (key === "weekly-report") return SCENES.weekly.label + " · 周期复盘";
   if (key === "weekly" || key === "writing" || key === "project") {
     return SCENES[key].label;
   }

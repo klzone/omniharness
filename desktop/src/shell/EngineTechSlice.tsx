@@ -198,7 +198,7 @@ export function EngineTechSlice({
             </div>
             <p className="mt-3 text-[11px] leading-relaxed text-on-surface-variant">
               本页已移除自由文本提交，只读取引擎状态。需要跑合成链路，请使用验证脚本；
-              需要日常任务，请回到「本地数据分析」，其引擎步骤同样经过统一准入闸门。
+              日常任务请直接在首页对话中发起，同样经过统一准入闸门。
             </p>
 
             <dl className="mt-4 space-y-1.5 font-label-caps text-[11px]">

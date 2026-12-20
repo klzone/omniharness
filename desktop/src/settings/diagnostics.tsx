@@ -306,7 +306,7 @@ export function DiagnosticsPage({ s }: { s: SettingsPageState }) {
               />
             </ul>
           ) : (
-            <p className="hint">能力清单未读取；打开「方案与能力」或点上方「重新读取」。</p>
+            <p className="hint">能力清单未读取；打开「技能与插件」或点上方「重新读取」。</p>
           )}
         </div>
       </section>

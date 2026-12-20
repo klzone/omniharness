@@ -385,7 +385,7 @@ export function SchedulePage({ s }: { s: SettingsPageState }) {
         <details className="tech" open>
           <summary>心跳与规则提醒</summary>
           <p className="hint">
-            心跳仅在<strong>应用运行期间</strong>触发：纯本地规则扫描（逾期 / 超期任务），用来刷新提醒栏，不调模型、不写文件、不花 token。
+            心跳仅在<strong>应用运行期间</strong>触发：纯本地规则扫描（逾期 / 超期任务），用来汇总工作与待办提醒，不调模型、不写文件、不花 token。
           </p>
           {schedError ? <div className="alert">无法读取调度配置：{schedError}</div> : null}
           {cfg ? (
@@ -402,7 +402,7 @@ export function SchedulePage({ s }: { s: SettingsPageState }) {
                 <span>
                   <strong>启用心跳扫描</strong>
                   <br />
-                  到点刷新公告栏的规则提醒（拖延 / 超期）。纯本地计算，不花 token、不写文件。
+                  到点汇总待办的规则提醒（拖延 / 超期）。纯本地计算，不花 token、不写文件。
                 </span>
               </label>
 

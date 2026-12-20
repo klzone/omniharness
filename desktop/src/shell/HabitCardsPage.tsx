@@ -17,8 +17,6 @@ import {
   systemUtcOffsetMinutes,
 } from "../habitNotice";
 import { scopeLabel } from "../habitCardsView";
-import { HABIT_LAST_INJECTED_KEY } from "../habitInjection";
-import { buildMetrics, formatMetric, formatRejectionTop, formatViolationTrend } from "../metricsView";
 import { HabitDigestPanel } from "./HabitDigestPanel";
 
 const CARD = "wr-side-card";
@@ -39,7 +37,6 @@ function sourceLabel(sources: string[]): string {
  * 习惯页（OD-GROW-301 G5）：候选处理、生效卡与每日整理开关放在同一浮层。
  *
  * 不改应用路由结构：顶栏按钮或首页提醒打开本浮层；数据全部来自宿主命令。
- * 命中与违反次数宿主尚未提供读取命令，界面只显示最近出现时间，并如实标注 G11。
  */
 export function HabitCardsPage({ onClose }: { onClose: () => void }) {
   const [active, setActive] = useState<HabitCard[]>([]);
@@ -97,19 +94,11 @@ export function HabitCardsPage({ onClose }: { onClose: () => void }) {
   }, [routes]);
   const models =
     providers.find((provider) => provider.id === config?.provider)?.models ?? [];
-  const metrics = useMemo(() => buildMetrics({}), []);
   const curatorFlags = useMemo(() => {
     const map = new Map<string, { review_due: boolean; conflict: boolean }>();
     for (const item of curator?.items ?? []) map.set(item.card_id, item.flags);
     return map;
   }, [curator]);
-  const injectedRows = useMemo(() => {
-    try {
-      return (localStorage.getItem(HABIT_LAST_INJECTED_KEY) ?? "").split("\n").filter(Boolean).length;
-    } catch {
-      return 0;
-    }
-  }, [loading]);
 
   async function updateCard(id: string, action: "disable" | "archive" | "reuse") {
     setBusy(true);
@@ -186,7 +175,6 @@ export function HabitCardsPage({ onClose }: { onClose: () => void }) {
                   <h2 className="wr-side-title">生效卡</h2>
                   <span className="mono ml-auto text-[11px] text-outline">{active.length}</span>
                 </div>
-                <p className="mt-1 text-[10.5px] text-outline">命中与违反次数待 G11 接入统计读取。</p>
                 <div className="mt-3 flex flex-col gap-2">
                   {active.length === 0 ? (
                     <p className="wr-empty-state">还没有生效卡。接受候选后出现在这里。</p>
@@ -355,24 +343,6 @@ export function HabitCardsPage({ onClose }: { onClose: () => void }) {
             </div>
           </div>
 
-          {/* OD-GROW-301 G11：只读指标区；宿主未提供统计读取命令时如实显示缺失。 */}
-          <section className={CARD + " mt-4"} data-habit-metrics="">
-            <h2 className="wr-side-title">指标</h2>
-            <dl className="mt-2 grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-1 text-[10.5px]">
-              <dt className="text-outline">接受率</dt>
-              <dd className="text-on-surface">{formatMetric(metrics.acceptRate, "%")}</dd>
-              <dt className="text-outline">驳回原因 Top3</dt>
-              <dd className="text-on-surface">{formatRejectionTop(metrics.rejectionTop)}</dd>
-              <dt className="text-outline">违反趋势（最近 7 次）</dt>
-              <dd className="text-on-surface">{formatViolationTrend(metrics.violationTrend)}</dd>
-              <dt className="text-outline">整理成功率</dt>
-              <dd className="text-on-surface">{formatMetric(metrics.consolidationSuccessRate, "%")}</dd>
-            </dl>
-            <p className="mt-1 text-[10px] leading-relaxed text-outline">
-              {injectedRows > 0 ? `最近注入 ${injectedRows} 次（本地记录）` : ""}
-              统计读取待 G11 宿主命令；缺失显示 —。
-            </p>
-          </section>
         </div>
       </div>
     </div>

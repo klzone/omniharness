@@ -1,10 +1,10 @@
 // 写作助手侧栏（OD-WT-811）。
 //
-// 三页签：对话、资料、审校。对话提示词、模型输出校验与历史记录都由宿主负责，
+// 双页签：对话、来源。对话提示词、模型输出校验与历史记录都由宿主负责，
 // 前端只负责提交模型调用、轮询进度、停止在途任务、按白名单动作调用既有命令。
 // 生成过程没有流式订阅时显示已用时与停止按钮；失败保留历史并给出原因。
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 import { host, onTaskEvent, shell } from "../api";
 import {
@@ -13,7 +13,6 @@ import {
   extractStreamingReply,
   shouldAcceptTaskEvent,
   streamingFailure,
-  type WritingMode,
 } from "../writingStudioModel";
 import { WritingResearchPanel } from "./WritingResearchPanel";
 import {
@@ -26,32 +25,13 @@ import {
   type WritingAssistantActionName,
   type WritingAssistantMessage,
   type WritingAssistantParsed,
-  type WritingConsistencyIssue,
   type WritingMaterialType,
   type WritingOutline,
   type WritingOutlineSection,
-  type WritingResearchApplied,
   type WritingReviseKind,
 } from "../types";
 
-type Tab = "chat" | "materials" | "research" | "review";
-
-type ResultKind = "knowledge" | "material" | "worklog" | "task" | "web";
-
-interface ResultCard {
-  key: string;
-  kind: ResultKind;
-  title: string;
-  summary: string;
-  source: string;
-  date: string | null;
-  materialId?: string | null;
-  knowledgeId?: string | null;
-  recordId?: string | null;
-  taskId?: string | null;
-  url?: string | null;
-  selected?: boolean;
-}
+type Tab = "chat" | "research";
 
 interface OutlinePreview {
   outline: WritingOutline;
@@ -86,9 +66,7 @@ export interface WritingAssistantRailProps {
   /** 书房入口把首段想法交给搭档，只消费一次。 */
   seedPrompt?: { text: string; nonce: number } | null;
   onSeedConsumed?: () => void;
-  /** 轻写作隐藏审校页签；严肃材料保留全部能力。 */
-  writingMode?: WritingMode;
-  /** 入口页「专题研究」把右栏直接切到研究页签。 */
+  /** 入口页「联网查资料」把右栏直接切到来源页签。 */
   researchSignal?: number;
   onToggle: () => void;
   onApplySection: (sectionNo: number, content: string) => void;
@@ -102,10 +80,6 @@ export interface WritingAssistantRailProps {
   ) => boolean;
   /** 读取任意章节当前正文，用于生成动作前的落纸撤销快照。 */
   readSectionText?: (sectionNo: number) => string;
-  onOpenOutline: () => void;
-  onOpenReview: () => void;
-  /** 切到整页审校模式：右栏换成问题工作区，正文只读可定位。 */
-  onOpenReviewMode: () => void;
   onNotice: (kind: "ok" | "err", text: string) => void;
   onRefreshWriting: () => void;
   /** 助手开始/结束一轮模型调用；写作台据此在生成中禁用模型芯片。 */
@@ -126,14 +100,6 @@ const ACTION_NAMES: WritingAssistantActionName[] = [
 ];
 
 const REVISE_KINDS: WritingReviseKind[] = ["精简", "扩展", "语气", "术语统一", "消除重复"];
-
-const KIND_LABELS: Record<ResultKind, string> = {
-  knowledge: "知识",
-  material: "素材",
-  worklog: "工作记录",
-  task: "工作任务",
-  web: "联网",
-};
 
 const ACTION_LABELS: Record<WritingAssistantActionName, string> = {
   search_knowledge: "检索知识",
@@ -413,8 +379,8 @@ export async function runWritingPrompt(
 function MissingHostNotice() {
   return (
     <div className="wd-assist-degraded" role="status" data-writing-assistant-degraded="">
-      <strong>助手需要新宿主</strong>
-      <span>当前宿主还没有助手命令。升级后可对话、采纳资料并生成正文草稿。</span>
+      <strong>AI 助手暂不可用</strong>
+      <span>当前运行环境未加载写作助手接口，重启应用后可恢复对话与生成。</span>
     </div>
   );
 }
@@ -430,16 +396,12 @@ export function WritingAssistantRail({
   focusSignal,
   seedPrompt = null,
   onSeedConsumed,
-  writingMode = "formal",
   onToggle,
   researchSignal = 0,
   onApplySection,
   onApplySectionText,
   onApplySectionRange,
   readSectionText,
-  onOpenOutline,
-  onOpenReview,
-  onOpenReviewMode,
   onNotice,
   onRefreshWriting,
   onBusyChange,
@@ -455,26 +417,9 @@ export function WritingAssistantRail({
   const [actionStatus, setActionStatus] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
   const [run, setRun] = useState<{ label: string; seconds: number; stopping: boolean } | null>(null);
-  const [results, setResults] = useState<ResultCard[]>([]);
-  const [resultsQuery, setResultsQuery] = useState("");
-  const [resultsQueryInput, setResultsQueryInput] = useState("");
-  const [resultsKind, setResultsKind] = useState<ResultKind>("web");
-  const [resultsNote, setResultsNote] = useState<string | null>(null);
-  const [resultsBusy, setResultsBusy] = useState<ResultKind | null>(null);
-  const [resultsError, setResultsError] = useState<string | null>(null);
   const [researchTopicSeed, setResearchTopicSeed] = useState("");
-  const [quickPasteOpen, setQuickPasteOpen] = useState(false);
-  const [quickPasteTitle, setQuickPasteTitle] = useState("");
-  const [quickPasteText, setQuickPasteText] = useState("");
-  const [quickPasteBusy, setQuickPasteBusy] = useState(false);
-  const [adopting, setAdopting] = useState<string | null>(null);
-  const [issues, setIssues] = useState<WritingConsistencyIssue[] | null>(null);
-  const [issuesLoading, setIssuesLoading] = useState(false);
-  const [issuesError, setIssuesError] = useState<string | null>(null);
   const [outlinePreview, setOutlinePreview] = useState<OutlinePreview | null>(null);
   const [revisePreview, setRevisePreview] = useState<RevisePreview | null>(null);
-  const [brief, setBrief] = useState<string | null>(null);
-  const [briefBusy, setBriefBusy] = useState(false);
   const [lastApply, setLastApply] = useState<{
     sectionNo: number;
     previous: string;
@@ -570,10 +515,6 @@ export function WritingAssistantRail({
     setTab("research");
   }, [researchSignal]);
 
-  useEffect(() => {
-    if (writingMode === "light" && tab === "review") setTab("chat");
-  }, [writingMode, tab]);
-
   async function loadMessages(targetId = writingId) {
     setMessagesLoading(true);
     try {
@@ -602,12 +543,8 @@ export function WritingAssistantRail({
     setTurn(null);
     setDegraded(false);
     setMessagesError(null);
-    setIssues(null);
-    setIssuesError(null);
-    setResults([]);
     setOutlinePreview(null);
     setRevisePreview(null);
-    setBrief(null);
     setLastApply(null);
     void loadMessages(writingId);
     // 只在稿件切换时重建会话；消息追加由发送后刷新。
@@ -624,12 +561,6 @@ export function WritingAssistantRail({
       });
     };
   }, [writingId]);
-
-  useEffect(() => {
-    if (tab !== "review" || issues !== null || issuesLoading) return;
-    void loadConsistency();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [tab, issues, issuesLoading, writingId]);
 
   function beginRun(label: string): number {
     const token = runTokenRef.current + 1;
@@ -844,29 +775,12 @@ export function WritingAssistantRail({
     const sectionNoForAction = numParam(action.params, ["section_no", "sectionNo"]) ?? sectionNo ?? 1;
     switch (action.name) {
       case "search_knowledge":
-        await runSearch("knowledge", query);
-        return;
       case "search_worklog":
-        await runSearch("worklog", query);
-        return;
       case "search_tasks":
-        await runSearch("task", query);
-        return;
       case "search_web": {
-        const cleanWebQuery = actionQuery?.trim() ?? "";
-        const looksConversational =
-          cleanWebQuery.length > 48 ||
-          /[？?！!]/.test(cleanWebQuery) ||
-          /我让你|干嘛|根据我的上下文|帮我找/.test(cleanWebQuery);
-        if (!cleanWebQuery || looksConversational) {
-          setTab("materials");
-          setResultsKind("web");
-          setResultsError(
-            "检索词过长或包含口语内容，已拦截直搜。请在下方输入 2–5 个核心关键词重搜，或点「深度研究」由 AI 先规划多条检索词。",
-          );
-          return;
-        }
-        await runSearch("web", cleanWebQuery);
+        setResearchTopicSeed(query.trim());
+        setTab("research");
+        onNotice("ok", "已打开「来源」页签，可一键全网/本地搜索并批量勾选加入本稿。");
         return;
       }
       case "save_material":
@@ -885,111 +799,8 @@ export function WritingAssistantRail({
       }
       default:
         setTurn((previous) =>
-          previous ? { ...previous, error: "这个动作还不在首批白名单里。" } : previous,
+          previous ? { ...previous, error: "暂不支持该快捷操作，请直接在对话中说明需求。" } : previous,
         );
-    }
-  }
-
-  async function runSearch(kind: ResultKind, query: string) {
-    if (resultsBusy) return;
-    const trimmed = query.trim();
-    if (!trimmed && kind === "web") {
-      setResultsError("请先输入 2–5 个检索关键词。");
-      return;
-    }
-    const originId = writingId;
-    setTab("materials");
-    setResultsKind(kind);
-    setResultsQuery(trimmed);
-    setResultsQueryInput(trimmed);
-    setResultsBusy(kind);
-    setResultsError(null);
-    setResultsNote(null);
-    setBrief(null);
-    try {
-      if (kind === "knowledge") {
-        const data = await shell.writingCollectMaterials({
-          writing_id: writingId,
-          knowledge_hints: query ? [query] : [],
-        });
-        if (writingIdRef.current !== originId) return;
-        const cards = data.items
-          .filter((item) => item.kind === "knowledge" && item.knowledge_id)
-          .map((item): ResultCard => ({
-            key: "knowledge-" + item.knowledge_id,
-            kind: "knowledge",
-            title: item.title,
-            summary: item.content_summary,
-            source: "知识库",
-            date: item.event_date,
-            knowledgeId: item.knowledge_id,
-            selected: item.selected,
-          }));
-        setResults(cards);
-      } else if (kind === "worklog") {
-        const data = await shell.writingWorklogCandidates(query);
-        if (writingIdRef.current !== originId) return;
-        const cards = data.items.map((item): ResultCard => ({
-          key: "worklog-" + item.record_id,
-          kind: "worklog",
-          title: item.title,
-          summary: item.summary,
-          source: "工作记录",
-          date: item.record_date,
-          recordId: item.record_id,
-        }));
-        setResults(cards);
-      } else if (kind === "task") {
-        const data = await shell.writingTaskCandidates(query);
-        if (writingIdRef.current !== originId) return;
-        const cards = data.items.map((item): ResultCard => ({
-          key: "task-" + item.task_id,
-          kind: "task",
-          title: item.title,
-          summary: item.progress_summary,
-          source: "工作任务 · " + item.state,
-          date: null,
-          taskId: item.task_id,
-        }));
-        setResults(cards);
-      } else if (kind === "web") {
-        const data = await shell.writingWebSearch({ query: trimmed, max_results: 8 });
-        if (writingIdRef.current !== originId) return;
-        const cards = data.items.map((item, index): ResultCard => ({
-          key: "web-" + (item.url || item.title) + "-" + index,
-          kind: "web",
-          title: item.title,
-          summary: item.snippet,
-          source: "联网结果",
-          date: item.date,
-          url: item.url,
-        }));
-        setResults(cards);
-        setResultsNote(data.note ?? null);
-      } else {
-        const data = await shell.writingCollectMaterials({ writing_id: writingId });
-        if (writingIdRef.current !== originId) return;
-        const cards = data.items
-          .filter((item) => item.kind === "material" && item.material_id)
-          .map((item): ResultCard => ({
-            key: "material-" + item.material_id,
-            kind: "material",
-            title: item.title,
-            summary: item.content_summary,
-            source: item.class_label,
-            date: item.event_date,
-            materialId: item.material_id,
-            selected: item.selected,
-          }));
-        setResults(cards);
-      }
-    } catch (error) {
-      if (writingIdRef.current !== originId) return;
-      const message = errText(error);
-      if (isMissingCommand(message)) setDegraded(true);
-      setResultsError(message);
-    } finally {
-      if (writingIdRef.current === originId) setResultsBusy(null);
     }
   }
 
@@ -1178,221 +989,6 @@ export function WritingAssistantRail({
     }
   }
 
-  async function saveQuickPasteMaterial() {
-    const content = quickPasteText.trim();
-    if (!content || quickPasteBusy) return;
-    setQuickPasteBusy(true);
-    setResultsError(null);
-    try {
-      const title =
-        quickPasteTitle.trim() ||
-        content.split(/\r?\n/)[0].trim().slice(0, 48) ||
-        "粘贴资料";
-      const created = await shell.materialCreate({
-        title: title.slice(0, 200),
-        content,
-        material_type: guessMaterialType(title + " " + content.slice(0, 200)),
-        source_type: "user",
-        source_quote: content.slice(0, 2000),
-        source_location: "写作台快速粘贴",
-        event_date: new Date().toISOString().slice(0, 10),
-        tags: ["本稿资料"],
-      });
-      await shell.materialReview(created.material_id, "confirm", "写作台粘贴一键入本稿");
-      await shell.writingSelectMaterials({
-        writing_id: writingId,
-        adopt_material_ids: [created.material_id],
-      });
-      setQuickPasteTitle("");
-      setQuickPasteText("");
-      setQuickPasteOpen(false);
-      onRefreshWriting();
-      onNotice("ok", "已加入本稿资料（免审核，立即可用于大纲与正文）：" + title);
-    } catch (error) {
-      setResultsError("加入资料失败：" + errText(error));
-    } finally {
-      setQuickPasteBusy(false);
-    }
-  }
-
-  async function adoptCard(card: ResultCard) {
-    if (adopting) return;
-    setAdopting(card.key);
-    try {
-      if (card.kind === "knowledge" && card.knowledgeId) {
-        await shell.writingSelectMaterials({
-          writing_id: writingId,
-          adopt_knowledge_ids: [card.knowledgeId],
-        });
-      } else if (card.kind === "material" && card.materialId) {
-        await shell.writingSelectMaterials({
-          writing_id: writingId,
-          adopt_material_ids: [card.materialId],
-        });
-      } else if (card.kind === "worklog" && card.recordId) {
-        const record = await shell.workRecordRead(card.recordId);
-        const body = record.body.trim() || record.title;
-        const created = await shell.materialCreate({
-          title: record.title.slice(0, 200),
-          content: body,
-          material_type: guessMaterialType(record.title + " " + body.slice(0, 200)),
-          source_type: "work_record",
-          source_id: record.id,
-          source_quote: body,
-          source_location: "工作记录 " + record.record_date,
-          event_date: record.record_date,
-          tags: ["工作记录"],
-        });
-        await shell.materialReview(created.material_id, "confirm", "助手资料一次采纳");
-        await shell.writingSelectMaterials({
-          writing_id: writingId,
-          adopt_material_ids: [created.material_id],
-        });
-      } else if (card.kind === "task" && card.taskId) {
-        const task = await shell.taskRead(card.taskId);
-        const progress = task.progress
-          .map((entry) => entry.text.trim())
-          .filter((entry) => entry.length > 0);
-        const content = [task.title, task.source_quote ?? "", ...progress]
-          .filter((entry) => entry.trim().length > 0)
-          .join("\n");
-        const created = await shell.materialCreate({
-          title: task.title.slice(0, 200),
-          content,
-          material_type: guessMaterialType(task.title + " " + content.slice(0, 200)),
-          source_type: "task",
-          source_id: task.id,
-          source_quote: content,
-          source_location: "工作任务 " + task.state,
-          event_date: task.due_date,
-          tags: ["工作任务"],
-        });
-        await shell.materialReview(created.material_id, "confirm", "助手资料一次采纳");
-        await shell.writingSelectMaterials({
-          writing_id: writingId,
-          adopt_material_ids: [created.material_id],
-        });
-      } else if (card.kind === "web") {
-        let body = card.summary || card.title;
-        let extracted = false;
-        if (card.url) {
-          try {
-            const page = await shell.writingWebExtract(card.url);
-            if (page.text && page.text.trim().length > body.length) {
-              body = page.text.trim().slice(0, 16_000);
-              extracted = true;
-            }
-          } catch {
-            // 正文抓取失败时回退摘要，不阻断入库。
-          }
-        }
-        const created = await shell.materialCreate({
-          title: card.title.slice(0, 200),
-          content: body,
-          material_type: guessMaterialType(card.title + " " + body.slice(0, 200)),
-          source_type: "user",
-          source_quote: body.slice(0, 2000),
-          source_location: card.url ?? "联网检索",
-          tags: [extracted ? "联网正文" : "联网检索"],
-        });
-        await shell.materialReview(created.material_id, "confirm", "助手资料一次采纳");
-        await shell.writingSelectMaterials({
-          writing_id: writingId,
-          adopt_material_ids: [created.material_id],
-        });
-      } else {
-        throw new Error("这条结果缺少可采纳的来源编号。");
-      }
-      setResults((previous) =>
-        previous.map((entry) => (entry.key === card.key ? { ...entry, selected: true } : entry)),
-      );
-      onNotice("ok", "已加入资料：" + card.title);
-      onRefreshWriting();
-    } catch (error) {
-      const message = errText(error);
-      if (isMissingCommand(message)) setDegraded(true);
-      onNotice("err", "加入资料失败：" + message);
-    } finally {
-      setAdopting(null);
-    }
-  }
-
-  async function loadConsistency() {
-    setIssuesLoading(true);
-    setIssuesError(null);
-    try {
-      const data = await shell.writingConsistencyCheck(writingId);
-      const list = data.issues ?? [];
-      setIssues(list);
-    } catch (error) {
-      const message = errText(error);
-      if (isMissingCommand(message)) {
-        setDegraded(true);
-        setIssues([]);
-      } else {
-        setIssuesError(message);
-      }
-    } finally {
-      setIssuesLoading(false);
-    }
-  }
-
-  async function makeBrief() {
-    if (briefBusy) return;
-    const originId = writingId;
-    const topic = resultsQuery || sectionHeading || "";
-    if (!topic) {
-      setResultsError("先检索一轮资料，再整理研究简报。");
-      return;
-    }
-    setBriefBusy(true);
-    setResultsError(null);
-    try {
-      const prompt = await shell.writingResearchPrompt({
-        writing_id: writingId,
-        topic,
-        stage: "synthesize",
-      });
-      if (writingIdRef.current !== originId) return;
-      const resultBlock = results
-        .map((card, index) => {
-          const id = `R${index + 1}`;
-          const meta = [card.source, card.date, card.url].filter(Boolean).join(" · ");
-          return `### [${id}] ${card.title}\n${meta ? `来源：${meta}\n` : ""}${card.summary}`;
-        })
-        .join("\n\n");
-      const composedPrompt = resultBlock
-        ? `${prompt.prompt}\n\n## 本轮刚检索到的候选条目（未入库前仅供本次简报综合，引用请标 [R1] 等编号）\n\n${resultBlock}`
-        : prompt.prompt;
-      const raw = await modelCall(composedPrompt, "整理研究简报");
-      if (writingIdRef.current !== originId) return;
-      const applied: WritingResearchApplied = await shell.writingResearchApply(raw);
-      if (writingIdRef.current !== originId) return;
-      const brief = applied.brief;
-      if (typeof brief === "string" && brief.trim()) {
-        setBrief(brief.trim());
-      } else if (brief && typeof brief === "object") {
-        const lines = [brief.summary.trim()];
-        for (const finding of brief.findings ?? []) {
-          const refs = finding.source_refs?.length ? "（来源：" + finding.source_refs.join("、") + "）" : "";
-          lines.push("- " + finding.text.trim() + refs);
-        }
-        if (brief.open_questions?.length) {
-          lines.push("待确认：" + brief.open_questions.join("；"));
-        }
-        setBrief(lines.filter(Boolean).join("\n"));
-      } else {
-        setBrief(stripFence(raw));
-      }
-    } catch (error) {
-      const message = errText(error);
-      if (isMissingCommand(message)) setDegraded(true);
-      setResultsError(message);
-    } finally {
-      if (writingIdRef.current === originId) setBriefBusy(false);
-    }
-  }
-
   const selectionCount = selectionText ? selectionText.replace(/\s/g, "").length : 0;
   const contextLabel = sectionNo
     ? "第 " + sectionNo + " 章" + (sectionHeading ? " · " + sectionHeading : "")
@@ -1404,20 +1000,6 @@ export function WritingAssistantRail({
     Boolean(lastAssistant) &&
     lastAssistant.text.includes(turn!.reply.slice(0, 40));
   const visibleTurn = turn && !turnCovered ? turn : null;
-  const sortedIssues = useMemo(() => {
-    if (!issues) return [];
-    const weight: Record<string, number> = {
-      必须处理: 0,
-      重要: 1,
-      可选: 2,
-      high: 0,
-      medium: 1,
-      low: 2,
-    };
-    return [...issues].sort(
-      (left, right) => (weight[left.severity] ?? 1) - (weight[right.severity] ?? 1),
-    );
-  }, [issues]);
 
   return (
     <aside
@@ -1479,16 +1061,10 @@ export function WritingAssistantRail({
           {degraded ? <MissingHostNotice /> : null}
           <div className="wd-assist-tabs" role="tablist" aria-label="助手页签">
             {(
-              writingMode === "light"
-                ? ([
-                    ["chat", "对话"],
-                    ["research", "来源"],
-                  ] as const)
-                : ([
-                    ["chat", "对话"],
-                    ["research", "来源"],
-                    ["review", "审校"],
-                  ] as const)
+              [
+                ["chat", "对话"],
+                ["research", "来源"],
+              ] as const
             ).map(([key, label]) => (
               <button
                 key={key}
@@ -1496,10 +1072,7 @@ export function WritingAssistantRail({
                 role="tab"
                 className={"wd-assist-tab" + (tab === key ? " is-active" : "")}
                 aria-selected={tab === key}
-                onClick={() => {
-                  setTab(key);
-                  if (key === "review" && issues === null) void loadConsistency();
-                }}
+                onClick={() => setTab(key)}
                 data-writing-assistant-tab={key}
               >
                 {label}
@@ -1657,9 +1230,6 @@ export function WritingAssistantRail({
                     >
                       取消
                     </button>
-                    <button type="button" className="wr-text-button" onClick={onOpenOutline}>
-                      编辑预览
-                    </button>
                   </div>
                 </div>
               ) : null}
@@ -1729,7 +1299,7 @@ export function WritingAssistantRail({
                   className="wd-assist-input"
                   value={input}
                   rows={3}
-                  placeholder={degraded ? "助手需要新宿主" : "向 AI 助手提问"}
+                  placeholder={degraded ? "助手暂不可用" : "向 AI 助手提问"}
                   disabled={degraded}
                   onChange={(event) => setInput(event.target.value)}
                   onKeyDown={(event) => {
@@ -1753,151 +1323,6 @@ export function WritingAssistantRail({
                   </button>
                 </div>
               </div>
-            </div>
-          ) : null}
-
-          {tab === "materials" ? (
-            <div className="wd-assist-panel" data-writing-assistant-panel="materials">
-              <div className="wd-assist-panel-head">
-                <strong>检索结果</strong>
-                <button
-                  type="button"
-                  className="wr-text-button ml-auto"
-                  onClick={() => setQuickPasteOpen((value) => !value)}
-                  data-writing-quick-paste-toggle=""
-                >
-                  {quickPasteOpen ? "收起贴料" : "+ 贴资料"}
-                </button>
-                <button
-                  type="button"
-                  className="wr-text-button"
-                  onClick={() => {
-                    setResearchTopicSeed(
-                      resultsQueryInput.trim() || resultsQuery || sectionHeading || "",
-                    );
-                    setTab("research");
-                  }}
-                >
-                  深度研究
-                </button>
-                <button
-                  type="button"
-                  className="wr-text-button"
-                  disabled={briefBusy || results.length === 0}
-                  onClick={() => void makeBrief()}
-                  data-writing-research-brief=""
-                >
-                  {briefBusy ? "整理中…" : "研究简报"}
-                </button>
-              </div>
-              {quickPasteOpen ? (
-                <div className="mt-2 rounded-xl border border-outline-variant/45 bg-surface-container-low/55 p-2.5">
-                  <input
-                    type="text"
-                    value={quickPasteTitle}
-                    onChange={(event) => setQuickPasteTitle(event.target.value)}
-                    placeholder="资料标题（可选，留空取首行）"
-                    className="w-full rounded-lg border border-outline-variant/45 bg-white px-2.5 py-1 text-[11.5px] text-on-surface focus:outline-none focus:ring-1 focus:ring-primary/30"
-                  />
-                  <textarea
-                    rows={4}
-                    value={quickPasteText}
-                    onChange={(event) => setQuickPasteText(event.target.value)}
-                    placeholder="直接粘贴账单数据、参考文章、灵感笔记或网页正文，点下方按钮直接入本稿（免去素材库审核）…"
-                    className="mt-1.5 w-full rounded-lg border border-outline-variant/45 bg-white px-2.5 py-1.5 text-[11.5px] leading-relaxed text-on-surface focus:outline-none focus:ring-1 focus:ring-primary/30"
-                  />
-                  <div className="mt-1.5 flex justify-end gap-2">
-                    <button
-                      type="button"
-                      className="wr-text-button"
-                      onClick={() => setQuickPasteOpen(false)}
-                    >
-                      取消
-                    </button>
-                    <button
-                      type="button"
-                      className="wr-primary-button"
-                      disabled={quickPasteBusy || !quickPasteText.trim()}
-                      onClick={() => void saveQuickPasteMaterial()}
-                      data-writing-quick-paste-save=""
-                    >
-                      {quickPasteBusy ? "加入中…" : "一键加入本稿资料"}
-                    </button>
-                  </div>
-                </div>
-              ) : null}
-              <form
-                className="mt-2 flex items-center gap-1.5"
-                onSubmit={(event) => {
-                  event.preventDefault();
-                  void runSearch(resultsKind, resultsQueryInput);
-                }}
-              >
-                <input
-                  type="text"
-                  value={resultsQueryInput}
-                  onChange={(event) => setResultsQueryInput(event.target.value)}
-                  placeholder="输入 2–5 个核心关键词（如：2026年12月 大模型 Agent 发布）"
-                  className="min-w-0 flex-1 rounded-lg border border-outline-variant/50 bg-white px-2.5 py-1 text-[11.5px] text-on-surface focus:outline-none focus:ring-1 focus:ring-primary/30"
-                  data-writing-assistant-search-input=""
-                />
-                <button
-                  type="submit"
-                  disabled={Boolean(resultsBusy)}
-                  className="wr-text-button shrink-0"
-                  data-writing-assistant-search-run=""
-                >
-                  {resultsBusy ? "检索中…" : "重搜"}
-                </button>
-              </form>
-              {resultsNote ? <p className="mt-1.5 text-[11px] text-outline">{resultsNote}</p> : null}
-              {resultsBusy ? <p className="wd-assist-empty">正在检索…</p> : null}
-              {resultsError ? <p className="wd-assist-error">{resultsError}</p> : null}
-              {!resultsBusy && results.length === 0 && !resultsError ? (
-                <p className="wd-assist-empty">
-                  在对话里说“把相关的工作记录和知识找出来”，检索结果会列在这里。
-                </p>
-              ) : null}
-              <div className="wd-assist-cards">
-                {results.map((card) => (
-                  <article className="wd-assist-card" key={card.key} data-writing-assistant-card={card.kind}>
-                    <div className="wd-assist-card-head">
-                      <span className="wd-assist-kind">{KIND_LABELS[card.kind]}</span>
-                      <span className="wd-assist-card-source">{card.source}</span>
-                      {card.date ? <span className="wd-assist-card-date">{card.date}</span> : null}
-                    </div>
-                    <h3>{card.title}</h3>
-                    <p>{card.summary}</p>
-                    <div className="wd-assist-card-foot">
-                      {card.url ? (
-                        <a href={card.url} target="_blank" rel="noreferrer">
-                          打开来源
-                        </a>
-                      ) : null}
-                      <span className="ml-auto" />
-                      {card.selected ? (
-                        <span className="wd-assist-selected">已在资料中</span>
-                      ) : (
-                        <button
-                          type="button"
-                          className="wr-primary-button"
-                          disabled={Boolean(adopting)}
-                          onClick={() => void adoptCard(card)}
-                          data-writing-assistant-adopt=""
-                        >
-                          {adopting === card.key ? "加入中…" : "加入资料"}
-                        </button>
-                      )}
-                    </div>
-                  </article>
-                ))}
-              </div>
-              {brief ? (
-                <div className="wd-assist-brief" data-writing-research-brief-result="">
-                  <span className="wd-assist-compare-label">研究简报</span>
-                  <p>{brief}</p>
-                </div>
-              ) : null}
             </div>
           ) : null}
 
@@ -1935,75 +1360,6 @@ export function WritingAssistantRail({
                 requestAnimationFrame(() => inputRef.current?.focus());
               }}
             />
-          ) : null}
-
-          {tab === "review" ? (
-            <div className="wd-assist-panel" data-writing-assistant-panel="review">
-              <div className="wd-assist-panel-head">
-                <strong>一致性检查</strong>
-                <span>{issues ? issues.length + " 条" : "未运行"}</span>
-                <button
-                  type="button"
-                  className="wr-text-button ml-auto"
-                  disabled={issuesLoading}
-                  onClick={() => void loadConsistency()}
-                  data-writing-consistency-run=""
-                >
-                  {issuesLoading ? "检查中…" : "重新检查"}
-                </button>
-              </div>
-              {issuesError ? <p className="wd-assist-error">{issuesError}</p> : null}
-              {issues && issues.length === 0 && !issuesLoading ? (
-                <p className="wd-assist-empty">没有发现跨章节的一致性问题。</p>
-              ) : null}
-              <div className="wd-assist-issues" data-writing-consistency="">
-                {sortedIssues.map((issue, index) => (
-                  <article
-                    key={issue.kind + "-" + index}
-                    className="wd-assist-issue"
-                    data-writing-consistency-item={issue.kind}
-                  >
-                    <div className="wd-assist-issue-head">
-                      <span
-                        className={
-                          "wd-assist-severity " +
-                          (issue.severity === "必须处理" || issue.severity === "high"
-                            ? "is-high"
-                            : issue.severity === "重要" || issue.severity === "medium"
-                              ? "is-medium"
-                              : "is-low")
-                        }
-                      >
-                        {issue.severity}
-                      </span>
-                      <span className="mono">
-                        {issue.section_no ? "第 " + issue.section_no + " 章" : "全文"}
-                        {issue.paragraph_no ? " · 第 " + issue.paragraph_no + " 段" : ""}
-                      </span>
-                    </div>
-                    <p>{issue.description}</p>
-                  </article>
-                ))}
-              </div>
-              <div className="wd-assist-review-links">
-                <button
-                  type="button"
-                  className="wr-primary-button w-full"
-                  onClick={onOpenReviewMode}
-                  data-writing-assistant-review-mode=""
-                >
-                  打开审校
-                </button>
-                <button
-                  type="button"
-                  className="wr-ghost-button w-full"
-                  onClick={onOpenReview}
-                  data-writing-assistant-deep-review=""
-                >
-                  深度审阅
-                </button>
-              </div>
-            </div>
           ) : null}
         </>
       )}

@@ -165,7 +165,7 @@ export function HabitDigestPanel() {
                                 scene:
                                   scope.type === "scene"
                                     ? scope.scene
-                                    : threads.get(card.evidence.thread_id)?.tag ?? "report",
+                                    : threads.get(card.evidence.thread_id)?.tag ?? "weekly",
                               }),
                             )
                           }

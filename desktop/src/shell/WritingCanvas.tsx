@@ -368,12 +368,12 @@ export function WritingCanvas({
             </>
           )}
           <div className="wd-canvas-empty">
-            <h2>这份稿件还没有结构化</h2>
+            <h2>还没有展开正文画布</h2>
             <p>
-              正文画布按已确认的大纲分章。先拟出章节结构，确认后即可在这里连续写作。
+              这是一份早期稿件，尚未初始化正文画布。点击下方按钮即可展开空白画布直接开始写作，也可在右侧让 AI 助手拟定章节结构。
             </p>
             <button type="button" className="wr-primary-button" onClick={onOpenOutline}>
-              拟大纲
+              展开空白画布
             </button>
           </div>
         </section>
@@ -588,219 +588,23 @@ export function WritingCanvas({
   );
 }
 
-export function OutlineRail({
-  outline,
-  sectionStates,
-  draft,
-  activeSectionNo,
-  collapsed,
-  onToggle,
-  onSelect,
-  onOpenVersions,
-  onOpenOutline,
-}: {
-  outline: WritingOutlineConfirmed | null;
-  sectionStates: Record<number, WritingSectionState>;
-  draft: Record<number, string>;
-  activeSectionNo: number | null;
-  collapsed: boolean;
-  onToggle: () => void;
-  onSelect: (sectionNo: number) => void;
-  onOpenVersions: () => void;
-  onOpenOutline: () => void;
-}) {
-  const totalOf = (sectionNo: number): number => {
-    if (Object.prototype.hasOwnProperty.call(draft, sectionNo)) return countWords(draft[sectionNo]);
-    return countWords(sectionStates[sectionNo]?.content);
-  };
-  const hasDraft = (sectionNo: number): boolean =>
-    Object.prototype.hasOwnProperty.call(draft, sectionNo) &&
-    draft[sectionNo].trim().length > 0;
-
-  const sectionCount = outline?.outline.sections.length ?? 0;
-  const confirmedCount = outline
-    ? outline.outline.sections.filter((section) => sectionStates[section.no]?.confirmed).length
-    : 0;
-  const progressPct = sectionCount > 0 ? Math.round((confirmedCount / sectionCount) * 100) : 0;
-
-  return (
-    <aside
-      className={"wd-canvas-outline" + (collapsed ? " is-collapsed" : "")}
-      data-writing-outline-rail=""
-      aria-label="章节目录"
-    >
-      {collapsed ? (
-        <button
-          type="button"
-          className="wd-rail-handle"
-          onClick={onToggle}
-          title="展开目录大纲"
-          aria-expanded={false}
-          data-writing-outline-toggle=""
-        >
-          <svg className="wd-rail-handle-ic" viewBox="0 0 16 16" aria-hidden="true" focusable="false">
-            <path d="M5.5 4h7.5M5.5 8h7.5M5.5 12h7.5" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" />
-            <circle cx="2.75" cy="4" r="1" fill="currentColor" />
-            <circle cx="2.75" cy="8" r="1" fill="currentColor" />
-            <circle cx="2.75" cy="12" r="1" fill="currentColor" />
-          </svg>
-          <span className="wd-rail-handle-label">目录</span>
-        </button>
-      ) : (
-        <>
-          <div className="wd-canvas-outline-head">
-            <span className="wd-rail-ic" aria-hidden="true">
-              <svg viewBox="0 0 16 16" width="14" height="14" focusable="false">
-                <path d="M5.5 4h7.5M5.5 8h7.5M5.5 12h7.5" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" />
-                <circle cx="2.75" cy="4" r="1" fill="currentColor" />
-                <circle cx="2.75" cy="8" r="1" fill="currentColor" />
-                <circle cx="2.75" cy="12" r="1" fill="currentColor" />
-              </svg>
-            </span>
-            <span className="wd-canvas-outline-title">目录大纲</span>
-            <button
-              type="button"
-              className="wd-canvas-rail-toggle"
-              onClick={onToggle}
-              title="收起目录大纲"
-              aria-expanded={true}
-              data-writing-outline-toggle=""
-            >
-              ‹
-            </button>
-          </div>
-          {outline ? (
-            <>
-              <ol className="wd-canvas-outline-list">
-                {outline.outline.sections.map((section) => {
-                  const active = section.no === activeSectionNo;
-                  const state = sectionStates[section.no];
-                  const total = totalOf(section.no);
-                  const drafted = hasDraft(section.no);
-                  const dotKind = active
-                    ? "active"
-                    : state?.confirmed
-                      ? "done"
-                      : drafted
-                        ? "draft"
-                        : "empty";
-                  return (
-                    <li key={section.no}>
-                      <button
-                        type="button"
-                        className={"wd-canvas-outline-item" + (active ? " is-active" : "")}
-                        onClick={() => onSelect(section.no)}
-                        data-writing-outline-item={section.no}
-                      >
-                        <i
-                          className={"wd-outline-dot is-" + dotKind}
-                          title={
-                            active
-                              ? "当前章节"
-                              : state?.confirmed
-                                ? "已确认 · 第 " + state.version + " 版"
-                                : drafted
-                                  ? "有未提交草稿"
-                                  : "尚未起草"
-                          }
-                          aria-hidden="true"
-                        />
-                        <span className="no">{String(section.no).padStart(2, "0")}</span>
-                        <span className="name">{section.heading}</span>
-                        <span className="meta">
-                          {total > 0 ? <span className="wc">{total}</span> : null}
-                        </span>
-                      </button>
-                    </li>
-                  );
-                })}
-              </ol>
-              <div className="wd-canvas-outline-bottom">
-                <div className="wd-outline-progress" aria-label={`章节进度 ${progressPct}%`}>
-                  <div className="wd-outline-progress-track">
-                    <div className="wd-outline-progress-fill" style={{ width: `${progressPct}%` }} />
-                  </div>
-                  <span className="wd-outline-progress-meta">
-                    {confirmedCount}/{sectionCount} 章
-                  </span>
-                </div>
-                <button
-                  type="button"
-                  className="wd-canvas-outline-foot"
-                  onClick={onOpenVersions}
-                  data-writing-outline-versions=""
-                >
-                  版本记录
-                </button>
-              </div>
-            </>
-          ) : (
-            <div className="wd-canvas-outline-empty">
-              <p>还没有章节结构。</p>
-              <button type="button" className="wr-text-button" onClick={onOpenOutline}>
-                拟大纲
-              </button>
-            </div>
-          )}
-        </>
-      )}
-    </aside>
-  );
-}
-
 export function CanvasStatusBar({
   words,
-  saveState,
-  activeLabel,
   focusMode,
-  currentVersion,
-  mode,
-  onToggleMode,
   modelSlot,
   reading,
 }: {
   words: number;
-  saveState: WritingSaveState;
-  activeLabel: string;
   focusMode: boolean;
-  currentVersion: number | null;
-  mode?: "light" | "formal";
-  onToggleMode?: () => void;
   modelSlot?: ReactNode;
   reading?: number;
 }) {
-  const light = mode === "light";
   return (
     <footer className={"wd-canvas-statusbar" + (focusMode ? " is-focus" : "")} data-writing-statusbar="">
       <span className="wd-canvas-status-item">
         <strong>{words.toLocaleString("zh-CN")}</strong> 字
       </span>
-      {light ? (
-        <span className="wd-canvas-status-item">约 {reading ?? 1} 分钟</span>
-      ) : (
-        <span
-          className={"wd-canvas-status-item wd-canvas-save is-" + saveState.kind}
-          title={saveState.kind === "error" ? saveState.message : undefined}
-          data-writing-save-state={saveState.kind}
-        >
-          {saveLabel(saveState)}
-        </span>
-      )}
-      {mode && onToggleMode ? (
-        <button
-          type="button"
-          className="wd-canvas-mode-chip"
-          onClick={onToggleMode}
-          title={light ? "切换到严肃材料模式" : "切换到轻写作模式"}
-          data-writing-mode-toggle={mode}
-        >
-          {light ? "轻写作" : "严肃材料"}
-        </button>
-      ) : null}
-      {light ? null : <span className="wd-canvas-status-item">{activeLabel}</span>}
-      {light || focusMode ? null : (
-        currentVersion ? <span className="wd-canvas-status-item">第 {currentVersion} 版</span> : null
-      )}
+      <span className="wd-canvas-status-item">约 {reading ?? 1} 分钟</span>
       {modelSlot ? (
         <span className="wd-canvas-status-model" data-writing-status-model="">
           {modelSlot}

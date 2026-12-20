@@ -1,7 +1,7 @@
 // 写作台（OD-WT-900）的纯逻辑：流式增量、落纸动作、书架摘要与模式判定。
 // 不依赖 React 或宿主，便于用 node --test 覆盖取消与失败路径。
 
-export type WritingMode = "light" | "formal";
+export type WritingMode = "light";
 
 export type DropActionKind = "fill" | "append" | "replace";
 
@@ -146,28 +146,18 @@ export function relativeTime(iso: string, now = Date.now()): string {
 }
 
 /**
- * 默认写作模式：
- * - 「自由写作」始终默认轻写作（不再因添加素材或分章被强行切进公文严肃模式）；
- * - 快速起稿默认轻写作；其余公文类型且含素材包或多章大纲时默认严肃材料。
+ * 默认写作模式：统一为轻写作模式（严肃材料模式已下线）。
  */
 export function defaultWritingMode(
-  task:
+  _task?:
     | {
         document_type?: string;
         quick_start?: boolean;
         selected_material_ids?: string[];
         selected_knowledge_ids?: string[];
       }
-    | null
-    | undefined,
-  sectionCount: number,
+    | null,
+  _sectionCount?: number,
 ): WritingMode {
-  if (!task) return "light";
-  if (task.document_type === "自由写作") return "light";
-  const packs =
-    (task.selected_material_ids?.length ?? 0) + (task.selected_knowledge_ids?.length ?? 0);
-  if (packs > 0) return "formal";
-  if (sectionCount > 1) return "formal";
-  if (task.quick_start) return "light";
-  return "formal";
+  return "light";
 }

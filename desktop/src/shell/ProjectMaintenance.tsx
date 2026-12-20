@@ -360,7 +360,7 @@ export function ProjectMaintenance({
     try {
       if (pending.kind === "delete") {
         await shell.taskDelete(pending.taskId);
-        announce({ kind: "ok", text: "已删除任务「" + pending.title + "」，文件在数据根垃圾桶。" });
+        announce({ kind: "ok", text: "已删除任务「" + pending.title + "」，可在本地回收站找回。" });
       } else {
         await shell.taskUpdate(pending.taskId, { project_id: pending.projectId });
         announce({
@@ -904,7 +904,7 @@ export function ProjectMaintenance({
         }
         description={
           pending?.kind === "delete"
-            ? "将删除任务「" + pending.title + "」的文件，可在数据根垃圾桶找回。"
+            ? "将删除任务「" + pending.title + "」的文件，可在本地回收站找回。"
             : "任务「" + (pending?.title ?? "") + "」将" +
               (pending?.projectId ? "换绑到「" + pending.label + "」。" : "从当前项目摘除。")
         }
