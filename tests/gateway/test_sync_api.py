@@ -117,6 +117,7 @@ def test_manifest_all_scopes_and_single_scope(sync_env, tmp_path: Path) -> None:
     assert status == 200
     assert isinstance(all_payload["server_time"], float)
     assert set(all_payload["scopes"]) == set(roots)
+    assert all_payload["roots"]["knowledge"] == str(kb)
 
     files = {item["rel_path"]: item for item in all_payload["scopes"]["knowledge"]}
     assert set(files) == {"a.md", "sub/b.txt"}
@@ -127,6 +128,7 @@ def test_manifest_all_scopes_and_single_scope(sync_env, tmp_path: Path) -> None:
     status, payload, _headers = _call(harness, "GET", "/api/sync/manifest?scope=knowledge")
     assert status == 200
     assert payload["scopes"]["knowledge"] == all_payload["scopes"]["knowledge"]
+    assert payload["roots"]["knowledge"] == str(kb)
     assert [item["rel_path"] for item in payload["scopes"]["knowledge"]] == ["a.md", "sub/b.txt"]
 
 

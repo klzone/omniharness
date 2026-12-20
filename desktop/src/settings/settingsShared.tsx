@@ -39,7 +39,8 @@ export type SettingsTab =
   | "schedule"
   | "security"
   | "profile"
-  | "diagnostics";
+  | "diagnostics"
+  | "about";
 
 export interface SettingsNavItem {
   key: SettingsTab;
@@ -73,6 +74,7 @@ export const SETTINGS_NAV_GROUPS: SettingsNavGroup[] = [
     title: "高级",
     items: [
       { key: "diagnostics", label: "高级与诊断", scope: "配置解释 · 体检 · Profile 资产" },
+      { key: "about", label: "软件信息", scope: "版本 · 更新 · GitHub" },
     ],
   },
 ];

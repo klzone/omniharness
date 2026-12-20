@@ -20,6 +20,7 @@ import { SchedulePage } from "./settings/schedule";
 import { SecurityPage } from "./settings/security";
 import { ProfilePage } from "./settings/profile";
 import { DiagnosticsPage } from "./settings/diagnostics";
+import { AboutPage } from "./settings/AboutPage";
 import { refreshThreadCategories } from "./threadCategories";
 
 import type {
@@ -2526,6 +2527,9 @@ export default function SettingsPanel({ profileEpoch = 0 }: { profileEpoch?: num
           <div className="settings-page" hidden={tab !== "diagnostics"}>
             <DiagnosticsPage s={pageState} />
 
+          </div>
+          <div className="settings-page" hidden={tab !== "about"}>
+            <AboutPage active={tab === "about"} />
           </div>
         </div>
       </div>

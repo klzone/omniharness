@@ -1,9 +1,12 @@
 // 设置子页：双端同步（Mac 主存储 + Windows 本地备份/日常使用）。
 
 import { useEffect, useState } from "react";
+
 import { shell } from "../api";
 import type { SyncRunResult, SyncStatusView } from "../types";
 import { CardHead } from "./settingsShared";
+import { FirstAlignPanel } from "./FirstAlignPanel";
+import { SyncProgressCard } from "./SyncProgressCard";
 
 const INTERVAL_CHOICES = [15, 30, 60, 120, 240];
 
@@ -43,6 +46,8 @@ export function SyncPage() {
   const [error, setError] = useState<string | null>(null);
   const [runResult, setRunResult] = useState<SyncRunResult | null>(null);
   const [showOutput, setShowOutput] = useState(false);
+  const [alignActive, setAlignActive] = useState(false);
+  const [nowMs, setNowMs] = useState(() => Date.now());
 
   function applyStatus(next: SyncStatusView) {
     setStatus(next);
@@ -70,6 +75,28 @@ export function SyncPage() {
   useEffect(() => {
     void refresh();
   }, []);
+
+  // 同步运行中（包括后台自动同步、首次对齐）时轮询状态与进度，并每秒刷新计时。
+  const running = Boolean(status?.running);
+  useEffect(() => {
+    if (!running && !busy && !alignActive) return;
+    const poll = window.setInterval(async () => {
+      try {
+        const next = await shell.syncStatus();
+        setStatus(next);
+      } catch {
+        /* 瞬时失败保持上一帧 */
+      }
+    }, 1000);
+    return () => window.clearInterval(poll);
+  }, [running, busy, alignActive]);
+
+  useEffect(() => {
+    if (!running) return;
+    setNowMs(Date.now());
+    const tick = window.setInterval(() => setNowMs(Date.now()), 1000);
+    return () => window.clearInterval(tick);
+  }, [running]);
 
   async function saveConfig(showMessage = true): Promise<SyncStatusView | null> {
     try {
@@ -125,6 +152,12 @@ export function SyncPage() {
       }
     } catch (e) {
       setError(errorText(e));
+      try {
+        const next = await shell.syncStatus();
+        setStatus(next);
+      } catch {
+        /* 保持原状态 */
+      }
     } finally {
       setBusy(false);
     }
@@ -133,6 +166,11 @@ export function SyncPage() {
   const configured = Boolean(status?.configured);
   const lastResult = status?.last_result ?? null;
   const conflicts = status?.conflicts ?? [];
+  const alignGate = Boolean(
+    status?.configured &&
+      (status.needs_first_align || (status.changed_roots?.length ?? 0) > 0),
+  );
+  const runDisabled = busy || alignActive || running || alignGate;
 
   return (
     <section className="pane">
@@ -163,6 +201,23 @@ export function SyncPage() {
         <span className="mono"> .win-conflict-* </span>，两份内容都会保留。
       </p>
       {status?.config_error ? <div className="alert">{status.config_error}</div> : null}
+
+      <SyncProgressCard status={status} nowMs={nowMs} />
+
+      {configured && status ? (
+        <FirstAlignPanel
+          status={status}
+          onStatusChange={(next) => setStatus(next)}
+          onApplied={(result) => {
+            setRunResult(result);
+            setStatus(result.status);
+            setShowOutput(!result.ok);
+          }}
+          onBusyChange={setAlignActive}
+          onMessage={(text) => setMessage(text)}
+          ensureSaved={() => saveConfig(false)}
+        />
+      ) : null}
 
       <div className="field">
         <label className="field-label">Mac 端 Gateway 地址</label>
@@ -239,13 +294,26 @@ export function SyncPage() {
         <button className="primary" onClick={() => void handleSave()} disabled={busy}>
           {busy ? "处理中…" : "保存设置"}
         </button>
-        <button className="ghost" onClick={() => void handleRun(true)} disabled={busy}>
+        <button
+          className="ghost"
+          onClick={() => void handleRun(true)}
+          disabled={runDisabled}
+          title={alignGate ? "请先完成首次对齐" : undefined}
+        >
           仅检查变更
         </button>
-        <button className="ghost" onClick={() => void handleRun(false)} disabled={busy}>
+        <button
+          className="ghost"
+          onClick={() => void handleRun(false)}
+          disabled={runDisabled}
+          title={alignGate ? "请先完成首次对齐" : undefined}
+        >
           立即同步
         </button>
       </div>
+      {alignGate ? (
+        <p className="hint">请先完成上方首次对齐或重新对齐，再使用常规同步。</p>
+      ) : null}
       {message ? (
         <p className="hint" role="status" aria-live="polite">
           {message}
@@ -317,7 +385,7 @@ export function SyncPage() {
 
       {!configured && status ? (
         <p className="hint">
-          首次使用：先填好地址与 Service Token，点「仅检查变更」确认计划无误，再点「立即同步」。
+          首次使用：先填好地址与 Service Token，点「保存设置」，再按首次对齐流程选择目录与处理方式。
         </p>
       ) : null}
     </section>

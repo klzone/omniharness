@@ -11,6 +11,7 @@ use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Mutex;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
@@ -26,6 +27,8 @@ const SCRIPT_DIR: &str = "sync";
 const SCRIPT_FILE: &str = "omnidesk_sync.py";
 const STATE_FILE: &str = "state.json";
 const LAST_RESULT_FILE: &str = "last-result.json";
+const PROGRESS_FILE: &str = "progress.json";
+const RUNNING_FILE: &str = "running.json";
 const SYNC_SCHEMA: &str = "omnidesk.sync.v1";
 const DEFAULT_INTERVAL_MINUTES: u32 = 30;
 const MIN_INTERVAL_MINUTES: u32 = 5;
@@ -36,6 +39,7 @@ const OUTPUT_LIMIT_CHARS: usize = 4000;
 const MESSAGE_LIMIT_CHARS: usize = 500;
 
 static RUN_LOCK: Mutex<()> = Mutex::new(());
+static RUNNING: AtomicBool = AtomicBool::new(false);
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub(crate) struct SyncConfig {
@@ -121,6 +125,8 @@ struct SyncState {
     snapshots: BTreeMap<String, BTreeMap<String, serde_json::Value>>,
     #[serde(default)]
     conflicts: Vec<SyncConflictRecord>,
+    #[serde(default)]
+    roots: BTreeMap<String, String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -156,6 +162,10 @@ pub(crate) struct SyncStatusView {
     pub(crate) conflicts: Vec<SyncConflictRecord>,
     pub(crate) last_result: Option<SyncLastResult>,
     pub(crate) config_error: Option<String>,
+    pub(crate) running: bool,
+    pub(crate) progress: Option<SyncProgress>,
+    pub(crate) needs_first_align: bool,
+    pub(crate) changed_roots: Vec<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -164,6 +174,91 @@ pub(crate) struct SyncRunResult {
     pub(crate) exit_code: i32,
     pub(crate) output: String,
     pub(crate) status: SyncStatusView,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+pub(crate) struct SyncProgress {
+    #[serde(default)]
+    pub(crate) phase: String,
+    #[serde(default)]
+    pub(crate) scope: String,
+    #[serde(default)]
+    pub(crate) message: String,
+    #[serde(default)]
+    pub(crate) completed: u64,
+    #[serde(default)]
+    pub(crate) total: u64,
+    #[serde(default)]
+    pub(crate) pulled: u64,
+    #[serde(default)]
+    pub(crate) pushed: u64,
+    #[serde(default)]
+    pub(crate) backed_up: u64,
+    #[serde(default)]
+    pub(crate) deleted: u64,
+    #[serde(default)]
+    pub(crate) conflicts: u64,
+    #[serde(default)]
+    pub(crate) updated_at: f64,
+    #[serde(default)]
+    pub(crate) started_at: f64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+struct SyncRunningRecord {
+    #[serde(default)]
+    started_at: f64,
+    #[serde(default)]
+    mode: String,
+    #[serde(default)]
+    dry_run: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+pub(crate) struct FirstAlignScopeCount {
+    pub(crate) name: String,
+    #[serde(default)]
+    pub(crate) label: String,
+    #[serde(default)]
+    pub(crate) local_root: String,
+    #[serde(default)]
+    pub(crate) mac_root: String,
+    #[serde(default)]
+    pub(crate) local_files: u64,
+    #[serde(default)]
+    pub(crate) mac_files: u64,
+    #[serde(default)]
+    pub(crate) identical: u64,
+    #[serde(default)]
+    pub(crate) mac_only: u64,
+    #[serde(default)]
+    pub(crate) local_only: u64,
+    #[serde(default)]
+    pub(crate) differ: u64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+pub(crate) struct FirstAlignTotals {
+    #[serde(default)]
+    pub(crate) local_files: u64,
+    #[serde(default)]
+    pub(crate) mac_files: u64,
+    #[serde(default)]
+    pub(crate) identical: u64,
+    #[serde(default)]
+    pub(crate) mac_only: u64,
+    #[serde(default)]
+    pub(crate) local_only: u64,
+    #[serde(default)]
+    pub(crate) differ: u64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+pub(crate) struct FirstAlignPreview {
+    pub(crate) scopes: Vec<FirstAlignScopeCount>,
+    pub(crate) totals: FirstAlignTotals,
+    #[serde(default)]
+    pub(crate) warnings: Vec<String>,
 }
 
 pub(crate) fn config_path(paths: &AppPaths) -> PathBuf {
@@ -178,6 +273,53 @@ fn last_result_path(paths: &AppPaths) -> PathBuf {
     paths.root.join(SCRIPT_DIR).join(LAST_RESULT_FILE)
 }
 
+fn progress_path(paths: &AppPaths) -> PathBuf {
+    paths.root.join(SCRIPT_DIR).join(PROGRESS_FILE)
+}
+
+fn running_path(paths: &AppPaths) -> PathBuf {
+    paths.root.join(SCRIPT_DIR).join(RUNNING_FILE)
+}
+
+fn read_running_record(paths: &AppPaths) -> Option<SyncRunningRecord> {
+    let raw = fs::read_to_string(running_path(paths)).ok()?;
+    serde_json::from_str::<SyncRunningRecord>(&raw).ok()
+}
+
+fn read_progress(paths: &AppPaths) -> Option<SyncProgress> {
+    let raw = fs::read_to_string(progress_path(paths)).ok()?;
+    let mut progress = serde_json::from_str::<SyncProgress>(&raw).ok()?;
+    if let Some(running) = read_running_record(paths) {
+        if running.started_at > 0.0 {
+            progress.started_at = running.started_at;
+        }
+    }
+    Some(progress)
+}
+
+fn state_needs_first_align(state: &SyncState) -> bool {
+    state.last_sync <= 0.0
+}
+
+fn same_root(left: &str, right: &str) -> bool {
+    let left_path = Path::new(left.trim());
+    let right_path = Path::new(right.trim());
+    if left_path == right_path {
+        return true;
+    }
+    match (fs::canonicalize(left_path), fs::canonicalize(right_path)) {
+        (Ok(a), Ok(b)) => a == b,
+        _ => false,
+    }
+}
+
+fn read_state_at(path: &Path) -> SyncState {
+    fs::read_to_string(path)
+        .ok()
+        .and_then(|raw| serde_json::from_str::<SyncState>(&raw).ok())
+        .unwrap_or_default()
+}
+
 fn now_epoch() -> f64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
@@ -189,19 +331,12 @@ fn default_scopes(paths: &AppPaths) -> Result<BTreeMap<String, String>, String> 
     let mut scopes = BTreeMap::new();
     let work = settings::effective_working_root(&paths.config)?.root;
     scopes.insert("work".to_string(), work.display().to_string());
-    let library = settings::configured_knowledge_vault_root(&paths.config)?
-        .filter(|path| path.is_dir())
-        .unwrap_or(settings::effective_library_root(&paths.config)?.root);
+    // library 始终对应库根，知识库（只读）只是库根下的视图/子目录，不能顶替域根。
+    let library = settings::effective_library_root(&paths.config)?.root;
     scopes.insert("library".to_string(), library.display().to_string());
     let artifacts = settings::effective_root(&paths.config)?.root;
     scopes.insert("artifacts".to_string(), artifacts.display().to_string());
-    let reading = match std::env::var_os(crate::reading_store::READING_ROOT_ENV) {
-        Some(raw) if !raw.is_empty() => PathBuf::from(raw),
-        _ => crate::platform::home_dir()
-            .ok_or_else(|| "无法确定用户主目录，无法定位阅读目录".to_string())?
-            .join("OmniDesk")
-            .join("reading"),
-    };
+    let reading = crate::settings::effective_reading_root_path(paths)?;
     scopes.insert("reading".to_string(), reading.display().to_string());
     Ok(scopes)
 }
@@ -296,6 +431,28 @@ pub(crate) fn build_status(paths: &AppPaths) -> SyncStatusView {
         .map(PathBuf::from)
         .unwrap_or_else(|| state_path(paths));
     let state = load_state(&state_file);
+    let needs_first_align = state_needs_first_align(&state);
+    let changed_roots: Vec<String> = scopes
+        .iter()
+        .filter(|(name, path)| {
+            let has_snapshot = state
+                .snapshots
+                .get(*name)
+                .map(|items| !items.is_empty())
+                .unwrap_or(false);
+            if !has_snapshot {
+                return false;
+            }
+            state
+                .roots
+                .get(*name)
+                .map(|previous| !same_root(previous, path))
+                .unwrap_or(false)
+        })
+        .map(|(name, _)| name.clone())
+        .collect();
+    let running = RUNNING.load(Ordering::SeqCst);
+    let progress = if running { read_progress(paths) } else { None };
     let scope_views = scopes
         .into_iter()
         .map(|(name, path)| {
@@ -342,6 +499,10 @@ pub(crate) fn build_status(paths: &AppPaths) -> SyncStatusView {
         conflicts: state.conflicts,
         last_result,
         config_error,
+        running,
+        progress,
+        needs_first_align,
+        changed_roots,
     }
 }
 
@@ -500,11 +661,46 @@ fn summarize_message(stdout: &str, stderr: &str, exit_code: i32) -> String {
     }
 }
 
-fn execute_sync(paths: &AppPaths, dry_run: bool) -> Result<SyncRunResult, String> {
-    let guard = RUN_LOCK
-        .try_lock()
-        .map_err(|_| "同步正在进行中，请稍候再试".to_string())?;
-    let config_path = config_path(paths);
+struct RunningGuard {
+    paths: AppPaths,
+}
+
+impl Drop for RunningGuard {
+    fn drop(&mut self) {
+        RUNNING.store(false, Ordering::SeqCst);
+        let _ = fs::remove_file(running_path(&self.paths));
+        let _ = fs::remove_file(progress_path(&self.paths));
+    }
+}
+
+fn begin_running(paths: &AppPaths, mode: &str, dry_run: bool) -> Result<RunningGuard, String> {
+    let dir = paths.root.join(SCRIPT_DIR);
+    fs::create_dir_all(&dir).map_err(|e| format!("创建同步目录失败：{e}"))?;
+    let _ = fs::remove_file(progress_path(paths));
+    let marker = SyncRunningRecord {
+        started_at: now_epoch(),
+        mode: mode.to_string(),
+        dry_run,
+    };
+    let payload =
+        serde_json::to_vec_pretty(&marker).map_err(|e| format!("序列化同步运行状态失败：{e}"))?;
+    write_replace_atomically(&running_path(paths), &payload)?;
+    RUNNING.store(true, Ordering::SeqCst);
+    Ok(RunningGuard {
+        paths: paths.clone(),
+    })
+}
+
+fn state_file_of(config: &SyncConfig, paths: &AppPaths) -> PathBuf {
+    let value = config.state_file.trim();
+    if value.is_empty() {
+        state_path(paths)
+    } else {
+        PathBuf::from(value)
+    }
+}
+
+fn require_sync_config(paths: &AppPaths) -> Result<SyncConfig, String> {
     let config = load_config_for_paths(paths)?
         .ok_or_else(|| "还没有配置双端同步，请先填写并保存设置".to_string())?;
     if config.scopes.is_empty() {
@@ -513,22 +709,49 @@ fn execute_sync(paths: &AppPaths, dry_run: bool) -> Result<SyncRunResult, String
     if config.server_url.trim().is_empty() || !config.has_credentials() {
         return Err("同步配置缺少 Gateway 地址或访问凭证".to_string());
     }
+    Ok(config)
+}
+
+fn execute_sync_with(
+    paths: &AppPaths,
+    dry_run: bool,
+    allow_before_align: bool,
+    mode: &str,
+    script_flag: &str,
+) -> Result<SyncRunResult, String> {
+    let _lock = RUN_LOCK
+        .try_lock()
+        .map_err(|_| "同步正在进行中，请稍候再试".to_string())?;
+    let config = require_sync_config(paths)?;
+    let config_path = config_path(paths);
+    if !dry_run && !allow_before_align {
+        let state = read_state_at(&state_file_of(&config, paths));
+        if state_needs_first_align(&state) {
+            return Err(
+                "首次同步前请先完成首次对齐：选择「以 Mac 为准，覆盖本机」（会先备份本机文件）或「合并两端」。"
+                    .to_string(),
+            );
+        }
+    }
     let script = write_embedded_script(paths)?;
     let python = crate::platform::resolve_python()?;
+    let running = begin_running(paths, mode, dry_run)?;
     let mut command = Command::new(python);
     command
         .arg(&script)
-        .arg(if dry_run { "--dry-run" } else { "--once" })
+        .arg(script_flag)
         .arg("--config")
         .arg(&config_path)
+        .arg("--progress-file")
+        .arg(progress_path(paths))
         .env("PYTHONIOENCODING", "utf-8")
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
     crate::platform::hide_console(&mut command);
-    let output = command
-        .output()
-        .map_err(|e| format!("无法启动同步进程：{e}"))?;
+    let output_result = command.output();
+    drop(running);
+    let output = output_result.map_err(|e| format!("无法启动同步进程：{e}"))?;
     let exit_code = output.status.code().unwrap_or(-1);
     let stdout = String::from_utf8_lossy(&output.stdout).to_string();
     let stderr = String::from_utf8_lossy(&output.stderr).to_string();
@@ -558,12 +781,137 @@ fn execute_sync(paths: &AppPaths, dry_run: bool) -> Result<SyncRunResult, String
         output: trim_output(&combined),
         status: build_status(paths),
     };
-    drop(guard);
     Ok(result)
 }
 
 pub(crate) fn run_now(paths: &AppPaths, dry_run: bool) -> Result<SyncRunResult, String> {
-    execute_sync(paths, dry_run)
+    let flag = if dry_run { "--dry-run" } else { "--once" };
+    execute_sync_with(
+        paths,
+        dry_run,
+        false,
+        if dry_run { "dry-run" } else { "once" },
+        flag,
+    )
+}
+
+pub(crate) fn first_align_apply(paths: &AppPaths, mode: &str) -> Result<SyncRunResult, String> {
+    match mode {
+        "mac" => execute_sync_with(paths, false, true, "first-align-mac", "--align-mac"),
+        "merge" => execute_sync_with(paths, false, true, "first-align-merge", "--once"),
+        other => Err("未知的首次对齐方式：".to_string() + other),
+    }
+}
+
+pub(crate) fn first_align_preview(paths: &AppPaths) -> Result<FirstAlignPreview, String> {
+    let _config = require_sync_config(paths)?;
+    let script = write_embedded_script(paths)?;
+    let python = crate::platform::resolve_python()?;
+    let mut command = Command::new(python);
+    command
+        .arg(&script)
+        .arg("--align-preview")
+        .arg("--json")
+        .arg("--config")
+        .arg(config_path(paths))
+        .env("PYTHONIOENCODING", "utf-8")
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
+    crate::platform::hide_console(&mut command);
+    let output = command
+        .output()
+        .map_err(|e| format!("无法启动对齐预检进程：{e}"))?;
+    let stdout = String::from_utf8_lossy(&output.stdout).to_string();
+    let line = stdout
+        .lines()
+        .rev()
+        .find(|line| line.trim_start().starts_with('{'))
+        .unwrap_or("");
+    let parsed: serde_json::Value = serde_json::from_str(line).map_err(|e| {
+        format!(
+            "对齐预检返回格式异常：{e}（退出码 {}）",
+            output.status.code().unwrap_or(-1)
+        )
+    })?;
+    if parsed.get("ok").and_then(|value| value.as_bool()) != Some(true) {
+        let message = parsed
+            .get("error")
+            .and_then(|value| value.as_str())
+            .unwrap_or("首次对齐预检失败");
+        return Err(message.to_string());
+    }
+    let mut preview: FirstAlignPreview =
+        serde_json::from_value(parsed).map_err(|e| format!("解析对齐预检失败：{e}"))?;
+    for scope in &mut preview.scopes {
+        scope.label = scope_label(&scope.name);
+    }
+    Ok(preview)
+}
+
+fn validate_scope_roots(scopes: &BTreeMap<String, String>) -> Result<(), String> {
+    let entries: Vec<(String, PathBuf, String)> = scopes
+        .iter()
+        .map(|(name, path)| (name.clone(), PathBuf::from(path.trim()), path.trim().to_string()))
+        .collect();
+    for (name, path, raw) in &entries {
+        if raw.is_empty() || !path.is_absolute() {
+            return Err(format!("同步域 {name} 的目录必须是绝对路径：{raw}"));
+        }
+    }
+    for i in 0..entries.len() {
+        for j in (i + 1)..entries.len() {
+            let (a_name, a, _) = &entries[i];
+            let (b_name, b, _) = &entries[j];
+            if a == b || a.starts_with(b) || b.starts_with(a) {
+                return Err(format!(
+                    "同步目录不能相同或互相嵌套：{a_name} 与 {b_name}"
+                ));
+            }
+        }
+    }
+    Ok(())
+}
+
+pub(crate) fn set_local_root(
+    paths: &AppPaths,
+    domain: &str,
+    raw_path: &str,
+) -> Result<SyncStatusView, String> {
+    let domain = domain.trim();
+    let trimmed = raw_path.trim();
+    if trimmed.is_empty() {
+        return Err("请选择本机目录".to_string());
+    }
+    let mut candidate_scopes = load_config_for_paths(paths)?
+        .map(|config| config.scopes)
+        .filter(|scopes| !scopes.is_empty())
+        .unwrap_or(default_scopes(paths)?);
+    candidate_scopes.insert(domain.to_string(), trimmed.to_string());
+    validate_scope_roots(&candidate_scopes)?;
+    match domain {
+        "work" => {
+            settings::set_working_root(paths, trimmed)?;
+        }
+        "library" => {
+            settings::set_library_root(paths, trimmed)?;
+        }
+        "artifacts" => {
+            settings::set_artifact_root(paths, trimmed)?;
+        }
+        "reading" => {
+            settings::set_reading_root(paths, trimmed)?;
+        }
+        other => return Err("未知同步域：".to_string() + other),
+    }
+    if let Some(mut config) = load_config_for_paths(paths)? {
+        config.scopes = default_scopes(paths)?;
+        let payload =
+            serde_json::to_vec_pretty(&config).map_err(|e| format!("序列化同步配置失败：{e}"))?;
+        write_replace_atomically(&config_path(paths), &payload)?;
+        restrict_file_permissions(&config_path(paths));
+    }
+    Ok(build_status(paths))
 }
 
 /// 启动应用内后台同步线程；线程只读配置并调用同一同步脚本，失败不阻断应用。
@@ -586,9 +934,14 @@ pub(crate) fn spawn_background(paths: AppPaths) {
                 next_due = Instant::now() + Duration::from_secs(60);
                 continue;
             }
+            let state = read_state_at(&state_file_of(&config, &paths));
+            if state_needs_first_align(&state) {
+                next_due = Instant::now() + Duration::from_secs(300);
+                continue;
+            }
             let interval = Duration::from_secs(u64::from(config.effective_interval_minutes()) * 60);
             next_due = Instant::now() + interval;
-            if let Err(error) = execute_sync(&paths, false) {
+            if let Err(error) = execute_sync_with(&paths, false, false, "background", "--once") {
                 eprintln!("[omnidesk][sync] {error}");
             }
         }
@@ -825,11 +1178,193 @@ mod tests {
                 serde_json::to_vec(&config).unwrap(),
             )
             .unwrap();
+            let state_file = state_path(&paths);
+            fs::create_dir_all(state_file.parent().unwrap()).unwrap();
+            fs::write(
+                &state_file,
+                r#"{"last_sync":1.0,"snapshots":{},"conflicts":[]}"#,
+            )
+            .unwrap();
             let result = run_now(&paths, false).unwrap();
             assert!(result.ok, "output: {}\nstatus: {}", result.output, result.exit_code);
             assert!(result.output.contains("[summary]"));
             let _ = server.join();
             assert!(result.status.last_sync.is_some());
+        });
+    }
+
+    #[test]
+    fn status_requires_first_align_until_first_success() {
+        without_root_overrides(|| {
+            let paths = test_paths("sync-first-align-state");
+            let initial = build_status(&paths);
+            assert!(initial.needs_first_align);
+            let state_file = state_path(&paths);
+            fs::create_dir_all(state_file.parent().unwrap()).unwrap();
+            fs::write(
+                &state_file,
+                r#"{"last_sync":1780600000.0,"snapshots":{"work":{"a.md":{"sha256":"x"}}},"conflicts":[]}"#,
+            )
+            .unwrap();
+            assert!(!build_status(&paths).needs_first_align);
+        });
+    }
+
+    #[test]
+    fn library_scope_ignores_readonly_knowledge_vault_root() {
+        without_root_overrides(|| {
+            let paths = test_paths("sync-library-root");
+            let base = paths.root.parent().unwrap().to_path_buf();
+            let vault = base.join("custom-kb");
+            fs::create_dir_all(&vault).unwrap();
+            settings::set_knowledge_vault_root(&paths, &vault.display().to_string()).unwrap();
+            let status = save_config(
+                &paths,
+                SyncConfigInput {
+                    enabled: false,
+                    server_url: "https://desk.example.com".to_string(),
+                    cf_client_id: String::new(),
+                    cf_client_secret: String::new(),
+                    interval_minutes: 30,
+                },
+            )
+            .unwrap();
+            let library = status
+                .scopes
+                .iter()
+                .find(|item| item.name == "library")
+                .unwrap();
+            assert_ne!(library.path, vault.display().to_string());
+            assert!(library.path.ends_with("OmniDesk/库"));
+        });
+    }
+
+    #[test]
+    fn first_align_preview_parses_script_json() {
+        use std::io::{Read, Write};
+        use std::net::TcpListener;
+
+        without_root_overrides(|| {
+            let paths = test_paths("sync-align-preview");
+            let root = paths.root.parent().unwrap().to_path_buf();
+            let work = root.join("work");
+            let library = root.join("library");
+            let artifacts = root.join("artifacts");
+            let reading = root.join("reading");
+            for dir in [&work, &library, &artifacts, &reading] {
+                fs::create_dir_all(dir).unwrap();
+            }
+            fs::write(work.join("local.md"), "local").unwrap();
+            let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+            let port = listener.local_addr().unwrap().port();
+            let payload = serde_json::json!({
+                "server_time": 1.0,
+                "scopes": {"artifacts": [], "library": [], "reading": [], "work": []},
+                "roots": {
+                    "artifacts": artifacts.display().to_string(),
+                    "library": library.display().to_string(),
+                    "reading": reading.display().to_string(),
+                    "work": work.display().to_string()
+                }
+            })
+            .to_string();
+            let server = std::thread::spawn(move || {
+                for _ in 0..4 {
+                    let (mut stream, _) = match listener.accept() {
+                        Ok(pair) => pair,
+                        Err(_) => break,
+                    };
+                    let mut buffer = [0_u8; 4096];
+                    let _ = stream.read(&mut buffer);
+                    let response = format!(
+                        "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                        payload.len(),
+                        payload
+                    );
+                    let _ = stream.write_all(response.as_bytes());
+                }
+            });
+            let mut scopes = BTreeMap::new();
+            scopes.insert("artifacts".to_string(), artifacts.display().to_string());
+            scopes.insert("library".to_string(), library.display().to_string());
+            scopes.insert("reading".to_string(), reading.display().to_string());
+            scopes.insert("work".to_string(), work.display().to_string());
+            let config = SyncConfig {
+                enabled: false,
+                server_url: format!("http://127.0.0.1:{port}"),
+                bearer_token: "test-token".to_string(),
+                scopes,
+                state_file: state_path(&paths).display().to_string(),
+                ..Default::default()
+            };
+            fs::create_dir_all(config_path(&paths).parent().unwrap()).unwrap();
+            fs::write(config_path(&paths), serde_json::to_vec(&config).unwrap()).unwrap();
+            let preview = first_align_preview(&paths).unwrap();
+            let _ = server.join();
+            assert_eq!(preview.scopes.len(), 4);
+            let work_scope = preview
+                .scopes
+                .iter()
+                .find(|item| item.name == "work")
+                .unwrap();
+            assert_eq!(work_scope.label, scope_label("work"));
+            assert_eq!(work_scope.local_only, 1);
+            assert_eq!(work_scope.mac_root, work.display().to_string());
+            assert_eq!(work_scope.local_root, work.display().to_string());
+        });
+    }
+
+    #[test]
+    fn validate_scope_roots_rejects_nested_directories() {
+        let mut scopes = BTreeMap::new();
+        scopes.insert("work".to_string(), "/tmp/omnidesk-sync/work".to_string());
+        scopes.insert(
+            "library".to_string(),
+            "/tmp/omnidesk-sync/work/library".to_string(),
+        );
+        assert!(validate_scope_roots(&scopes).is_err());
+        scopes.insert(
+            "library".to_string(),
+            "/tmp/omnidesk-sync/library".to_string(),
+        );
+        assert!(validate_scope_roots(&scopes).is_ok());
+    }
+
+    #[test]
+    fn changed_root_is_reported_from_state_roots() {
+        without_root_overrides(|| {
+            let paths = test_paths("sync-changed-root");
+            let base = paths.root.parent().unwrap().to_path_buf();
+            let mut scopes = BTreeMap::new();
+            for name in ["work", "library", "artifacts", "reading"] {
+                scopes.insert(name.to_string(), base.join(name).display().to_string());
+            }
+            let config = SyncConfig {
+                enabled: false,
+                server_url: "https://desk.example.com".to_string(),
+                cf_client_id: "id".to_string(),
+                cf_client_secret: "secret".to_string(),
+                scopes,
+                state_file: state_path(&paths).display().to_string(),
+                ..Default::default()
+            };
+            fs::create_dir_all(config_path(&paths).parent().unwrap()).unwrap();
+            fs::write(config_path(&paths), serde_json::to_vec(&config).unwrap()).unwrap();
+            let old_work = base.join("old-work").display().to_string();
+            fs::create_dir_all(state_path(&paths).parent().unwrap()).unwrap();
+            fs::write(
+                state_path(&paths),
+                serde_json::json!({
+                    "last_sync": 1780600000.0,
+                    "snapshots": {"work": {"a.md": {"sha256": "x"}}},
+                    "conflicts": [],
+                    "roots": {"work": old_work}
+                })
+                .to_string(),
+            )
+            .unwrap();
+            let status = build_status(&paths);
+            assert_eq!(status.changed_roots, vec!["work".to_string()]);
         });
     }
 

@@ -57,6 +57,71 @@ HTTP_RETRY_DELAYS_SECONDS = (0.5, 1.5)
 OFFLINE_HTTP_STATUS = frozenset({502, 503, 504, 520, 521, 522, 523, 524, 530})
 CONFLICT_HISTORY_LIMIT = 500
 
+# 应用内同步的进度文件（可选）。脚本单线程运行，用模块级状态写 JSON 即可。
+_PROGRESS_FILE: Optional[Path] = None
+_PROGRESS: Dict[str, Any] = {}
+
+
+def configure_progress(path_value: Optional[str]) -> None:
+    global _PROGRESS_FILE, _PROGRESS
+    _PROGRESS_FILE = Path(path_value) if path_value else None
+    _PROGRESS = {
+        "phase": "starting",
+        "scope": "",
+        "message": "准备同步",
+        "completed": 0,
+        "total": 0,
+        "pulled": 0,
+        "pushed": 0,
+        "backed_up": 0,
+        "deleted": 0,
+        "conflicts": 0,
+        "updated_at": time.time(),
+    }
+    _flush_progress()
+
+
+def _flush_progress() -> None:
+    if _PROGRESS_FILE is None:
+        return
+    try:
+        _PROGRESS_FILE.parent.mkdir(parents=True, exist_ok=True)
+        payload = json.dumps(_PROGRESS, ensure_ascii=False).encode("utf-8")
+        _atomic_write_bytes(_PROGRESS_FILE, payload)
+    except OSError:
+        pass
+
+
+def progress_update(**fields: Any) -> None:
+    if _PROGRESS_FILE is None:
+        return
+    _PROGRESS.update(fields)
+    _PROGRESS["updated_at"] = time.time()
+    _flush_progress()
+
+
+def progress_increment(completed: int = 0, **fields: Any) -> None:
+    if _PROGRESS_FILE is None:
+        return
+    _PROGRESS["completed"] = int(_PROGRESS.get("completed") or 0) + int(completed)
+    for key, value in fields.items():
+        _PROGRESS[key] = int(_PROGRESS.get(key) or 0) + int(value)
+    _PROGRESS["updated_at"] = time.time()
+    _flush_progress()
+
+
+def _progress_change(action: str) -> None:
+    if _PROGRESS_FILE is None:
+        return
+    if action in ("pull", "conflict"):
+        progress_increment(1, pulled=1, conflicts=1 if action == "conflict" else 0)
+    elif action == "push":
+        progress_increment(1, pushed=1)
+    elif action in ("remote-delete", "local-trash"):
+        progress_increment(1, deleted=1)
+    else:
+        progress_increment(1)
+
 # 与服务端 gateway_sync.py 的忽略清单保持对齐。
 IGNORED_DIRS = frozenset(
     {".trash", ".history", ".candidates", ".git", ".obsidian", "node_modules", "target", "dist"}
@@ -316,7 +381,7 @@ def load_config(path: Path) -> SyncConfig:
 
 
 def _empty_state() -> Dict[str, Any]:
-    return {"last_sync": 0.0, "snapshots": {}, "conflicts": []}
+    return {"last_sync": 0.0, "snapshots": {}, "conflicts": [], "roots": {}}
 
 
 def _backup_corrupt_state(path: Path) -> Optional[Path]:
@@ -354,6 +419,12 @@ def load_state(path: Path, *, repair: bool) -> Dict[str, Any]:
                     raise ValueError("快照条目缺少 sha256")
         if any(not isinstance(item, dict) for item in conflicts):
             raise ValueError("冲突记录格式非法")
+        roots_raw = data.get("roots")
+        roots: Dict[str, str] = {}
+        if isinstance(roots_raw, dict):
+            for scope_name, root_value in roots_raw.items():
+                if isinstance(scope_name, str) and isinstance(root_value, str) and root_value:
+                    roots[scope_name] = root_value
         last_sync = float(data.get("last_sync") or 0.0)
     except (OSError, ValueError, TypeError) as exc:
         if repair:
@@ -365,7 +436,7 @@ def load_state(path: Path, *, repair: bool) -> Dict[str, Any]:
         else:
             print("[warning] 状态文件损坏，按空状态显示：" + str(exc))
         return _empty_state()
-    return {"last_sync": last_sync, "snapshots": snapshots, "conflicts": conflicts}
+    return {"last_sync": last_sync, "snapshots": snapshots, "conflicts": conflicts, "roots": roots}
 
 
 def save_state(path: Path, state: Dict[str, Any]) -> None:
@@ -442,9 +513,17 @@ def _urlopen(request: Request, *, timeout: float) -> Any:
 class SyncTransport:
     """urllib 封装：统一认证头、错误分类与响应校验。"""
 
-    def __init__(self, config: SyncConfig) -> None:
+    def __init__(
+        self,
+        config: SyncConfig,
+        *,
+        timeout: float = HTTP_TIMEOUT_SECONDS,
+        attempts: int = HTTP_RETRY_ATTEMPTS,
+    ) -> None:
         self.base_url = config.server_url.rstrip("/")
         self.headers = config.request_headers()
+        self.timeout = float(timeout)
+        self.attempts = max(1, int(attempts))
 
     def _open(
         self,
@@ -463,7 +542,7 @@ class SyncTransport:
             data = json.dumps(payload, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
             headers["Content-Type"] = "application/json; charset=utf-8"
         last_error: Optional[OfflineError] = None
-        for attempt in range(1, HTTP_RETRY_ATTEMPTS + 1):
+        for attempt in range(1, self.attempts + 1):
             try:
                 return self._open_once(
                     method,
@@ -474,7 +553,7 @@ class SyncTransport:
                 )
             except OfflineError as exc:
                 last_error = exc
-                if attempt >= HTTP_RETRY_ATTEMPTS:
+                if attempt >= self.attempts:
                     raise
                 delay = HTTP_RETRY_DELAYS_SECONDS[
                     min(attempt - 1, len(HTTP_RETRY_DELAYS_SECONDS) - 1)
@@ -487,7 +566,7 @@ class SyncTransport:
                     + " 第 "
                     + str(attempt)
                     + "/"
-                    + str(HTTP_RETRY_ATTEMPTS)
+                    + str(self.attempts)
                     + " 次失败："
                     + str(exc)
                     + "；"
@@ -507,7 +586,7 @@ class SyncTransport:
     ) -> Tuple[bytes, Dict[str, str]]:
         request = Request(url, data=data, headers=headers, method=method)
         try:
-            with _urlopen(request, timeout=HTTP_TIMEOUT_SECONDS) as response:
+            with _urlopen(request, timeout=self.timeout) as response:
                 raw = response.read()
                 response_headers = {key.lower(): value for key, value in response.headers.items()}
         except HTTPError as exc:
@@ -590,7 +669,9 @@ class SyncTransport:
             )
         return raw, digest
 
-    def fetch_manifest(self, scope: str) -> Dict[str, Dict[str, Any]]:
+    def fetch_manifest_bundle(
+        self, scope: str
+    ) -> Tuple[Dict[str, Dict[str, Any]], Optional[str]]:
         try:
             payload = self.json_request("GET", "/api/sync/manifest", query={"scope": scope})
         except OfflineError as exc:
@@ -603,9 +684,18 @@ class SyncTransport:
         if not isinstance(scopes, dict) or scope not in scopes:
             raise MissingScopeError("服务端 manifest 未返回同步域：" + scope)
         items = scopes.get(scope)
-        if not isinstance(items, list):
-            return {}
-        return _normalize_manifest(items, scope, warn=True)
+        files = _normalize_manifest(items, scope, warn=True) if isinstance(items, list) else {}
+        mac_root: Optional[str] = None
+        roots = payload.get("roots")
+        if isinstance(roots, dict):
+            value = roots.get(scope)
+            if isinstance(value, str) and value.strip():
+                mac_root = value
+        return files, mac_root
+
+    def fetch_manifest(self, scope: str) -> Dict[str, Dict[str, Any]]:
+        files, _mac_root = self.fetch_manifest_bundle(scope)
+        return files
 
 
 def _normalize_manifest(items: List[Any], scope: str, *, warn: bool) -> Dict[str, Dict[str, Any]]:
@@ -936,20 +1026,24 @@ def _execute_network_phase(
                     else:
                         snapshot.pop(change.rel_path, None)
                         print("[warning] 远端文件在同步期间消失，已跳过：" + change.rel_path)
+                _progress_change(change.action)
                 continue
 
             if change.action == "push":
                 target = _safe_local_path(root, change.rel_path)
                 if target.is_symlink():
                     print("[warning] 本地文件是 symlink，跳过上传：" + change.rel_path)
+                    progress_increment(1)
                     continue
                 try:
                     raw = target.read_bytes()
                 except OSError as exc:
                     print("[warning] 无法读取本地文件，跳过上传：" + change.rel_path + "（" + str(exc) + "）")
+                    progress_increment(1)
                     continue
                 if len(raw) > SYNC_MAX_FILE_BYTES:
                     print("[warning] 本地文件超过 20MB 上限，跳过上传：" + change.rel_path)
+                    progress_increment(1)
                     continue
                 digest = _sha256_bytes(raw)
                 payload = {
@@ -984,6 +1078,7 @@ def _execute_network_phase(
                                 payload={**payload, "expected_sha256": None},
                             )
                         else:
+                            _progress_change("conflict")
                             continue
                 else:
                     snapshot[change.rel_path] = {
@@ -992,6 +1087,7 @@ def _execute_network_phase(
                         "mtime": float(result.get("mtime") or time.time()),
                     }
                     counters["pushed"] += 1
+                    _progress_change("push")
                     continue
                 snapshot[change.rel_path] = {
                     "sha256": str(result.get("sha256") or digest),
@@ -999,9 +1095,11 @@ def _execute_network_phase(
                     "mtime": float(result.get("mtime") or time.time()),
                 }
                 counters["pushed"] += 1
+                _progress_change("push")
                 continue
 
             if change.action == "remote-delete":
+                _progress_change("remote-delete")
                 try:
                     transport.json_request(
                         "POST",
@@ -1043,6 +1141,7 @@ def _execute_network_phase(
                         expected_sha=change.expected_local_sha or "",
                     )
                 )
+                _progress_change("local-trash")
 
     except BaseException:
         for pending in pending_downloads:
@@ -1173,6 +1272,7 @@ def run_sync(
     state: Dict[str, Any],
     transport: SyncTransport,
 ) -> int:
+    progress_update(phase="manifest", message="读取 Mac 文件清单…")
     remote_manifests: Dict[str, Dict[str, Dict[str, Any]]] = {}
     warnings: List[str] = []
     for scope in config.scopes:
@@ -1189,6 +1289,7 @@ def run_sync(
     per_scope: Dict[str, Dict[str, int]] = {}
     new_conflicts: List[Dict[str, Any]] = list(state["conflicts"])
     executions: List[ScopeExecution] = []
+    prepared: List[Tuple[str, Path, Dict[str, Dict[str, Any]], Dict[str, Dict[str, Any]], ScopePlan]] = []
     try:
         for scope, remote in remote_manifests.items():
             local_root = Path(config.scopes[scope])
@@ -1197,18 +1298,41 @@ def run_sync(
             if not isinstance(snapshot_value, dict):
                 snapshot_value = {}
             snapshot: Dict[str, Dict[str, Any]] = dict(snapshot_value)
+            _guard_scope_root(state, scope, remote, local_root, local)
             plan = build_plan(scope, local, remote, snapshot)
             _print_warnings(plan.warnings)
+            prepared.append((scope, local_root, remote, snapshot, plan))
+
+        total_changes = sum(len(item[4].changes) for item in prepared)
+        progress_update(
+            phase="transfer",
+            scope="",
+            total=total_changes,
+            completed=0,
+            pulled=0,
+            pushed=0,
+            backed_up=0,
+            deleted=0,
+            conflicts=0,
+            message="开始同步",
+        )
+        for scope, _local_root, _remote, snapshot, plan in prepared:
+            progress_update(scope=scope, message="正在同步 " + scope)
             counters = {"pulled": 0, "pushed": 0, "deleted": 0, "conflicts": 0}
             executions.append(
                 _execute_network_phase(transport, config, plan, snapshot, counters)
             )
 
         # 所有域的网络阶段都成功后才统一落盘，断网时本地文件与快照保持原样。
-        for execution in executions:
+        progress_update(phase="commit", scope="", message="正在写入本地文件")
+        roots_state = state.setdefault("roots", {})
+        if not isinstance(roots_state, dict):
+            roots_state = {}
+            state["roots"] = roots_state
+        for execution, (scope, local_root, _remote, _snapshot, _plan) in zip(executions, prepared):
             _commit_scope(execution, new_conflicts)
-            scope = execution.plan.scope
             state["snapshots"][scope] = execution.snapshot
+            roots_state[scope] = str(local_root)
             per_scope[scope] = execution.counters
             for key in total:
                 total[key] += execution.counters[key]
@@ -1216,6 +1340,17 @@ def run_sync(
         state["conflicts"] = new_conflicts[-CONFLICT_HISTORY_LIMIT:]
         state["last_sync"] = time.time()
         save_state(config.state_file, state)
+        progress_update(
+            phase="done",
+            scope="",
+            message="同步完成",
+            completed=total_changes,
+            total=total_changes,
+            pulled=total["pulled"],
+            pushed=total["pushed"],
+            deleted=total["deleted"],
+            conflicts=total["conflicts"],
+        )
 
         print("[summary] " + _format_counts(total))
         for scope, counts in per_scope.items():
@@ -1258,6 +1393,322 @@ def run_sync_guarded(config: SyncConfig, *, dry_run: bool) -> int:
         return 1
     except (OSError, SyncError) as exc:
         print("[error] 同步失败：" + str(exc))
+        return 1
+
+
+def _normalized_root(value: str) -> str:
+    return os.path.normcase(os.path.realpath(os.path.abspath(os.path.expanduser(value))))
+
+
+def _guard_scope_root(
+    state: Dict[str, Any],
+    scope: str,
+    remote: Dict[str, Dict[str, Any]],
+    local_root: Path,
+    local: Dict[str, Dict[str, Any]],
+) -> None:
+    """防止本地目录被更换/清空后，把缺文件误判成删除并同步到 Mac。"""
+    snapshot = state["snapshots"].get(scope) or {}
+    if not isinstance(snapshot, dict) or not snapshot:
+        return
+    roots = state.get("roots")
+    if isinstance(roots, dict):
+        previous = roots.get(scope)
+        if isinstance(previous, str) and previous.strip():
+            if _normalized_root(previous) != _normalized_root(str(local_root)):
+                raise SyncError(
+                    "同步域 " + scope + " 的本地目录已变更（原：" + previous + "，现："
+                    + str(local_root) + "）。请先在「双端同步」中重新对齐该域；"
+                    "为避免误删 Mac 文件，本轮已停止。"
+                )
+    if remote and not local_root.is_dir():
+        raise SyncError(
+            "同步域 " + scope + " 的本地目录不存在：" + str(local_root)
+            + "。为避免把缺失目录当成删除同步到 Mac，本轮已停止；"
+            "如确实要更换目录，请先在「双端同步」中重新对齐该域。"
+        )
+
+
+def _compare_counts(
+    local: Dict[str, Dict[str, Any]],
+    remote: Dict[str, Dict[str, Any]],
+) -> Dict[str, int]:
+    identical = mac_only = local_only = differ = 0
+    for rel_path in sorted(set(local) | set(remote)):
+        local_item = local.get(rel_path)
+        remote_item = remote.get(rel_path)
+        if local_item and remote_item:
+            if local_item.get("sha256") == remote_item.get("sha256"):
+                identical += 1
+            else:
+                differ += 1
+        elif remote_item:
+            mac_only += 1
+        else:
+            local_only += 1
+    return {
+        "identical": identical,
+        "mac_only": mac_only,
+        "local_only": local_only,
+        "differ": differ,
+    }
+
+
+def run_align_preview(config: SyncConfig, transport: SyncTransport) -> Dict[str, Any]:
+    """首次对齐预检：只对比 Mac 与本机，不写盘、不发 POST。"""
+    scopes_payload: List[Dict[str, Any]] = []
+    totals = {
+        "local_files": 0,
+        "mac_files": 0,
+        "identical": 0,
+        "mac_only": 0,
+        "local_only": 0,
+        "differ": 0,
+    }
+    warnings: List[str] = []
+    for scope, local_dir in config.scopes.items():
+        local_root = Path(local_dir)
+        remote: Dict[str, Dict[str, Any]] = {}
+        mac_root = ""
+        try:
+            remote, mac_root_value = transport.fetch_manifest_bundle(scope)
+            mac_root = mac_root_value or ""
+        except MissingScopeError as exc:
+            warnings.append("服务端未配置同步域 " + scope + "：" + str(exc))
+        local = scan_local(local_root)
+        counts = _compare_counts(local, remote)
+        entry = {
+            "name": scope,
+            "local_root": str(local_root),
+            "mac_root": mac_root,
+            "local_files": len(local),
+            "mac_files": len(remote),
+            **counts,
+        }
+        scopes_payload.append(entry)
+        for key in totals:
+            totals[key] += int(entry[key])
+    return {"ok": True, "scopes": scopes_payload, "totals": totals, "warnings": warnings}
+
+
+def run_align_preview_guarded(config: SyncConfig, *, json_output: bool) -> int:
+    try:
+        transport = SyncTransport(config, timeout=15.0, attempts=1)
+        payload = run_align_preview(config, transport)
+        if json_output:
+            print(json.dumps(payload, ensure_ascii=False))
+        else:
+            for item in payload["scopes"]:
+                print(
+                    "[align] " + str(item["name"]) + "：相同 " + str(item["identical"])
+                    + " / 仅 Mac " + str(item["mac_only"])
+                    + " / 仅本机 " + str(item["local_only"])
+                    + " / 不同 " + str(item["differ"])
+                )
+            totals = payload["totals"]
+            print(
+                "[align] 合计：相同 " + str(totals["identical"])
+                + " / 仅 Mac " + str(totals["mac_only"])
+                + " / 仅本机 " + str(totals["local_only"])
+                + " / 不同 " + str(totals["differ"])
+            )
+            for warning in payload.get("warnings") or []:
+                print("[warning] " + str(warning))
+        return 0
+    except AuthError as exc:
+        if json_output:
+            print(json.dumps({"ok": False, "error_code": 3, "error": "认证失败：" + str(exc)}, ensure_ascii=False))
+            return 0
+        print("[auth_error] 认证失败：" + str(exc))
+        return 3
+    except OfflineError as exc:
+        if json_output:
+            print(json.dumps({"ok": False, "error_code": 2, "error": "Mac 暂时不可达：" + str(exc)}, ensure_ascii=False))
+            return 0
+        print("[offline_skipped] 网络不可用或服务端离线：" + str(exc))
+        return 2
+    except (ConfigError, ApiError, OSError, SyncError) as exc:
+        message = str(exc)
+        if json_output:
+            print(json.dumps({"ok": False, "error_code": 1, "error": message}, ensure_ascii=False))
+            return 0
+        print("[error] 对齐预检失败：" + message)
+        return 1
+
+
+def _align_order(scopes: List[str]) -> List[str]:
+    preferred = ["work", "library", "artifacts", "reading"]
+    ordered = [name for name in preferred if name in scopes]
+    ordered.extend(name for name in scopes if name not in ordered)
+    return ordered
+
+
+def _prune_empty_dirs(start: Path, root: Path) -> None:
+    root_real = Path(os.path.realpath(str(root)))
+    current = Path(os.path.realpath(str(start)))
+    while current != root_real and root_real in current.parents:
+        try:
+            current.rmdir()
+        except OSError:
+            return
+        current = current.parent
+
+
+def _backup_local_file(backup_root: Path, scope: str, rel_path: str, source: Path) -> Path:
+    target = backup_root / scope / Path(*rel_path.split("/"))
+    target.parent.mkdir(parents=True, exist_ok=True)
+    shutil.copy2(source, target)
+    if _sha256_file(source) != _sha256_file(target):
+        raise SyncError("备份文件校验失败：" + str(target))
+    return target
+
+
+def run_first_align_mac(
+    config: SyncConfig,
+    state: Dict[str, Any],
+    transport: SyncTransport,
+) -> int:
+    """首次对齐：以 Mac 为准。先备份本机不同/独有的文件，再拉取 Mac 内容。"""
+    progress_update(phase="manifest", scope="", message="读取 Mac 文件清单…")
+    order = _align_order(list(config.scopes.keys()))
+    manifests: Dict[str, Dict[str, Dict[str, Any]]] = {}
+    warnings: List[str] = []
+    for scope in order:
+        try:
+            remote, _mac_root = transport.fetch_manifest_bundle(scope)
+        except MissingScopeError as exc:
+            warnings.append("服务端未配置同步域 " + scope + "，本轮跳过：" + str(exc))
+            continue
+        manifests[scope] = remote
+    _print_warnings(warnings)
+
+    work: List[Tuple[str, Path, Dict[str, Dict[str, Any]], List[Tuple[str, bool, bool]]]] = []
+    total_changes = 0
+    for scope in order:
+        if scope not in manifests:
+            continue
+        local_root = Path(config.scopes[scope])
+        local = scan_local(local_root)
+        remote = manifests[scope]
+        operations: List[Tuple[str, bool, bool]] = []
+        for rel_path in sorted(set(local) | set(remote)):
+            local_item = local.get(rel_path)
+            remote_item = remote.get(rel_path)
+            if (
+                local_item
+                and remote_item
+                and local_item.get("sha256") == remote_item.get("sha256")
+            ):
+                continue
+            operations.append((rel_path, local_item is not None, remote_item is not None))
+        work.append((scope, local_root, remote, operations))
+        total_changes += len(operations)
+
+    backup_root = config.state_file.parent / (
+        "first-align-backup-" + datetime.now().strftime("%Y%m%d-%H%M%S")
+    )
+    progress_update(
+        phase="align",
+        scope="",
+        total=total_changes,
+        completed=0,
+        pulled=0,
+        pushed=0,
+        backed_up=0,
+        deleted=0,
+        conflicts=0,
+        message="开始以 Mac 为准对齐本机",
+    )
+    total_pulled = 0
+    total_backed = 0
+    total_removed = 0
+    snapshots = state.setdefault("snapshots", {})
+    roots = state.setdefault("roots", {})
+    if not isinstance(roots, dict):
+        roots = {}
+        state["roots"] = roots
+
+    for scope, local_root, remote, operations in work:
+        progress_update(scope=scope, message="正在对齐 " + scope)
+        for rel_path, has_local, has_remote in operations:
+            target = _safe_local_path(local_root, rel_path)
+            if has_local and target.is_file() and not target.is_symlink():
+                _backup_local_file(backup_root, scope, rel_path, target)
+                total_backed += 1
+                progress_increment(0, backed_up=1)
+            if has_remote:
+                raw, digest = transport.download(scope, rel_path)
+                expected = str(remote[rel_path].get("sha256") or "")
+                if expected and digest.lower() != expected.lower():
+                    raise IntegrityError(
+                        "下载内容 SHA-256 与清单不一致：" + scope + "/" + rel_path
+                    )
+                _atomic_write_bytes(target, raw)
+                total_pulled += 1
+                progress_increment(1, pulled=1)
+            else:
+                try:
+                    target.unlink()
+                except FileNotFoundError:
+                    pass
+                _prune_empty_dirs(target.parent, local_root)
+                total_removed += 1
+                progress_increment(1, deleted=1)
+        snapshots[scope] = {rel_path: dict(item) for rel_path, item in remote.items()}
+        roots[scope] = str(local_root)
+        save_state(config.state_file, state)
+
+    state["conflicts"] = []
+    state["last_sync"] = time.time()
+    save_state(config.state_file, state)
+    backup_note = str(backup_root) if total_backed > 0 else "无（本机没有需要备份的文件）"
+    print(
+        "[summary] 已按 Mac 对齐：拉取 " + str(total_pulled)
+        + " / 备份 " + str(total_backed)
+        + " / 清理本机多余 " + str(total_removed)
+        + "；备份目录：" + backup_note
+    )
+    progress_update(
+        phase="done",
+        scope="",
+        message="首次对齐完成",
+        completed=total_changes,
+        total=total_changes,
+        pulled=total_pulled,
+        backed_up=total_backed,
+        deleted=total_removed,
+    )
+    return 0
+
+
+def run_first_align_mac_guarded(config: SyncConfig) -> int:
+    try:
+        state = load_state(config.state_file, repair=True)
+        transport = SyncTransport(config)
+        return run_first_align_mac(config, state, transport)
+    except AuthError as exc:
+        print(
+            "[auth_error] 认证失败：" + str(exc)
+            + "。请检查 bearer_token 或 CF-Access Service Token，并确认设备时间正确。"
+        )
+        return 3
+    except OfflineError as exc:
+        print(
+            "[offline_skipped] 网络不可用或服务端离线：" + str(exc)
+            + "；本轮已停止，已完成对齐的同步域会保留，重试可继续。"
+        )
+        return 2
+    except IntegrityError as exc:
+        print("[error] 文件校验失败：" + str(exc))
+        return 1
+    except ConfigError as exc:
+        print("[config_error] " + str(exc))
+        return 1
+    except ApiError as exc:
+        print("[error] 服务端返回错误：" + str(exc))
+        return 1
+    except (OSError, SyncError) as exc:
+        print("[error] 首次对齐失败：" + str(exc))
         return 1
 
 
@@ -1352,7 +1803,19 @@ def build_parser() -> argparse.ArgumentParser:
     mode.add_argument("--once", action="store_true", help="执行一次同步后退出（默认）")
     mode.add_argument("--watch", action="store_true", help="常驻运行，按 interval_seconds 循环同步")
     mode.add_argument("--status", action="store_true", help="只读取状态文件，输出上次同步与冲突摘要")
+    mode.add_argument(
+        "--align-preview",
+        action="store_true",
+        help="首次对齐预检：只对比 Mac 与本机文件，不写盘",
+    )
+    mode.add_argument(
+        "--align-mac",
+        action="store_true",
+        help="首次对齐：以 Mac 为准，先备份本机不同或独有的文件，再拉取 Mac 内容",
+    )
     parser.add_argument("--dry-run", action="store_true", help="只计算并打印变更计划，不写盘、不发 POST")
+    parser.add_argument("--json", action="store_true", help="配合 --align-preview 输出 JSON")
+    parser.add_argument("--progress-file", metavar="PATH", help="写入进度 JSON 的文件路径")
     parser.add_argument(
         "--config",
         metavar="PATH",
@@ -1364,9 +1827,13 @@ def build_parser() -> argparse.ArgumentParser:
 def main(argv: Optional[List[str]] = None) -> int:
     parser = build_parser()
     args = parser.parse_args(argv)
+    configure_progress(args.progress_file)
     try:
         config = load_config(_resolve_config_path(args.config))
     except ConfigError as exc:
+        if args.json:
+            print(json.dumps({"ok": False, "error_code": 1, "error": str(exc)}, ensure_ascii=False))
+            return 0
         print("[config_error] " + str(exc))
         return 1
 
@@ -1374,6 +1841,10 @@ def main(argv: Optional[List[str]] = None) -> int:
         return run_status(config)
     if args.watch:
         return run_watch(config)
+    if args.align_preview:
+        return run_align_preview_guarded(config, json_output=args.json)
+    if args.align_mac:
+        return run_first_align_mac_guarded(config)
     return run_sync_guarded(config, dry_run=args.dry_run)
 
 

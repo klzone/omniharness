@@ -19,12 +19,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use serde::{Deserialize, Serialize};
 
 use crate::app_paths::AppPaths;
-use crate::platform::home_dir;
-use crate::settings::assert_artifact_root_allowed;
-use crate::task_shell::{
-    assert_local_root_allowed, assert_outside_repo, read_reading_source, utc_iso8601,
-    ReadingSource,
-};
+use crate::task_shell::{read_reading_source, utc_iso8601, ReadingSource};
 use crate::worklog_records::{
     is_safe_id, write_new_atomically, write_replace_atomically,
 };
@@ -261,29 +256,10 @@ fn new_id(prefix: &str, now: f64) -> String {
     format!("{prefix}_{stamp}-{seq}")
 }
 
-/// 阅读目录：开发/测试可用 `OMNIDESK_READING_ROOT` 指向一次性根；正式默认在仓库外。
+/// 阅读目录：开发/测试可用 `OMNIDESK_READING_ROOT` 指向一次性根；
+/// 其次读取「存储与目录」里的阅读目录设置；默认在仓库外的 `~/OmniDesk/reading`。
 pub fn resolve_reading_root(paths: &AppPaths) -> Result<PathBuf, String> {
-    let env_override = std::env::var_os(READING_ROOT_ENV).filter(|v| !v.is_empty());
-    let root = match env_override {
-        Some(raw) => {
-            let path = PathBuf::from(raw);
-            if !path.is_absolute() {
-                return Err(format!("{} 必须是绝对路径", READING_ROOT_ENV));
-            }
-            assert_local_root_allowed(&path)?;
-            assert_outside_repo(&path)?;
-            path
-        }
-        None => {
-            let home = home_dir().ok_or_else(|| "无法确定用户主目录，无法定位阅读目录".to_string())?;
-            let path = home.join(DEFAULT_READING_SUBDIR);
-            assert_artifact_root_allowed(&path, Some(&paths.root))?;
-            path
-        }
-    };
-    if !root.is_absolute() {
-        return Err(format!("阅读目录必须是绝对路径：{}", root.display()));
-    }
+    let root = crate::settings::effective_reading_root_path(paths)?;
     fs::create_dir_all(&root)
         .map_err(|e| format!("创建阅读目录失败（{}）：{}", root.display(), e))?;
     for name in ["books", "meta", "progress", "notes", "exports"] {
@@ -291,11 +267,9 @@ pub fn resolve_reading_root(paths: &AppPaths) -> Result<PathBuf, String> {
             .map_err(|e| format!("创建阅读子目录 {} 失败：{}", name, e))?;
     }
     // 创建后再校验一次，避免软链接把真实落点引到禁区。
-    if std::env::var_os(READING_ROOT_ENV).filter(|v| !v.is_empty()).is_some() {
-        assert_local_root_allowed(&root)?;
-        assert_outside_repo(&root)?;
-    } else {
-        assert_artifact_root_allowed(&root, Some(&paths.root))?;
+    let after_create = crate::settings::effective_reading_root_path(paths)?;
+    if after_create != root {
+        return Err("阅读目录设置在解析后发生变化，请重试".to_string());
     }
     Ok(root)
 }

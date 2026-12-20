@@ -148,6 +148,9 @@ import type {
   SensitiveDictEntry,
   SensitiveDictSaveReceipt,
   SensitiveDictView,
+  AppSoftwareInfo,
+  AppUpdateInfo,
+  FirstAlignPreview,
   SyncConfigInput,
   SyncRunResult,
   SyncStatusView,
@@ -3263,6 +3266,41 @@ export async function collectModelEffortEvidence(input: {
   /** 立即执行一次同步；dryRun 只计算变更计划，不写本地或远端。 */
   syncRunNow(dryRun = false): Promise<SyncRunResult> {
     return invoke<SyncRunResult>("sync_run_now", { dryRun }).catch((e) => {
+      throw new Error(normalizeError(e));
+    });
+  },
+
+  /** 首次对齐预检：只对比 Mac 与本机文件，不写盘。 */
+  syncFirstAlignPreview(): Promise<FirstAlignPreview> {
+    return invoke<FirstAlignPreview>("sync_first_align_preview").catch((e) => {
+      throw new Error(normalizeError(e));
+    });
+  },
+
+  /** 首次对齐：mode = "mac"（以 Mac 为准，先备份）或 "merge"（合并两端）。 */
+  syncFirstAlignApply(mode: "mac" | "merge"): Promise<SyncRunResult> {
+    return invoke<SyncRunResult>("sync_first_align_apply", { mode }).catch((e) => {
+      throw new Error(normalizeError(e));
+    });
+  },
+
+  /** 更改某个同步域的本机目录（路径必须在系统选择框中选中并已授权）。 */
+  syncSetLocalRoot(domain: string, path: string): Promise<SyncStatusView> {
+    return invoke<SyncStatusView>("sync_set_local_root", { domain, path }).catch((e) => {
+      throw new Error(normalizeError(e));
+    });
+  },
+
+  /** 软件信息：当前版本、平台与 GitHub 地址。 */
+  appSoftwareInfo(): Promise<AppSoftwareInfo> {
+    return invoke<AppSoftwareInfo>("app_software_info").catch((e) => {
+      throw new Error(normalizeError(e));
+    });
+  },
+
+  /** 检查 GitHub 最新发布版本。 */
+  appCheckUpdate(): Promise<AppUpdateInfo> {
+    return invoke<AppUpdateInfo>("app_check_update").catch((e) => {
       throw new Error(normalizeError(e));
     });
   },

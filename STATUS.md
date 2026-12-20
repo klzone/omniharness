@@ -1,5 +1,14 @@
 # 执行状态
 
+## 0.2.101：双端同步首次对齐、目录映射、实时进度与软件信息（2026-12-20）
+
+- **用户现场（file fact）：** Windows 0.2.100 的「最近一次运行」显示 `15:08 [plan] 合计：拉取 3640 / 推送 1815 / 软删 0 / 冲突 3043` 后本机页面不变。`[plan]` 只由 `--dry-run`（仅检查变更）输出，不写盘；且 Windows 首次同步没有快照基线，普通三方对比会把两端同名但内容不同的文件全部判为冲突（Mac `reading` 3305 个文件，另有 1815 个本机独有文件），直接跑增量会在本机产生数千个 `.win-conflict-*` 副本并上传大量本机文件。Mac 网关日志显示 14:42–14:59 Windows 已推送 39 个 `artifacts` 文件，15:12 又上传了 4.2MB 字体；页面不更新还因为原实现等所有域网络阶段完成才统一 `_commit_scope`。
+- **首次对齐与目录映射（file fact）：** `scripts/omnidesk_sync.py` 新增 `--align-preview [--json]`（只对比不写盘，输出相同/仅 Mac/仅本机/不同文件数与 Mac 端根目录）、`--align-mac`（按 work→library→artifacts→reading 顺序逐域对齐：先把本机不同/独有文件备份到 `state_file.parent()/first-align-backup-<时间>/` 并校验 SHA-256，再拉取 Mac 内容、清理本机多余文件，逐域保存快照与 roots），以及 `--progress-file`（phase/scope/completed/total/pulled/pushed/backed_up/deleted/conflicts 原子更新）。普通同步记录各域本地根目录，检测到根目录变更或目录不存在时拒绝执行，避免把缺失误判为删除同步到 Mac。`web_gateway.py` 的 manifest 响应新增 `roots` 元信息。
+- **宿主与设置页（file fact）：** `sync_center.rs` 新增 `running/progress/needs_first_align/changed_roots` 状态、运行/进度文件、首次对齐预检与执行命令、`sync_set_local_root`；`default_scopes` 的 `library` 改为固定取库根（不再优先取知识库只读目录），`reading` 改用可配置阅读目录；未完成首次对齐时阻止普通同步与自动后台同步。`settings.rs` / `reading_store.rs` 新增 `reading_root` 设置（环境变量 > 用户设置 > 默认 `~/OmniDesk/reading`）。`FirstAlignPanel.tsx` 展示四域 Mac/本机路径映射、文件计数、「更改目录」、以 Mac 为准/合并两端确认；`SyncProgressCard.tsx` 与 `sync.tsx` 轮询状态，显示同步中、已用时、进度条、当前域与计数。新增「软件信息」设置分项（`AboutPage.tsx` + `commands/about.rs`）：当前版本、平台/架构、GitHub/Releases/Issues 链接与打开/复制、手动检查更新（GitHub latest release，比较版本并展示说明与下载入口，只读公开元数据）。
+- **界面参考（screenshots-design-inspiration，MCP 只读检索）：** 查询设置页同步进度与软件更新布局（Notion、Forge 等）。借鉴两点：同步状态集中在状态卡片内用「状态 + 计时 + 进度条 + 计数」呈现，软件信息用版本/更新状态行加明确的 GitHub 链接按钮，不堆叠次要说明。
+- **验证（script，实际执行）：** `python3 -m pytest tests/gateway/test_sync_client.py tests/gateway/test_sync_api.py tests/gateway/test_sync_transport.py tests/gateway/test_sync_first_align.py -q` → 30 passed（含首次对齐预检、以 Mac 为准备份覆盖、目录变更阻断、普通同步进度文件）；`npx tsc --noEmit` 通过；`npm run build` 通过；`npm test` 184/184；`cargo test --lib --offline -- --test-threads=1` → 1595 passed / 0 failed / 2 ignored（含 sync_center 12 项、about 2 项、settings 70 项、reading_store 21 项）；`cargo check --bins --offline` 通过。
+- **未验证：** 未在 Windows 实机安装 0.2.101 执行首次对齐与真实进度显示；未在真实公网环境验证 GitHub API 更新检查；Mac 网关需重启后才会在 manifest 返回 `roots` 元信息（不影响首次对齐本身）；未在真实 Tauri 窗口点击验证新面板的布局与交互。
+
 ## 0.2.100：Windows 双端同步读超时修复（2026-12-20）
 
 - **用户实机证据（file fact）：** Windows 0.2.99 同步输出为 `2026/12/20 13:03:02 [offline_skipped] 网络不可用或服务端离线: the read operation time out;本轮未修改本地文件与快照。`；Mac Gateway 与 cloudflared 均正常运行，公网同步接口返回 200，非服务端离线。

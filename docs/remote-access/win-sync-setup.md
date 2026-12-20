@@ -5,13 +5,15 @@ Mac 作为主存储，Windows 作为本地备份和日常使用端。客户端�
 
 ## 客户端内设置（推荐）
 
-0.2.98 起，桌面端「设置 → 双端同步」已内置配置与后台执行：
+0.2.101 起，桌面端「设置 → 双端同步」已内置配置、首次对齐、后台执行与实时进度：
 
 1. 在 Windows 的 OmniDesk 中打开「设置 → 双端同步」。
-2. 填入 Mac 端 Gateway 地址与 Cloudflare Access Service Token（Client ID / Secret）。
+2. 填入 Mac 端 Gateway 地址与 Cloudflare Access Service Token（Client ID / Secret）并点「保存设置」。
    已有的 Mac 配置可在 Mac 的 `~/.omnidesk/win-sync-config.json` 中查看。
-3. 先点「仅检查变更」，确认计划后点「立即同步」。
-4. 勾选「应用打开时自动后台同步」并保存；Windows 关闭应用期间不会在后台运行。
+3. 首次同步前会进入「首次对齐」页：按 work / library / artifacts / reading 四行展示 Mac 端根目录与本机目录映射，并预检相同、仅 Mac、仅本机、内容不同的文件数。本机目录可点「更改目录」改到已有或新建目录（例如 `D:\OmniDesk\gongzuo`），目录名不要求和 Mac 相同，只要域内相对路径一致。
+4. 确认后选择「以 Mac 为准，覆盖本机」（推荐：先把本机不同或独有的文件备份到应用数据目录的 `sync/first-align-backup-<时间>/`，再按 Mac 内容覆盖，按 work、library、artifacts、reading 顺序逐域落盘）或「合并两端」（保留本机独有文件并生成 `.win-conflict-*` 副本）。首次对齐完成前，自动后台同步不会启动。
+5. 对齐完成后进入常规增量同步。同步页会显示运行状态、已用时、当前域与进度条（已完成/总数）；首次对齐与普通同步都会实时刷新。
+6. 勾选「应用打开时自动后台同步」并保存；Windows 关闭应用期间不会在后台运行。可在「设置 → 软件信息」查看当前版本、检查更新与 GitHub 地址。
 
 内置同步覆盖四个目录域：
 
@@ -147,6 +149,18 @@ powershell -ExecutionPolicy Bypass -File scripts\install-win-sync-task.ps1 -Unin
 - 下载使用临时文件 + fsync + 原子替换，失败不会留下半个文件。
 
 ## 6. 常见问题
+
+**第一次打开同步页为什么不能直接点「立即同步」**
+没有上次同步快照时，普通三方对比会把两端同名但内容不同的文件全部判为冲突。0.2.101 会先展示「首次对齐」：确认四个同步域的目录映射，再选择以 Mac 为准（先备份本机）或合并两端；首次对齐完成前常规同步按钮保持禁用。
+
+**Windows 可以换文件夹名字吗（例如把库目录叫 gongzuo）**
+可以。同步按逻辑域（work / library / artifacts / reading）和域内相对路径进行，不要求两端目录名或盘符相同。在首次对齐页或「重新对齐本机」里点「更改目录」选择本机目录即可；库域始终对应「库根」，知识库（只读）只是库根下的子目录/视图。四个同步域目录不能相同或互相嵌套。
+
+**已经同步过，后来改了本机目录 / 提示「本地目录已变更」**
+不要把旧快照直接指向空目录跑增量：三方对比会把「本机文件缺失」当成用户删除，从而软删 Mac 文件。客户端检测到域目录变更或目录不存在会停止本轮；请在同步页点「以 Mac 为准，重新对齐本机」（先备份新目录里不同/独有的文件，再拉取 Mac 内容并重置快照）。
+
+**Mac 端改了库目录名（例如改成 Work）**
+同步协议只看 Gateway 的目录配置。Mac 端自定义目录名后需同步更新 `gateway-config.json` 的 `paths`（`workspace_roots`、`library_root` 或 `knowledge_root`、`artifacts_root`、`reading_root`），首次对齐页会展示从 Gateway 取得的 Mac 端各域根目录供核对。
 
 **`[auth_error]` / 退出码 3**
 检查 Client ID/Secret 是否完整、是否已删除或过期；检查 Access 应用策略里 Include 是否选中了该 Service Token；检查 Windows 时间是否准确。修正后重新执行 `--once`。

@@ -1206,3 +1206,79 @@
     display: none;
   }
 }
+
+/* 双端同步：进度条与首次对齐目录映射 */
+.settings-surface .sync-progress-card {
+  margin-bottom: 0.65rem;
+}
+
+.settings-surface .sync-progress-track {
+  height: 8px;
+  margin-top: 0.35rem;
+  border-radius: 999px;
+  background: var(--od-neu-surface);
+  overflow: hidden;
+}
+
+.settings-surface .sync-progress-fill {
+  height: 100%;
+  border-radius: 999px;
+  background: var(--color-primary);
+  transition: width 0.3s ease;
+}
+
+.settings-surface .sync-align-pane {
+  margin-bottom: 0.9rem;
+}
+
+.settings-surface .sync-align-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.55rem;
+  margin-top: 0.6rem;
+}
+
+.settings-surface .sync-align-row {
+  display: grid;
+  grid-template-columns: minmax(8rem, 12rem) minmax(0, 1fr) max-content max-content;
+  gap: 0.75rem;
+  align-items: center;
+  padding: 0.65rem 0.8rem;
+  border-radius: 0.75rem;
+  background: var(--od-neu-sunken);
+  border: 1px solid var(--od-neu-surface);
+}
+
+.settings-surface .sync-align-domain {
+  display: flex;
+  flex-direction: column;
+  gap: 0.15rem;
+  font-size: 12.5px;
+}
+
+.settings-surface .sync-align-domain .hint {
+  margin: 0;
+  font-size: 10.5px;
+}
+
+.settings-surface .sync-align-paths {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.2rem;
+}
+
+.settings-surface .sync-align-counts {
+  font-size: 11.5px;
+  white-space: nowrap;
+}
+
+.settings-surface .sync-confirm-card .actions {
+  margin-top: 0.5rem;
+}
+
+@media (max-width: 900px) {
+  .settings-surface .sync-align-row {
+    grid-template-columns: 1fr;
+  }
+}

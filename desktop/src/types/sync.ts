@@ -21,6 +21,21 @@ export interface SyncLastResult {
   message: string;
 }
 
+export interface SyncProgress {
+  phase: string;
+  scope: string;
+  message: string;
+  completed: number;
+  total: number;
+  pulled: number;
+  pushed: number;
+  backed_up: number;
+  deleted: number;
+  conflicts: number;
+  updated_at: number;
+  started_at: number;
+}
+
 export interface SyncStatusView {
   config_path: string;
   state_file: string;
@@ -36,6 +51,10 @@ export interface SyncStatusView {
   conflicts: SyncConflictItem[];
   last_result: SyncLastResult | null;
   config_error: string | null;
+  running: boolean;
+  progress: SyncProgress | null;
+  needs_first_align: boolean;
+  changed_roots: string[];
 }
 
 export interface SyncConfigInput {
@@ -51,4 +70,52 @@ export interface SyncRunResult {
   exit_code: number;
   output: string;
   status: SyncStatusView;
+}
+
+export interface FirstAlignScopeCount {
+  name: string;
+  label: string;
+  local_root: string;
+  mac_root: string;
+  local_files: number;
+  mac_files: number;
+  identical: number;
+  mac_only: number;
+  local_only: number;
+  differ: number;
+}
+
+export interface FirstAlignTotals {
+  local_files: number;
+  mac_files: number;
+  identical: number;
+  mac_only: number;
+  local_only: number;
+  differ: number;
+}
+
+export interface FirstAlignPreview {
+  scopes: FirstAlignScopeCount[];
+  totals: FirstAlignTotals;
+  warnings: string[];
+}
+
+export interface AppSoftwareInfo {
+  version: string;
+  platform: string;
+  arch: string;
+  repo_url: string;
+  releases_url: string;
+  issues_url: string;
+}
+
+export interface AppUpdateInfo {
+  current_version: string;
+  latest_version: string;
+  has_update: boolean;
+  release_url: string;
+  published_at: string;
+  notes: string;
+  checked_at: number;
+  message: string;
 }

@@ -63,6 +63,9 @@ pub struct Settings {
     /// None 表示使用默认目录；与成果目录、库根、知识库根互相独立。
     #[serde(default)]
     pub working_root: Option<String>,
+    /// 阅读与 RSS 根目录；None 表示使用默认 `~/OmniDesk/reading`。
+    #[serde(default)]
+    pub reading_root: Option<String>,
     /// 按端点类别授予的模型权限。旧设置文件缺少该字段时按“全部关闭”处理。
     #[serde(default)]
     pub model_permissions: ModelPermissions,
@@ -207,6 +210,7 @@ impl Default for Settings {
             library_root: None,
             knowledge_vault_root: None,
             working_root: None,
+            reading_root: None,
             model_permissions: ModelPermissions::default(),
             thread_categories: standard_thread_categories(),
             engine_profile: None,
@@ -334,6 +338,14 @@ pub fn load(config_dir: &Path) -> Result<Settings, String> {
         }
         if root.trim().is_empty() {
             return Err("工作记录根为空，拒绝使用；请删除该设置项或填写绝对路径".to_string());
+        }
+    }
+    if let Some(root) = settings.reading_root.as_deref() {
+        if root.chars().count() > MAX_PATH_CHARS {
+            return Err("阅读目录路径过长，拒绝使用".to_string());
+        }
+        if root.trim().is_empty() {
+            return Err("阅读目录为空，拒绝使用；请删除该设置项或填写绝对路径".to_string());
         }
     }
     validate_categories(&settings.thread_categories)?;
@@ -775,6 +787,61 @@ pub fn set_working_root(paths: &AppPaths, raw: &str) -> Result<PathBuf, String> 
     probe_writable(&candidate)?;
     let mut settings = load(&paths.config)?;
     settings.working_root = Some(candidate.display().to_string());
+    write_settings(&paths.config, &settings)?;
+    Ok(candidate)
+}
+
+/// 用户显式配置的阅读目录（未配置时为 None）。
+pub fn configured_reading_root(config_dir: &Path) -> Result<Option<PathBuf>, String> {
+    Ok(load(config_dir)?.reading_root.map(PathBuf::from))
+}
+
+/// 当前生效的阅读目录（不创建目录）：环境变量 > 用户设置 > 默认 `~/OmniDesk/reading`。
+pub fn effective_reading_root_path(paths: &AppPaths) -> Result<PathBuf, String> {
+    if let Some(raw) = std::env::var_os("OMNIDESK_READING_ROOT").filter(|v| !v.is_empty()) {
+        let path = PathBuf::from(raw);
+        if !path.is_absolute() {
+            return Err("OMNIDESK_READING_ROOT 必须是绝对路径".to_string());
+        }
+        assert_local_root_allowed(&path)?;
+        assert_outside_repo(&path)?;
+        return Ok(path);
+    }
+    if let Some(configured) = configured_reading_root(&paths.config)? {
+        assert_artifact_root_allowed(&configured, Some(&paths.root))?;
+        return Ok(configured);
+    }
+    let home = crate::platform::home_dir()
+        .ok_or_else(|| "无法确定用户主目录，无法定位阅读目录".to_string())?;
+    let path = home.join("OmniDesk").join("reading");
+    assert_artifact_root_allowed(&path, Some(&paths.root))?;
+    Ok(path)
+}
+
+/// 应用并持久化阅读目录：校验 → 创建 → 再次校验 → 探针 → 写入设置。
+pub fn set_reading_root(paths: &AppPaths, raw: &str) -> Result<PathBuf, String> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return Err("请输入绝对路径，例如 /home/you/OmniDesk/reading".to_string());
+    }
+    if trimmed.chars().count() > MAX_PATH_CHARS {
+        return Err("路径过长，拒绝使用".to_string());
+    }
+    let candidate = PathBuf::from(trimmed);
+    if !candidate.is_absolute() {
+        return Err(format!("必须是绝对路径：{}", candidate.display()));
+    }
+    assert_artifact_root_allowed(&candidate, Some(&paths.root))?;
+    fs::create_dir_all(&candidate)
+        .map_err(|e| format!("创建阅读目录失败（{}）：{}", candidate.display(), e))?;
+    assert_artifact_root_allowed(&candidate, Some(&paths.root))?;
+    probe_writable(&candidate)?;
+    for name in ["books", "meta", "progress", "notes", "exports"] {
+        fs::create_dir_all(candidate.join(name))
+            .map_err(|e| format!("创建阅读子目录 {} 失败：{}", name, e))?;
+    }
+    let mut settings = load(&paths.config)?;
+    settings.reading_root = Some(candidate.display().to_string());
     write_settings(&paths.config, &settings)?;
     Ok(candidate)
 }

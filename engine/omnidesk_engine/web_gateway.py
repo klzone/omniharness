@@ -1567,15 +1567,24 @@ class GatewayRequestHandler(BaseHTTPRequestHandler):
             if not root.is_dir():
                 raise GatewayError(400, "invalid_argument", "同步域根不存在：" + scope)
             files = build_manifest(root, scope)
-            self._send_json(200, {"server_time": time.time(), "scopes": {scope: files}})
+            self._send_json(
+                200,
+                {
+                    "server_time": time.time(),
+                    "scopes": {scope: files},
+                    "roots": {scope: str(root)},
+                },
+            )
             return
         scopes: dict[str, list[dict]] = {}
+        roots: dict[str, str] = {}
         for name in SCOPE_NAMES:
             root = resolve_scope_root(self.app.config.paths, name)
             if root is None or not root.is_dir():
                 continue
             scopes[name] = build_manifest(root, name)
-        self._send_json(200, {"server_time": time.time(), "scopes": scopes})
+            roots[name] = str(root)
+        self._send_json(200, {"server_time": time.time(), "scopes": scopes, "roots": roots})
 
     def _sync_file_get(self, query: str) -> None:
         values = parse_qs(query, keep_blank_values=True)
