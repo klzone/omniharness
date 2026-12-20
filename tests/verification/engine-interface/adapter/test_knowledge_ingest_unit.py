@@ -50,9 +50,11 @@ class IngestPromptTests(unittest.TestCase):
         self.assertIn("relative_path", result.prompt)
         self.assertIn("archive_moves", result.prompt)
         self.assertIn("inbox/ 或 raw/", JSON_OUTPUT_SPEC)
-        self.assertIn("正文不超过 320 字", JSON_OUTPUT_SPEC)
-        self.assertIn("原标题（上）/（中）/（下）", JSON_OUTPUT_SPEC)
-        self.assertIn("参见", JSON_OUTPUT_SPEC)
+        self.assertIn("正文采用弹性长度（不含 frontmatter）", JSON_OUTPUT_SPEC)
+        self.assertIn("简单概念/小技巧保持精炼", JSON_OUTPUT_SPEC)
+        self.assertIn("宿主硬上限 2000 字", JSON_OUTPUT_SPEC)
+        self.assertIn("不要为了凑短卡硬拆成「（上）（下）」碎片", JSON_OUTPUT_SPEC)
+        self.assertIn("sources 必须指向本批次真实存在的文件", JSON_OUTPUT_SPEC)
 
     def test_multiple_files_keep_order(self):
         files = [
