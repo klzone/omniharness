@@ -4,7 +4,6 @@
 
 import { invoke } from "@tauri-apps/api/core";
 import type {
-  HeartbeatScan,
   SchedulerConfig,
   SchedulerSnapshot,
   SchedulerTick,
@@ -36,11 +35,6 @@ export const scheduler = {
     });
   },
 
-  markReviewed(): Promise<SchedulerSnapshot> {
-    return invoke<SchedulerSnapshot>("scheduler_mark_reviewed").catch((e) => {
-      throw new Error(normalizeError(e));
-    });
-  },
 
   markHeartbeat(): Promise<SchedulerSnapshot> {
     return invoke<SchedulerSnapshot>("scheduler_mark_heartbeat").catch((e) => {
@@ -48,13 +42,4 @@ export const scheduler = {
     });
   },
 
-  /** 只做本地确定性扫描，不调模型、不写文件。 */
-  heartbeatScan(inputText: string, today: string | null = null): Promise<HeartbeatScan> {
-    return invoke<HeartbeatScan>("scheduler_heartbeat_scan", {
-      inputText,
-      today,
-    }).catch((e) => {
-      throw new Error(normalizeError(e));
-    });
-  },
 };

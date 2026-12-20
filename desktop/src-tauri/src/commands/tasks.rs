@@ -18,9 +18,8 @@ use crate::{
     priority_rules,
     profile_rules,
     route_classifier,
-    scene_overview,
     settings,
-    task_shell::{self, SaveArtifactRequest, UsageRecordInput},
+    task_shell,
     task_store,
 };
 use crate::host_runtime::{
@@ -54,25 +53,10 @@ pub struct TaskDeleted {
     pub path: String,
 }
 
-#[tauri::command(async)]
-pub(crate) fn task_types() -> serde_json::Value {
-    serde_json::json!({
-        "shell_version": task_shell::SHELL_VERSION,
-        "analysis_schema": task_shell::ANALYSIS_SCHEMA,
-        "types": task_shell::task_types(),
-    })
-}
-
 /// 返回编译期嵌入的合成样例（纯虚构数据）。
 #[tauri::command(async)]
 pub(crate) fn task_samples() -> serde_json::Value {
     serde_json::json!({ "samples": task_shell::samples() })
-}
-
-/// 返回解释阶段规则正文（只读展示，帮助使用者了解约束）。
-#[tauri::command(async)]
-pub(crate) fn task_explanation_rules() -> serde_json::Value {
-    serde_json::json!({ "rules": task_shell::explanation_rules() })
 }
 
 /// 本地数据根信息（产物与使用记录的落盘位置）。
@@ -224,23 +208,6 @@ pub(crate) fn task_transition_impl(
     })
 }
 
-pub(crate) fn task_append_progress_impl(
-    root: &std::path::Path,
-    policy: &profile_rules::RulePolicy,
-    id: &str,
-    text: &str,
-    now: f64,
-) -> Result<TaskSaved, String> {
-    let (masked, counts) = gate_user_text(text, policy, "任务进展")?;
-    let task = task_store::append_progress(root, id, &masked, now)?;
-    Ok(TaskSaved {
-        task,
-        masked: counts.any(),
-        masked_id_card: counts.id_card,
-        masked_phone: counts.phone,
-    })
-}
-
 pub(crate) fn task_candidate_confirm_impl(
     root: &std::path::Path,
     policy: &profile_rules::RulePolicy,
@@ -362,17 +329,6 @@ pub(crate) fn task_transition(
     )
 }
 
-#[tauri::command(async)]
-pub(crate) fn task_append_progress(
-    state: State<'_, SharedHost>,
-    id: String,
-    text: String,
-) -> Result<TaskSaved, String> {
-    let root = work_root(&state)?;
-    let policy = current_rule_policy(&state)?;
-    task_append_progress_impl(&root, &policy, &id, &text, task_shell::now_secs())
-}
-
 /// 用户调整重要性（OD-QS-405）：source 固定为 user，理由必填并过统一闸门。
 #[tauri::command(async)]
 pub(crate) fn task_set_importance(
@@ -464,28 +420,6 @@ pub(crate) fn task_set_due(
         masked_id_card: counts.id_card,
         masked_phone: counts.phone,
     })
-}
-
-/// 用户补充预计耗时；None 表示清除。无自由文本入参。
-#[tauri::command(async)]
-pub(crate) fn task_set_estimated(
-    state: State<'_, SharedHost>,
-    id: String,
-    minutes: Option<u32>,
-) -> Result<task_store::Task, String> {
-    let root = work_root(&state)?;
-    task_store::set_estimated_minutes(&root, &id, minutes, task_shell::now_secs())
-}
-
-/// 用户设置前置任务；存在性、无环与不自依赖由存储层校验。
-#[tauri::command(async)]
-pub(crate) fn task_set_dependency(
-    state: State<'_, SharedHost>,
-    id: String,
-    depends_on: Vec<String>,
-) -> Result<task_store::Task, String> {
-    let root = work_root(&state)?;
-    task_store::set_depends_on(&root, &id, &depends_on, task_shell::now_secs())
 }
 
 /// 任务四象限视图（OD-QS-410）：只读派生，不落盘。
@@ -858,70 +792,6 @@ pub(crate) fn task_set_model_route(
     }))
 }
 
-/// 改为跟随 DSH 设置（OD-ARCH-050）。
-///
-/// 归档 OmniDesk 自己的模型覆盖文件（**不删除**，改名留在原地便于回滚），停掉引擎；
-/// 下次任务按 DSH Profile 里配置的 provider 与默认模型启动。
-#[tauri::command(async)]
-pub(crate) fn task_clear_model_route(
-    app: tauri::AppHandle,
-    state: State<'_, SharedHost>,
-) -> Result<serde_json::Value, String> {
-    let app_root = {
-        let host = state.lock().unwrap();
-        host.paths.root.clone()
-    };
-    let overlay = model_routes::overlay_path(&app_root);
-    let archived = if overlay.is_file() {
-        let stamp = std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .map(|d| d.as_secs())
-            .unwrap_or(0);
-        let target = overlay.with_file_name(format!("omnidesk-model.yml.bak-{}", stamp));
-        std::fs::rename(&overlay, &target)
-            .map_err(|e| format!("归档模型覆盖文件失败（{}）：{}", overlay.display(), e))?;
-        if let Some(dir) = overlay.parent() {
-            crate::store_util::prune_timestamped_backups(dir, "omnidesk-model.yml", 3);
-        }
-        Some(target)
-    } else {
-        None
-    };
-
-    // 覆盖文件已归档：先让 supervisor 与事实快照去掉这个补丁，再停引擎。
-    sync_model_overlay(&app, state.inner(), &app_root);
-
-    // 引擎已在跑时仍按旧覆盖文件启动：停掉它，下次任务按 DSH 配置重启。
-    let lifecycle = {
-        let host = state.lock().unwrap();
-        Arc::clone(&host.lifecycle)
-    };
-    let change = lifecycle.begin_change();
-    match stop_engine(state.inner(), Duration::from_secs(10)) {
-        Ok(_) => change.succeed(),
-        Err(message) => {
-            change.fail(message.clone());
-            return Err(format!(
-                "已改为跟随 DSH 设置，但未能确认引擎停止（{}）；请到设置页手动停止引擎后再试。",
-                message
-            ));
-        }
-    }
-
-    let note = match &archived {
-        Some(path) => format!(
-            "已改为跟随 DSH 设置：OmniDesk 的模型覆盖文件已归档到 {}，下次任务将使用 DSH 里配置的 provider 与默认模型。",
-            path.display()
-        ),
-        None => "当前已经是跟随 DSH 设置（没有 OmniDesk 覆盖文件）。".to_string(),
-    };
-    Ok(serde_json::json!({
-        "ok": true,
-        "archived": archived.map(|p| p.display().to_string()),
-        "note": note,
-    }))
-}
-
 /// 读取（必要时首次创建）离线流程包。
 ///
 /// 不创建模型会话、不启动引擎；只读一个仓库外的纯文本 JSON。
@@ -1015,156 +885,12 @@ where
         })
 }
 
-/// 运行确定性统计（本地代码，不联网、不调用模型）。
-///
-/// 返回统计结果与红线扫描命中；两者都**不回显命中原文**。
-///
-/// 先过统一输入闸门：命中红线扫描时不返回统计结果（与解释提示词、保存入口同一道闸门）。
-/// 扫描为启发式，仅降低误贴概率，不构成合规判断或完整个人信息检测。
-#[tauri::command(async)]
-pub(crate) fn task_run_analysis(state: State<'_, SharedHost>, input_text: String) -> serde_json::Value {
-    // OD-ARCH-068：规则损坏时整次拒绝，不静默按纯净底座计算。
-    let policy = match current_rule_policy(&state) {
-        Ok(policy) => policy,
-        Err(message) => {
-            return serde_json::json!({
-                "ok": false,
-                "result": null,
-                "red_line_hits": [],
-                "error": message,
-            })
-        }
-    };
-    let hits = task_shell::red_line_scan_with(&input_text, &policy);
-    match task_shell::analyze_input_with(&input_text, &policy) {
-        Ok(result) => serde_json::json!({
-            "ok": true,
-            "result": result,
-            "red_line_hits": hits,
-            "error": null,
-        }),
-        Err(message) => serde_json::json!({
-            "ok": false,
-            "result": null,
-            "red_line_hits": hits,
-            "error": message,
-        }),
-    }
-}
-
-/// 构造模型解释提示词。内含**冻结统计块**，并在本地复核指纹。
-#[tauri::command(async)]
-pub(crate) fn task_explanation_prompt(
-    state: State<'_, SharedHost>,
-    task_type: String,
-    input_text: String,
-    fingerprint: String,
-) -> Result<serde_json::Value, String> {
-    let policy = current_rule_policy(&state)?;
-    task_shell::build_explanation_prompt_with(&task_type, &input_text, &fingerprint, &policy)
-        .map(|prompt| serde_json::json!({ "prompt": prompt }))
-}
-
-/// 保存产物到仓库外本地数据目录（不覆盖已有文件）。
-#[tauri::command(async)]
-pub(crate) fn task_save_artifact(
-    state: State<'_, SharedHost>,
-    request: SaveArtifactRequest,
-) -> Result<serde_json::Value, String> {
-    let now = task_shell::now_secs();
-    let policy = current_rule_policy(&state)?;
-    task_shell::save_artifact_with(&request, now, &policy)
-        .map(|receipt| serde_json::json!(receipt))
-}
-
-/// 追加一条轻量使用记录（不含输入输出、不含自由文本）。
-#[tauri::command(async)]
-pub(crate) fn task_usage_record(
-    state: State<'_, SharedHost>,
-    input: UsageRecordInput,
-) -> Result<serde_json::Value, String> {
-    let path = {
-        let host = state.lock().unwrap();
-        host.paths.logs.join("usage.jsonl")
-    };
-    let record = task_shell::build_usage_record(&input, task_shell::now_secs())?;
-    task_shell::append_usage_record(&path, &record)?;
-    serde_json::to_value(record).map_err(|e| e.to_string())
-}
-
-/// 查看使用记录（本地可读、可删）。
-#[tauri::command(async)]
-pub(crate) fn task_usage_view(state: State<'_, SharedHost>) -> Result<serde_json::Value, String> {
-    let path = {
-        let host = state.lock().unwrap();
-        host.paths.logs.join("usage.jsonl")
-    };
-    task_shell::read_usage_records(&path).and_then(|r| serde_json::to_value(r).map_err(|e| e.to_string()))
-}
-
-/// 删除单条使用记录。
-#[tauri::command(async)]
-pub(crate) fn task_usage_delete(state: State<'_, SharedHost>, record_id: String) -> Result<serde_json::Value, String> {
-    let path = {
-        let host = state.lock().unwrap();
-        host.paths.logs.join("usage.jsonl")
-    };
-    task_shell::delete_usage_record(&path, &record_id)
-        .map(|deleted| serde_json::json!({ "deleted": deleted }))
-}
-
-/// 清空全部使用记录。
-#[tauri::command(async)]
-pub(crate) fn task_usage_clear(state: State<'_, SharedHost>) -> Result<serde_json::Value, String> {
-    let path = {
-        let host = state.lock().unwrap();
-        host.paths.logs.join("usage.jsonl")
-    };
-    task_shell::clear_usage_records(&path).map(|had_file| serde_json::json!({ "cleared": had_file }))
-}
-
 // ---------------------------------------------------------------------------
 // 离线工作场景（合成数据，不调用模型）
 //
 // 三个场景只做确定性校验、统计和 Markdown 渲染。模型撰写步骤一律返回
 //「受准入阻塞、未验证」，不得在 UI 上被表述成已生成。
 // ---------------------------------------------------------------------------
-
-/// 编译期嵌入的纯虚拟流程样例。
-#[tauri::command(async)]
-pub(crate) fn workflow_samples() -> serde_json::Value {
-    serde_json::json!({
-        "samples": [
-            {
-                "sample_id": "weekly-basic",
-                "title": "合成样例 · 一周事项记录",
-                "note": "四条虚构事项，含 done / pending / blocked；无真实人员与机构。",
-                "content": include_str!("../../../../samples/workflows/synthetic-weekly.txt"),
-            },
-            {
-                "sample_id": "writing-basic",
-                "title": "合成样例 · 一般文案要素",
-                "note": "虚构目的、受众、要求与事实；不含真实单位与人员，且不提供效率数据。",
-                "content": include_str!("../../../../samples/workflows/synthetic-writing.txt"),
-            },
-            {
-                "sample_id": "project-basic",
-                "title": "合成样例 · 项目跟进清单",
-                "note": "四条虚构事项，负责人只用 P1/P2/P3 代号；含逾期与受阻项。",
-                "content": include_str!("../../../../samples/workflows/synthetic-project.txt"),
-            },
-        ]
-    })
-}
-
-/// 读取当前流程包；失败时命令必须整次拒绝，不得悄悄用默认文案冒充成功。
-pub(crate) fn current_flow_pack(state: &State<'_, SharedHost>) -> Result<flow_pack::LoadedPack, String> {
-    let config = {
-        let host = state.lock().unwrap();
-        host.paths.config.clone()
-    };
-    flow_pack::load_pack(&config)
-}
 
 /// 当前生效的 Profile 规则策略（OD-ARCH-068）。
 ///
@@ -1183,95 +909,6 @@ pub(crate) fn current_rule_policy(state: &State<'_, SharedHost>) -> Result<profi
     })
 }
 
-fn pack_refusal(message: String) -> serde_json::Value {
-    serde_json::json!({
-        "ok": false,
-        "pack_error": true,
-        "model_step": task_shell::MODEL_STEP_BLOCKED,
-        "error": message,
-    })
-}
-
-/// 周记录 → 周报（本地确定性汇总）。
-#[tauri::command(async)]
-pub(crate) fn task_weekly_summary(state: State<'_, SharedHost>, input_text: String) -> serde_json::Value {
-    let loaded = match current_flow_pack(&state) {
-        Ok(loaded) => loaded,
-        Err(message) => return pack_refusal(message),
-    };
-    let policy = match current_rule_policy(&state) {
-        Ok(policy) => policy,
-        Err(message) => return pack_refusal(message),
-    };
-    serde_json::to_value(task_shell::weekly_flow_with_policy(
-        &input_text,
-        &loaded.pack,
-        &policy,
-    ))
-    .unwrap_or_else(|e| serde_json::json!({ "ok": false, "error": format!("序列化结果失败：{}", e) }))
-}
-
-/// 一般文案 → 结构建议（缺信息时只列待确认，不强行套模板）。
-#[tauri::command(async)]
-pub(crate) fn task_writing_plan(
-    state: State<'_, SharedHost>,
-    purpose: String,
-    audience: String,
-    requirements: String,
-    facts: String,
-) -> serde_json::Value {
-    let loaded = match current_flow_pack(&state) {
-        Ok(loaded) => loaded,
-        Err(message) => return pack_refusal(message),
-    };
-    let policy = match current_rule_policy(&state) {
-        Ok(policy) => policy,
-        Err(message) => return pack_refusal(message),
-    };
-    serde_json::to_value(task_shell::writing_flow_with_policy(
-        &purpose,
-        &audience,
-        &requirements,
-        &facts,
-        &loaded.pack,
-        &policy,
-    ))
-    .unwrap_or_else(|e| {
-        serde_json::json!({ "ok": false, "error": format!("序列化结果失败：{}", e) })
-    })
-}
-
-/// 项目跟进 → 汇总（含逾期判定；today 留空用 UTC 当天）。
-#[tauri::command(async)]
-pub(crate) fn task_project_summary(
-    state: State<'_, SharedHost>,
-    input_text: String,
-    today: Option<String>,
-) -> serde_json::Value {
-    let loaded = match current_flow_pack(&state) {
-        Ok(loaded) => loaded,
-        Err(message) => return pack_refusal(message),
-    };
-    let policy = match current_rule_policy(&state) {
-        Ok(policy) => policy,
-        Err(message) => return pack_refusal(message),
-    };
-    serde_json::to_value(task_shell::project_flow_with_policy(
-        &input_text,
-        today.as_deref(),
-        &loaded.pack,
-        &policy,
-    ))
-    .unwrap_or_else(|e| serde_json::json!({ "ok": false, "error": format!("序列化结果失败：{}", e) }))
-}
-
-/// 保存离线场景成果（不覆盖已有文件，必须人工确认）。
-#[tauri::command(async)]
-pub(crate) fn task_save_offline(request: task_shell::SaveOfflineRequest) -> Result<serde_json::Value, String> {
-    task_shell::save_offline_artifact(&request, task_shell::now_secs())
-        .map(|receipt| serde_json::json!(receipt))
-}
-
 /// 列出已保存的离线成果（只读元数据，仓库外数据根）。
 #[tauri::command(async)]
 pub(crate) fn task_list_offline_artifacts(
@@ -1288,20 +925,6 @@ pub(crate) fn task_read_offline_artifact(file_name: String) -> Result<serde_json
         .map(|item| serde_json::json!(item))
 }
 
-
-/// 只读读取用户**明确给出路径**的一个材料文件（OD-ARCH-026）。
-///
-/// 一次一个文件，不列目录、不递归、不解析数据库；绝对路径、普通文件、
-/// 扩展名白名单、大小上限与 UTF-8 全部由 task_shell::read_material 强制。
-#[tauri::command(async)]
-pub(crate) fn task_read_material(
-    state: State<'_, SharedHost>,
-    path: String,
-) -> Result<serde_json::Value, String> {
-    let authorized = authorize_selected_or_known_root(&state, &path)?;
-    task_shell::read_material(&authorized.display().to_string())
-        .map(|item| serde_json::json!(item))
-}
 
 // ---------------------------------------------------------------------------
 // 对话附件与 @ 引用（OD-ARCH-077 S1）
@@ -1424,45 +1047,6 @@ fn pending_write_paths(
         pending_writes::dir(&host.paths.engine_state),
         host.paths.engine_state.clone(),
     )
-}
-
-/// 场景状态汇总（OD-ARCH-060 S1/S5）。
-///
-/// 只读取宿主机自己落盘的两类元数据：待确认写入记录（不含正文）与成果目录列表
-/// （只有路径、大小、时间）。不读成果正文、不调模型、不写任何文件。
-/// 传入 `scenarios` 时只算这几项；缺省时算三个已知场景。
-#[tauri::command(async)]
-pub(crate) fn scene_overview(
-    state: State<'_, SharedHost>,
-    scenarios: Option<Vec<String>>,
-) -> Result<serde_json::Value, String> {
-    let now = task_shell::now_secs();
-    let dir = pending_write_dir(&state);
-    let (records, broken) = pending_writes::list(&dir, now)?;
-    let views: Vec<pending_writes::PendingWriteView> =
-        records.iter().map(|r| r.view(now)).collect();
-    // 成果列表读失败时不能当作「零成果」：如实报错，让界面去显示未知。
-    let artifacts = task_shell::list_offline_artifacts_with(true)?;
-    let wanted: Vec<String> = scenarios.unwrap_or_else(|| {
-        vec![
-            "weekly_report".to_string(),
-            "material_writing".to_string(),
-            "project_management".to_string(),
-        ]
-    });
-    let items: Vec<scene_overview::SceneOverview> = wanted
-        .iter()
-        .map(|s| {
-            let mut one = scene_overview::summarize(s, &views, &artifacts, now);
-            one.pending_broken = broken;
-            one
-        })
-        .collect();
-    Ok(serde_json::json!({
-        "ok": true,
-        "now": now,
-        "items": items,
-    }))
 }
 
 /// 登记一条待确认写操作。只有模型 / 定时来源可以登记；人工保存不走这里。

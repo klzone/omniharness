@@ -229,62 +229,6 @@ export interface EngineHealth {
   stderr_tail?: string[];
 }
 
-export interface SessionSummary {
-  engine_session_id: string;
-  /** 不含路径或目录名的稳定展示标识。 */
-  workspace_label: string;
-  /** 不透明工作区标识；重开时原样回传，界面不得自行拼路径。 */
-  workspace_token: string;
-  workspace_exists?: boolean;
-  metadata_valid: boolean;
-  resume_status: "unverified" | "resumed" | "failed";
-}
-
-export interface SessionGroup {
-  workspace_label: string;
-  workspace_token: string;
-  sessions: SessionSummary[];
-}
-
-export interface SessionListing {
-  groups: SessionGroup[];
-  total: number;
-  skipped_invalid: number;
-  next_cursor: string | null;
-  note: string;
-}
-
-export interface SessionRecovery {
-  engine_session_id: string;
-  resumed: boolean;
-  workspace_label: string;
-  workspace_token: string;
-  config_option_count: number;
-  evidence: string;
-  note: string;
-}
-
-export interface TaskRecordSummary {
-  omni_task_id: string;
-  state: string;
-  created_at: number;
-  state_since: number;
-  engine_session_id: string | null;
-  cancel_phase: string;
-  persistence: string;
-  session_mode: string;
-  ttfb_seconds: number | null;
-  error_code: string | null;
-  error_message: string | null;
-}
-
-export interface TaskLedgerListing {
-  records: TaskRecordSummary[];
-  skipped_invalid: number;
-  limit: number;
-  note: string;
-}
-
 export interface RecoveredTaskStatus {
   omni_task_id: string;
   status: TaskState;

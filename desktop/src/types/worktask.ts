@@ -329,25 +329,6 @@ export interface KnowledgeLinkReport {
   removed: boolean;
 }
 
-export interface KnowledgeReference {
-  source_kind: "record" | "task" | "material";
-  source_id: string;
-  source_title: string;
-  /** 素材的 related_knowledge_ids 没有理由与时间，返回 null。 */
-  reason: string | null;
-  linked_at: string | null;
-}
-
-export interface KnowledgeLinkReferences {
-  knowledge_id: string;
-  records: KnowledgeReference[];
-  tasks: KnowledgeReference[];
-  materials: KnowledgeReference[];
-  broken_records: number;
-  broken_tasks: number;
-  broken_materials: number;
-}
-
 export interface AvailabilityWindow {
   start: string;
   end: string;
@@ -405,33 +386,6 @@ export interface ScheduleListing {
   broken: number;
   generated_at: string | null;
   stale: boolean;
-}
-
-export interface SchedulingConflict {
-  kind: string;
-  task_ids: string[];
-  message: string;
-}
-
-export interface UnscheduledTask {
-  task_id: string;
-  title: string;
-  reason: string;
-}
-
-export interface ScheduleGenerateReport {
-  created: ScheduleEntry[];
-  expired: string[];
-  conflicts: SchedulingConflict[];
-  unscheduled: UnscheduledTask[];
-  stale: boolean;
-  warnings: string[];
-  generated_at: string | null;
-}
-
-export interface ScheduleAdjustmentReport {
-  old: ScheduleEntry;
-  new: ScheduleEntry;
 }
 
 export interface ConfirmEdits {

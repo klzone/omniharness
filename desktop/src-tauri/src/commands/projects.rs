@@ -5,7 +5,6 @@ use tauri::State;
 use crate::{
     material_store,
     profile_rules,
-    project_items,
     project_review_store,
     project_store,
     task_shell,
@@ -25,33 +24,6 @@ use crate::commands::tasks::{
 // 项目事项清单（OD-ARCH-102）
 // 纯本地文件能力，不启动引擎、不调模型、不触碰成果目录与知识库。
 // ---------------------------------------------------------------------------
-
-/// 读回项目事项清单（首次使用返回空清单并说明；主文件损坏时回退 `.bak`）。
-#[tauri::command(async)]
-pub(crate) fn project_items_read(
-    state: State<'_, SharedHost>,
-) -> Result<project_items::ProjectItemsListing, String> {
-    let paths = {
-        let host = state.lock().unwrap();
-        host.paths.clone()
-    };
-    let store = project_items::ProjectItemsStore::resolve(&paths)?;
-    store.load()
-}
-
-/// 保存整份项目事项清单：逐条校验，非法条目整批拒绝并报「第 N 条」。
-#[tauri::command(async)]
-pub(crate) fn project_items_save(
-    state: State<'_, SharedHost>,
-    items: Vec<project_items::ProjectItemRecord>,
-) -> Result<project_items::ProjectItemsSaveReceipt, String> {
-    let paths = {
-        let host = state.lock().unwrap();
-        host.paths.clone()
-    };
-    let store = project_items::ProjectItemsStore::resolve(&paths)?;
-    store.save(items, task_shell::now_secs())
-}
 
 // ---------------------------------------------------------------------------
 // 项目实体与项目概览（OD-KM-508）

@@ -61,7 +61,6 @@ pub mod model_routes;
 pub mod model_effort_fallback;
 pub mod pending_writes;
 pub mod platform;
-pub mod project_items;
 pub mod project_store;
 pub mod project_review_store;
 pub mod process_owner;
@@ -81,8 +80,6 @@ pub mod rss_store;
 pub mod review_store;
 pub mod route_classifier;
 pub mod schedule_store;
-pub mod scheduling;
-pub mod scene_overview;
 pub mod scheduler;
 pub mod settings;
 pub mod sensitive_dict;
@@ -112,17 +109,13 @@ pub mod writing_collect;
 pub mod writing_websearch;
 pub mod export_engine;
 pub mod document_store;
-pub mod writing_parse;
 pub mod writing_outline;
 pub mod writing_section;
-pub mod knowledge_examples;
 pub mod writing_diff;
 pub mod writing_review;
 pub mod style_card;
-pub mod writing_think;
 pub mod writing_assistant;
 pub mod writing_research;
-pub mod fact_check;
 
 use std::sync::{Arc, Mutex};
 #[cfg(test)]
@@ -580,16 +573,12 @@ pub fn run() {
             commands::engine::engine_question_answer,
             commands::engine::engine_shutdown,
             commands::engine::engine_reclaim_foreign_owner,
-            commands::engine::engine_list_sessions,
-            commands::engine::engine_recover_session,
             commands::engine::engine_fork_session,
-            commands::engine::engine_task_records,
             commands::engine::engine_list_models,
             commands::engine::engine_recover_task,
             commands::engine::engine_admission_status,
             commands::settings::model_permission_set,
             commands::settings::model_permission_revoke_all,
-            commands::settings::app_paths_info,
             commands::settings::diagnostics_metadata,
             commands::settings::desktop_user_name,
             commands::profiles::profile_decl_load,
@@ -627,9 +616,7 @@ pub fn run() {
             commands::settings::model_settings_load,
             commands::settings::model_settings_probe,
             commands::settings::model_settings_save,
-            commands::tasks::task_types,
             commands::tasks::task_samples,
-            commands::tasks::task_explanation_rules,
             commands::tasks::task_local_root_info,
             commands::tasks::task_set_artifact_root,
             commands::tasks::task_library_root_info,
@@ -651,24 +638,10 @@ pub fn run() {
             commands::settings::category_init_folders,
             commands::tasks::task_list_model_routes,
             commands::tasks::task_set_model_route,
-            commands::tasks::task_clear_model_route,
             commands::tasks::task_prepare_workspace_dir,
-            commands::tasks::task_run_analysis,
-            commands::tasks::task_explanation_prompt,
-            commands::tasks::task_save_artifact,
-            commands::tasks::task_usage_record,
-            commands::tasks::task_usage_view,
-            commands::tasks::task_usage_delete,
-            commands::tasks::task_usage_clear,
             commands::tasks::offline_flow_pack,
-            commands::tasks::workflow_samples,
-            commands::tasks::task_weekly_summary,
-            commands::tasks::task_writing_plan,
-            commands::tasks::task_project_summary,
-            commands::tasks::task_save_offline,
             commands::tasks::task_list_offline_artifacts,
             commands::tasks::task_read_offline_artifact,
-            commands::tasks::task_read_material,
             commands::tasks::task_reference_roots,
             commands::tasks::task_list_references,
             commands::tasks::task_read_reference,
@@ -679,7 +652,6 @@ pub fn run() {
             commands::knowledge::knowledge_vault_scan,
             commands::knowledge::knowledge_vault_read_note,
             commands::knowledge::knowledge_vault_parse_note,
-            commands::knowledge::knowledge_vault_create_note,
             commands::knowledge::knowledge_vault_save_note,
             commands::knowledge::knowledge_vault_search,
             commands::knowledge::knowledge_deep_query,
@@ -688,7 +660,6 @@ pub fn run() {
             commands::knowledge::knowledge_vault_index_status,
             commands::knowledge::knowledge_vault_note_links,
             commands::knowledge::wiki_history_list,
-            commands::knowledge::wiki_rollback,
             commands::knowledge::wiki_recent_updates,
             commands::knowledge::wiki_consolidation_failures,
             commands::reading::reading_library,
@@ -745,9 +716,6 @@ pub fn run() {
             commands::knowledge::knowledge_staging_discard,
             commands::knowledge::knowledge_ingest_init,
             commands::knowledge::knowledge_ingest_prepare,
-            commands::knowledge::knowledge_ingest_apply,
-            commands::knowledge::knowledge_consolidate_prepare,
-            commands::knowledge::knowledge_consolidate_apply,
             commands::knowledge::knowledge_raw_admit,
             commands::knowledge::knowledge_raw_admit_paths,
             commands::knowledge::knowledge_governance_list,
@@ -760,25 +728,14 @@ pub fn run() {
             commands::settings::thread_store_load,
             commands::settings::thread_store_save,
             commands::settings::thread_store_delete,
-            commands::projects::project_items_read,
-            commands::projects::project_items_save,
             commands::tasks::pending_write_create,
             commands::tasks::pending_write_list,
             commands::tasks::pending_write_confirm,
             commands::tasks::pending_write_reject,
-            commands::tasks::scene_overview,
             commands::scheduling::scheduler_config_get,
             commands::scheduling::scheduler_config_set,
             commands::scheduling::scheduler_tick,
-            commands::scheduling::scheduler_mark_reviewed,
             commands::scheduling::scheduler_mark_heartbeat,
-            commands::scheduling::scheduler_heartbeat_scan,
-            commands::worklog::worklog_append,
-            commands::worklog::worklog_set_destination,
-            commands::worklog::worklog_redate,
-            commands::worklog::worklog_move_many,
-            commands::worklog::worklog_merge,
-            commands::worklog::worklog_read_week,
             commands::worklog::worklog_week_view,
             commands::worklog::worklog_period_review_collect,
             commands::worklog::worklog_period_review_generate,
@@ -786,10 +743,6 @@ pub fn run() {
             commands::worklog::worklog_period_review_confirm,
             commands::worklog::worklog_period_review_list,
             commands::worklog::worklog_record_backlinks,
-            commands::worklog::worklog_archive_list,
-            commands::worklog::worklog_read_report,
-            commands::worklog::archive_report_to_vault,
-            commands::worklog::archive_artifact_to_vault,
             commands::worklog::work_record_create,
             commands::worklog::work_record_read,
             commands::worklog::work_record_update,
@@ -809,45 +762,31 @@ pub fn run() {
             commands::worklog::worklog_record_analyze_failed,
             commands::worklog::work_integrity_check,
             commands::worklog::event_log_recent,
-            commands::writing::writing_parse_requirement,
-            commands::writing::writing_parse_requirement_apply,
-            commands::writing::writing_create_from_requirement,
             commands::writing::writing_list,
             commands::writing::writing_update,
-            commands::writing::writing_model_preference_get,
             commands::writing::writing_model_preference_save,
             commands::writing::writing_status_transition,
-            commands::writing::writing_records_query,
             commands::writing::writing_export,
             commands::writing::writing_export_templates_list,
             commands::writing::writing_export_templates_open,
             commands::writing::writing_archive,
             commands::writing::writing_delete,
             commands::writing::writing_knowledge_feedback,
-            commands::writing::writing_think,
-            commands::writing::writing_think_apply,
-            commands::writing::writing_think_adopt,
             commands::writing::writing_assistant_prompt,
             commands::writing::writing_assistant_parse,
             commands::writing::writing_assistant_messages,
-            commands::writing::writing_consistency_check,
             commands::writing::writing_research_prompt,
             commands::writing::writing_research_apply,
             commands::writing::writing_draft_get,
             commands::writing::writing_draft_save,
             commands::writing::writing_draft_commit,
-            commands::writing::writing_draft_discard,
             commands::writing::writing_quick_start,
             commands::writing::writing_outline_generate,
             commands::writing::writing_outline_confirm,
             commands::writing::writing_outline_get,
-            commands::writing::writing_outline_set_section_materials,
             commands::writing::writing_section_generate,
-            commands::writing::writing_section_confirm,
             commands::writing::writing_section_get,
             commands::writing::writing_section_revise,
-            commands::writing::writing_review,
-            commands::writing::writing_review_apply_finding,
             commands::materials::style_card_list,
             commands::materials::style_card_save,
             commands::materials::style_card_confirm,
@@ -856,24 +795,14 @@ pub fn run() {
             commands::writing::writing_version_list,
             commands::writing::writing_version_diff,
             commands::writing::writing_version_restore,
-            commands::writing::writing_factcheck_run,
-            commands::writing::writing_factcheck_resolve,
             commands::tasks::task_create,
             commands::tasks::task_read,
             commands::tasks::task_update,
             commands::tasks::task_transition,
-            commands::tasks::task_append_progress,
             commands::tasks::task_set_importance,
             commands::tasks::task_set_quadrant,
             commands::tasks::task_set_due,
-            commands::tasks::task_set_estimated,
-            commands::tasks::task_set_dependency,
             commands::tasks::task_quadrant_views,
-            commands::scheduling::schedule_generate,
-            commands::scheduling::schedule_confirm,
-            commands::scheduling::schedule_adjust,
-            commands::scheduling::schedule_cancel,
-            commands::scheduling::schedule_lock,
             commands::scheduling::schedule_list,
             commands::sync::sync_status,
             commands::sync::sync_config_save,
@@ -900,15 +829,10 @@ pub fn run() {
             commands::knowledge::knowledge_link_suggest,
             commands::knowledge::knowledge_link_confirm,
             commands::knowledge::knowledge_link_remove,
-            commands::knowledge::knowledge_link_by_knowledge,
-            commands::materials::material_extract_from_record,
             commands::materials::material_create,
             commands::materials::material_list,
             commands::materials::material_get,
             commands::materials::material_review,
-            commands::materials::material_edit,
-            commands::materials::material_delete,
-            commands::materials::material_query,
             commands::writing::writing_collect_materials,
             commands::writing::writing_worklog_candidates,
             commands::writing::writing_task_candidates,
@@ -1684,97 +1608,6 @@ mod host_wrapper_tests {
 }
 
 #[cfg(test)]
-mod schedule_ipc_tests {
-    use super::*;
-    use crate::commands::scheduling::schedule_generate_impl;
-    use std::path::{Path, PathBuf};
-
-    const NOW: f64 = 1_791_000_000.0;
-
-    struct TempRoot {
-        path: PathBuf,
-    }
-
-    impl TempRoot {
-        fn new(tag: &str) -> Self {
-            let path = std::env::temp_dir().join(format!(
-                "omnidesk-qs409-{tag}-{}",
-                std::process::id()
-            ));
-            let _ = std::fs::remove_dir_all(&path);
-            std::fs::create_dir_all(&path).unwrap();
-            Self { path }
-        }
-
-        fn root(&self) -> &Path {
-            &self.path
-        }
-    }
-
-    impl Drop for TempRoot {
-        fn drop(&mut self) {
-            let _ = std::fs::remove_dir_all(&self.path);
-        }
-    }
-
-    #[test]
-    fn generate_persists_suggestions_and_stale_tracks_task_updates() {
-        let temp = TempRoot::new("generate");
-        let task = task_store::create_task(
-            temp.root(),
-            &task_store::TaskDraft {
-                title: "写周报".to_string(),
-                ..Default::default()
-            },
-            NOW,
-        )
-        .unwrap();
-        task_store::set_importance(
-            temp.root(),
-            &task.id,
-            task_store::IMPORTANCE_HIGH,
-            task_store::IMPORTANCE_SOURCE_RULE,
-            Some("本周评审要用"),
-            NOW,
-        )
-        .unwrap();
-        task_store::set_estimated_minutes(temp.root(), &task.id, Some(60), NOW).unwrap();
-        task_store::set_due(
-            temp.root(),
-            &task.id,
-            Some("2026-11-20"),
-            task_store::DUE_KIND_HARD,
-            "评审日期",
-            NOW,
-        )
-        .unwrap();
-
-        let first = schedule_generate_impl(temp.root(), NOW, 0).unwrap();
-        assert!(!first.created.is_empty(), "{first:?}");
-        assert!(!first.stale);
-        assert!(first.generated_at.is_some());
-
-        let second = schedule_generate_impl(temp.root(), NOW + 1.0, 0).unwrap();
-        assert!(second.created.is_empty(), "已建议条目不应被重复补建");
-
-        task_store::update_task(
-            temp.root(),
-            &task.id,
-            &task_store::TaskPatch {
-                title: Some("改过标题".to_string()),
-                ..Default::default()
-            },
-            NOW + 60.0,
-        )
-        .unwrap();
-        let tasks = task_store::list_tasks(temp.root(), &task_store::TaskFilter::default())
-            .unwrap()
-            .items;
-        assert!(schedule_store::is_stale(temp.root(), &tasks).unwrap());
-    }
-}
-
-#[cfg(test)]
 mod engine_lifecycle_wiring_tests {
     use super::*;
     use crate::commands::engine::engine_submit_params;
@@ -1828,9 +1661,6 @@ mod engine_lifecycle_wiring_tests {
         for cmd in [
             "fn engine_describe",
             "fn engine_submit_task",
-            "fn engine_list_sessions",
-            "fn engine_recover_session",
-            "fn engine_task_records",
             "fn engine_list_models",
             "fn engine_recover_task",
             "fn engine_fork_session",
@@ -2764,10 +2594,7 @@ mod profile_skill_bindings_tests {
 #[cfg(test)]
 mod work_store_ipc_tests {
     use super::*;
-    use crate::commands::tasks::{
-        task_append_progress_impl, task_candidate_confirm_impl, task_create_impl,
-        task_transition_impl,
-    };
+    use crate::commands::tasks::task_candidate_confirm_impl;
     use crate::commands::worklog::{work_record_create_impl, work_record_update_impl};
     use std::path::{Path, PathBuf};
 
@@ -3013,74 +2840,6 @@ mod work_store_ipc_tests {
         assert_eq!(tasks.items.len(), 1);
         let candidates = task_store::list_candidates(temp.root()).unwrap();
         assert!(candidates.items.is_empty());
-    }
-
-    #[test]
-    fn task_flows_mask_title_note_and_progress() {
-        let temp = TempRoot::new("task-mask");
-        let policy = policy_with(&[], true);
-        let saved = task_create_impl(
-            temp.root(),
-            &policy,
-            task_store::TaskDraft {
-                title: "联系 13800138000".to_string(),
-                ..Default::default()
-            },
-            NOW,
-        )
-        .unwrap();
-        assert_eq!(saved.task.title, "联系 138******00");
-        assert_eq!(saved.masked_phone, 1);
-        let moved = task_transition_impl(
-            temp.root(),
-            &policy,
-            &saved.task.id,
-            task_store::STATE_IN_PROGRESS,
-            Some("回电 13800138000".to_string()),
-            NOW + 60.0,
-        )
-        .unwrap();
-        assert_eq!(
-            moved.task.history[0].note.as_deref(),
-            Some("回电 138******00")
-        );
-        let progressed = task_append_progress_impl(
-            temp.root(),
-            &policy,
-            &saved.task.id,
-            "身份证 110101199003077777",
-            NOW + 120.0,
-        )
-        .unwrap();
-        assert_eq!(progressed.task.progress[0].text, "身份证 110*************77");
-    }
-
-    #[test]
-    fn red_line_blocks_task_progress_without_changing_task() {
-        let temp = TempRoot::new("task-redline");
-        let clean = policy_with(&[], false);
-        let saved = task_create_impl(
-            temp.root(),
-            &clean,
-            task_store::TaskDraft {
-                title: "写周报".to_string(),
-                ..Default::default()
-            },
-            NOW,
-        )
-        .unwrap();
-        let redline = policy_with(&["机密"], false);
-        let err = task_append_progress_impl(
-            temp.root(),
-            &redline,
-            &saved.task.id,
-            "记录机密内容",
-            NOW + 60.0,
-        )
-        .unwrap_err();
-        assert!(err.contains("红线扫描"), "{err}");
-        let stored = task_store::read_task(temp.root(), &saved.task.id).unwrap();
-        assert!(stored.progress.is_empty());
     }
 
     #[test]
@@ -3396,8 +3155,7 @@ mod project_ipc_tests {
 mod material_ipc_tests {
     use super::*;
     use crate::commands::materials::{
-        material_create_impl, material_delete_impl, material_edit_impl, material_get_impl,
-        material_review_impl,
+        material_create_impl, material_get_impl, material_review_impl,
     };
     use std::path::{Path, PathBuf};
 
@@ -3740,52 +3498,6 @@ mod material_ipc_tests {
     }
 
     #[test]
-    fn material_edit_gates_text_and_appends_edit_record() {
-        let temp = TempRoot::new("edit");
-        let clean = policy_with(&[], false);
-        let saved = material_create_impl(temp.root(), &clean, user_draft("虚构编辑正文"), NOW)
-            .unwrap();
-        let path = material_file(temp.root(), &saved.material_id);
-        let before = std::fs::read(&path).unwrap();
-
-        let redline = policy_with(&["机密"], false);
-        let err = material_edit_impl(
-            temp.root(),
-            &redline,
-            &saved.material_id,
-            material_store::MaterialPatch {
-                content: Some("虚构正文包含机密样例".to_string()),
-                ..Default::default()
-            },
-            NOW + 1.0,
-        )
-        .unwrap_err();
-        assert!(err.contains("红线扫描"), "{err}");
-        assert_eq!(std::fs::read(&path).unwrap(), before);
-
-        let edited = material_edit_impl(
-            temp.root(),
-            &clean,
-            &saved.material_id,
-            material_store::MaterialPatch {
-                content: Some("虚构编辑后的正文。".to_string()),
-                material_type: Some(material_store::TYPE_WORK_RESULT.to_string()),
-                tags: Some(vec!["虚构标签".to_string()]),
-                reason: Some("按用户要求整理".to_string()),
-                ..Default::default()
-            },
-            NOW + 2.0,
-        )
-        .unwrap();
-        assert_eq!(edited.content, "虚构编辑后的正文。");
-        assert_eq!(edited.material_type, material_store::TYPE_WORK_RESULT);
-        assert_eq!(edited.tags, vec!["虚构标签".to_string()]);
-        let last = edited.review_records.last().unwrap();
-        assert_eq!(last.action, material_store::ACTION_EDIT);
-        assert_eq!(last.reason, "按用户要求整理");
-    }
-
-    #[test]
     fn material_get_returns_source_and_related_trace_payload() {
         let temp = TempRoot::new("trace");
         let record = worklog_records::create_record(
@@ -3913,95 +3625,6 @@ mod material_ipc_tests {
         assert!(detail.source.quote_found);
     }
 
-    #[test]
-    fn material_delete_marks_history_references_and_restore_keeps_marks() {
-        let temp = TempRoot::new("delete-supersede");
-        let clean = policy_with(&[], false);
-        let material = material_create_impl(
-            temp.root(),
-            &clean,
-            user_draft("虚构素材正文：完成季度巡检。"),
-            NOW,
-        )
-        .unwrap();
-        let task = writing_store::create_writing_task(
-            temp.root(),
-            &writing_store::WritingTaskDraft {
-                title: "虚构写作任务".to_string(),
-                document_type: writing_store::TYPE_WORK_BRIEF.to_string(),
-                selected_material_ids: vec![material.material_id.clone()],
-                ..Default::default()
-            },
-            NOW,
-        )
-        .unwrap();
-        let citation = writing_records::append_citation(
-            temp.root(),
-            &task.writing_id,
-            &writing_records::CitationDraft {
-                record_id: None,
-                section_no: 1,
-                paragraph_no: 1,
-                source_kind: writing_records::CitationSourceKind::Material,
-                source_id: material.material_id.clone(),
-                quote: "完成季度巡检".to_string(),
-            },
-            NOW,
-        )
-        .unwrap();
-        let check = writing_records::append_fact_check(
-            temp.root(),
-            &task.writing_id,
-            &writing_records::FactCheckDraft {
-                record_id: None,
-                section_no: 1,
-                paragraph_no: 1,
-                check_object: writing_records::CheckObject::WorkItem,
-                conclusion: writing_records::CheckConclusion::DirectSource,
-                basis: vec![writing_records::FactBasis {
-                    source_kind: writing_records::CitationSourceKind::Material,
-                    source_id: material.material_id.clone(),
-                    quote: "完成季度巡检".to_string(),
-                }],
-                fact_text: Some("完成季度巡检".to_string()),
-            },
-            NOW,
-        )
-        .unwrap();
-
-        let outcome = material_delete_impl(
-            temp.root(),
-            &clean,
-            &material.material_id,
-            Some("使用中剔除".to_string()),
-            NOW + 1.0,
-        )
-        .unwrap();
-        assert_eq!(outcome.references_superseded, 2, "一条引用与一条核验各一条标记");
-        assert_eq!(outcome.tasks_updated, 1);
-
-        let citations = writing_records::list_citations(temp.root(), &task.writing_id).unwrap();
-        assert_eq!(citations.len(), 1, "标记行不冒充引用记录");
-        assert_eq!(citations[0].record_id, citation.record_id);
-        let superseded = citations[0].superseded.as_ref().unwrap();
-        assert_eq!(superseded.material_id, material.material_id);
-        assert!(
-            superseded.reason.contains("使用中剔除"),
-            "{}",
-            superseded.reason
-        );
-        let checks = writing_records::list_fact_checks(temp.root(), &task.writing_id).unwrap();
-        assert_eq!(checks.len(), 1);
-        assert_eq!(checks[0].record_id, check.record_id);
-        assert!(checks[0].superseded.is_some());
-
-        // 把回收目录里的素材文件放回素材库：标记是历史事实，不自动清除。
-        let restored = material_store::material_path(temp.root(), &material.material_id).unwrap();
-        std::fs::copy(&outcome.trashed_path, &restored).unwrap();
-        assert!(material_store::read_material(temp.root(), &material.material_id).is_ok());
-        let citations = writing_records::list_citations(temp.root(), &task.writing_id).unwrap();
-        assert!(citations[0].superseded.is_some(), "恢复素材不自动清除标记");
-    }
 }
 
 #[cfg(test)]
@@ -4490,8 +4113,6 @@ mod writing_section_ipc_tests {
     use std::path::{Path, PathBuf};
     use std::sync::atomic::{AtomicU64, Ordering};
 
-    const NOW: f64 = 1_780_600_000.0;
-
     struct TempRoot {
         base: PathBuf,
         work: PathBuf,
@@ -4529,96 +4150,6 @@ mod writing_section_ipc_tests {
         profile_rules::RulePolicy::from_rules(&rules)
     }
 
-    fn ready_task(root: &Path) -> writing_store::WritingTask {
-        let material = material_store::create_material(
-            root,
-            &material_store::MaterialDraft {
-                material_id: Some("m-section-ipc".to_string()),
-                title: "虚构素材".to_string(),
-                content: "虚构正文".to_string(),
-                material_type: material_store::TYPE_WORK_FACT.to_string(),
-                source_type: material_store::SOURCE_WORK_RECORD.to_string(),
-                source_id: "src-section-ipc".to_string(),
-                source_quote: "虚构引用".to_string(),
-                ..Default::default()
-            },
-            NOW,
-        )
-        .unwrap();
-        material_store::review_material(
-            root,
-            &material.material_id,
-            material_store::ACTION_CONFIRM,
-            None,
-            NOW + 1.0,
-        )
-        .unwrap();
-        let task = writing_store::create_writing_task(
-            root,
-            &writing_store::WritingTaskDraft {
-                writing_id: Some("w-section-ipc".to_string()),
-                title: "虚构年度总结".to_string(),
-                document_type: writing_store::TYPE_ANNUAL_SUMMARY.to_string(),
-                topic: "虚构主题".to_string(),
-                selected_material_ids: vec![material.material_id.clone()],
-                ..Default::default()
-            },
-            NOW,
-        )
-        .unwrap();
-        let task = writing_store::transition_writing_status(
-            root,
-            &task.writing_id,
-            writing_store::STATUS_COLLECTING_MATERIALS,
-            false,
-            None,
-            NOW + 2.0,
-        )
-        .unwrap();
-        writing_outline::confirm_outline(
-            root,
-            &writing_outline::OutlineConfirmRequest {
-                writing_id: task.writing_id.clone(),
-                outline: writing_outline::WritingOutline {
-                    title: task.title.clone(),
-                    writing_purpose: "虚构写作目的".to_string(),
-                    core_points: vec!["虚构核心观点".to_string()],
-                    sections: vec![writing_outline::OutlineSection {
-                        no: 1,
-                        heading: "工作概况".to_string(),
-                        sub_headings: vec![],
-                        focus: "虚构写作重点".to_string(),
-                        material_ids: task.selected_material_ids.clone(),
-                        knowledge_ids: vec![],
-                        inherit_materials: true,
-                        expected_words: 500,
-                    }],
-                },
-                note: None,
-            },
-            NOW + 3.0,
-        )
-        .unwrap();
-        writing_store::read_writing_task(root, &task.writing_id).unwrap()
-    }
-
-    fn draft(content: &str) -> writing_section::SectionDraft {
-        writing_section::SectionDraft {
-            section_no: 1,
-            content: content.to_string(),
-            citations: vec![writing_section::SectionCitation {
-                source_kind: writing_records::CitationSourceKind::Material,
-                source_id: "m-section-ipc".to_string(),
-                quote: "虚构引用".to_string(),
-            }],
-            segments: vec![writing_section::SectionSegment {
-                kind: "事实".to_string(),
-                text: "虚构正文".to_string(),
-                quote: Some("虚构引用".to_string()),
-            }],
-        }
-    }
-
     #[test]
     fn generate_gates_writing_id_before_any_read() {
         let temp = TempRoot::new("generate-gate");
@@ -4635,108 +4166,6 @@ mod writing_section_ipc_tests {
         assert!(!writing_store::writing_dir(temp.root()).exists());
     }
 
-    #[test]
-    fn confirm_gates_content_before_writing() {
-        let temp = TempRoot::new("confirm-content-gate");
-        let task = ready_task(temp.root());
-        let err = writing_section_confirm_impl(
-            temp.root(),
-            &policy_with(&["机密"]),
-            writing_section::SectionConfirmRequest {
-                writing_id: task.writing_id.clone(),
-                draft: draft("虚构机密内容"),
-                note: None,
-                ai_draft_text: None,
-            },
-            NOW + 4.0,
-        )
-        .unwrap_err();
-        assert!(err.contains("红线扫描"), "{err}");
-        assert!(!document_store::body_path(temp.root(), &task.writing_id)
-            .unwrap()
-            .exists());
-    }
-
-    #[test]
-    fn confirm_gates_citation_and_segment_text_before_writing() {
-        let temp = TempRoot::new("confirm-quote-gate");
-        let task = ready_task(temp.root());
-        let mut bad_citation = draft("虚构正常正文。");
-        bad_citation.citations[0].quote = "机密引用".to_string();
-        let err = writing_section_confirm_impl(
-            temp.root(),
-            &policy_with(&["机密"]),
-            writing_section::SectionConfirmRequest {
-                writing_id: task.writing_id.clone(),
-                draft: bad_citation,
-                note: None,
-                ai_draft_text: None,
-            },
-            NOW + 4.0,
-        )
-        .unwrap_err();
-        assert!(err.contains("红线扫描"), "{err}");
-
-        let mut bad_segment = draft("虚构正常正文。");
-        bad_segment.segments[0].text = "机密标注文本".to_string();
-        let err = writing_section_confirm_impl(
-            temp.root(),
-            &policy_with(&["机密"]),
-            writing_section::SectionConfirmRequest {
-                writing_id: task.writing_id.clone(),
-                draft: bad_segment,
-                note: None,
-                ai_draft_text: None,
-            },
-            NOW + 5.0,
-        )
-        .unwrap_err();
-        assert!(err.contains("红线扫描"), "{err}");
-        assert!(!document_store::body_path(temp.root(), &task.writing_id)
-            .unwrap()
-            .exists());
-    }
-
-    #[test]
-    fn revise_and_get_gate_user_text_before_read_or_prompt() {
-        let temp = TempRoot::new("revise-gate");
-        let task = ready_task(temp.root());
-        writing_section_confirm_impl(
-            temp.root(),
-            &policy_with(&[]),
-            writing_section::SectionConfirmRequest {
-                writing_id: task.writing_id.clone(),
-                draft: draft("虚构正文段落。"),
-                note: None,
-                ai_draft_text: None,
-            },
-            NOW + 4.0,
-        )
-        .unwrap();
-
-        let err = writing_section_revise_impl(
-            temp.root(),
-            &policy_with(&["机密"]),
-            writing_section::SectionReviseRequest {
-                writing_id: task.writing_id.clone(),
-                section_no: 1,
-                paragraph_no: None,
-                instruction_kind: "精简".to_string(),
-                instruction: "机密修订说明".to_string(),
-            },
-        )
-        .unwrap_err();
-        assert!(err.contains("红线扫描"), "{err}");
-
-        let err = writing_section_get_impl(
-            temp.root(),
-            &policy_with(&["机密"]),
-            "机密写作编号",
-            1,
-        )
-        .unwrap_err();
-        assert!(err.contains("红线扫描"), "{err}");
-    }
 }
 
 #[cfg(test)]
@@ -4787,195 +4216,6 @@ mod writing_review_ipc_tests {
         profile_rules::RulePolicy::from_rules(&rules)
     }
 
-    fn ready_task(root: &Path) -> writing_store::WritingTask {
-        let material = material_store::create_material(
-            root,
-            &material_store::MaterialDraft {
-                material_id: Some("m-review-ipc".to_string()),
-                title: "虚构素材".to_string(),
-                content: "虚构正文".to_string(),
-                material_type: material_store::TYPE_WORK_FACT.to_string(),
-                source_type: material_store::SOURCE_WORK_RECORD.to_string(),
-                source_id: "src-review-ipc".to_string(),
-                source_quote: "虚构引用".to_string(),
-                ..Default::default()
-            },
-            NOW,
-        )
-        .unwrap();
-        material_store::review_material(
-            root,
-            &material.material_id,
-            material_store::ACTION_CONFIRM,
-            None,
-            NOW + 1.0,
-        )
-        .unwrap();
-        let task = writing_store::create_writing_task(
-            root,
-            &writing_store::WritingTaskDraft {
-                writing_id: Some("w-review-ipc".to_string()),
-                title: "虚构年度总结".to_string(),
-                document_type: writing_store::TYPE_ANNUAL_SUMMARY.to_string(),
-                topic: "虚构主题".to_string(),
-                requirements: "只写已确认事实".to_string(),
-                selected_material_ids: vec![material.material_id.clone()],
-                ..Default::default()
-            },
-            NOW,
-        )
-        .unwrap();
-        let task = writing_store::transition_writing_status(
-            root,
-            &task.writing_id,
-            writing_store::STATUS_COLLECTING_MATERIALS,
-            false,
-            None,
-            NOW + 2.0,
-        )
-        .unwrap();
-        writing_outline::confirm_outline(
-            root,
-            &writing_outline::OutlineConfirmRequest {
-                writing_id: task.writing_id.clone(),
-                outline: writing_outline::WritingOutline {
-                    title: task.title.clone(),
-                    writing_purpose: "虚构写作目的".to_string(),
-                    core_points: vec!["虚构核心观点".to_string()],
-                    sections: vec![writing_outline::OutlineSection {
-                        no: 1,
-                        heading: "工作概况".to_string(),
-                        sub_headings: vec![],
-                        focus: "虚构写作重点".to_string(),
-                        material_ids: task.selected_material_ids.clone(),
-                        knowledge_ids: vec![],
-                        inherit_materials: true,
-                        expected_words: 500,
-                    }],
-                },
-                note: None,
-            },
-            NOW + 3.0,
-        )
-        .unwrap();
-        writing_store::read_writing_task(root, &task.writing_id).unwrap()
-    }
-
-    fn draft(content: &str) -> writing_section::SectionDraft {
-        writing_section::SectionDraft {
-            section_no: 1,
-            content: content.to_string(),
-            citations: vec![writing_section::SectionCitation {
-                source_kind: writing_records::CitationSourceKind::Material,
-                source_id: "m-review-ipc".to_string(),
-                quote: "虚构引用".to_string(),
-            }],
-            segments: vec![writing_section::SectionSegment {
-                kind: "事实".to_string(),
-                text: "虚构正文".to_string(),
-                quote: Some("虚构引用".to_string()),
-            }],
-        }
-    }
-
-    fn finding(description: &str) -> writing_review::ReviewFinding {
-        writing_review::ReviewFinding {
-            finding_id: "F1".to_string(),
-            dimension: writing_review::ReviewDimension::FactAccuracy,
-            section_no: 1,
-            paragraph_no: 1,
-            description: description.to_string(),
-            suggestion: "虚构修改建议".to_string(),
-        }
-    }
-
-    #[test]
-    fn review_gates_writing_id_and_instruction_before_read() {
-        let temp = TempRoot::new("review-gate");
-        let error = writing_review_impl(
-            temp.root(),
-            &policy_with(&["机密"]),
-            writing_review::ReviewRequest {
-                writing_id: "机密写作编号".to_string(),
-                instruction: String::new(),
-            },
-        )
-        .unwrap_err();
-        assert!(error.contains("红线扫描"), "{error}");
-        assert!(!writing_store::writing_dir(temp.root()).exists());
-
-        let task = ready_task(temp.root());
-        let error = writing_review_impl(
-            temp.root(),
-            &policy_with(&["机密"]),
-            writing_review::ReviewRequest {
-                writing_id: task.writing_id.clone(),
-                instruction: "机密审阅说明".to_string(),
-            },
-        )
-        .unwrap_err();
-        assert!(error.contains("红线扫描"), "{error}");
-    }
-
-    #[test]
-    fn apply_finding_gates_description_and_draft_before_writing() {
-        let temp = TempRoot::new("apply-gate");
-        let task = ready_task(temp.root());
-        writing_section_confirm_impl(
-            temp.root(),
-            &policy_with(&[]),
-            writing_section::SectionConfirmRequest {
-                writing_id: task.writing_id.clone(),
-                draft: draft("虚构正常正文。"),
-                note: None,
-                ai_draft_text: None,
-            },
-            NOW + 4.0,
-        )
-        .unwrap();
-        let before = document_store::read_manifest(temp.root(), &task.writing_id)
-            .unwrap()
-            .current_version;
-
-        let error = writing_review_apply_finding_impl(
-            temp.root(),
-            &policy_with(&["机密"]),
-            writing_review::ReviewApplyRequest {
-                writing_id: task.writing_id.clone(),
-                finding: finding("机密问题描述"),
-                draft: draft("虚构修订正文。"),
-                note: None,
-            },
-            NOW + 5.0,
-        )
-        .unwrap_err();
-        assert!(error.contains("红线扫描"), "{error}");
-
-        let error = writing_review_apply_finding_impl(
-            temp.root(),
-            &policy_with(&["机密"]),
-            writing_review::ReviewApplyRequest {
-                writing_id: task.writing_id.clone(),
-                finding: finding("虚构问题描述"),
-                draft: draft("虚构机密修订正文。"),
-                note: None,
-            },
-            NOW + 6.0,
-        )
-        .unwrap_err();
-        assert!(error.contains("红线扫描"), "{error}");
-        assert_eq!(
-            document_store::read_manifest(temp.root(), &task.writing_id)
-                .unwrap()
-                .current_version,
-            before
-        );
-        let body = document_store::read_body(temp.root(), &task.writing_id)
-            .unwrap()
-            .unwrap();
-        assert!(!body.contains("虚构机密修订正文"), "{body}");
-    }
-
     #[test]
     fn version_commands_gate_writing_id_before_read() {
         let temp = TempRoot::new("version-gate");
@@ -5000,407 +4240,6 @@ mod writing_review_ipc_tests {
         )
         .unwrap_err();
         assert!(error.contains("红线扫描"), "{error}");
-    }
-}
-
-#[cfg(test)]
-mod writing_factcheck_ipc_tests {
-    //! OD-WT-609：事实核验运行/处理命令的红线、状态门禁与 603 落盘顺序。
-
-    use super::*;
-    use crate::commands::writing::*;
-    use std::path::{Path, PathBuf};
-    use std::sync::atomic::{AtomicU64, Ordering};
-
-    const NOW: f64 = 1_790_000_000.0;
-
-    struct TempRoot {
-        base: PathBuf,
-        work: PathBuf,
-        config: PathBuf,
-    }
-
-    impl TempRoot {
-        fn new(tag: &str) -> Self {
-            static SEQ: AtomicU64 = AtomicU64::new(0);
-            let base = std::env::temp_dir().join(format!(
-                "omnidesk-writing-factcheck-ipc-{tag}-{}-{}",
-                std::process::id(),
-                SEQ.fetch_add(1, Ordering::Relaxed)
-            ));
-            let _ = std::fs::remove_dir_all(&base);
-            let work = base.join("work");
-            let config = base.join("config");
-            std::fs::create_dir_all(&work).unwrap();
-            std::fs::create_dir_all(&config).unwrap();
-            Self { base, work, config }
-        }
-
-        fn root(&self) -> &Path {
-            &self.work
-        }
-
-        fn config(&self) -> &Path {
-            &self.config
-        }
-    }
-
-    impl Drop for TempRoot {
-        fn drop(&mut self) {
-            let _ = std::fs::remove_dir_all(&self.base);
-        }
-    }
-
-    fn policy_with(redline: &[&str]) -> profile_rules::RulePolicy {
-        let mut rules = profile_rules::parse_rules(profile_rules::DEFAULT_RULES_JSON)
-            .expect("默认规则包必须可解析");
-        rules.global.redline_keywords = redline.iter().map(|k| (*k).to_string()).collect();
-        profile_rules::RulePolicy::from_rules(&rules)
-    }
-
-    fn ready_task(root: &Path, content: &str) -> writing_store::WritingTask {
-        let material = material_store::create_material(
-            root,
-            &material_store::MaterialDraft {
-                material_id: Some("m-factcheck-ipc".to_string()),
-                title: "虚构核验素材".to_string(),
-                content: "虚构正文".to_string(),
-                material_type: material_store::TYPE_WORK_FACT.to_string(),
-                source_type: material_store::SOURCE_WORK_RECORD.to_string(),
-                source_id: "src-factcheck-ipc".to_string(),
-                source_quote: "2026年3月完成投资1200万元。".to_string(),
-                ..Default::default()
-            },
-            NOW,
-        )
-        .unwrap();
-        material_store::review_material(
-            root,
-            &material.material_id,
-            material_store::ACTION_CONFIRM,
-            None,
-            NOW + 1.0,
-        )
-        .unwrap();
-        let task = writing_store::create_writing_task(
-            root,
-            &writing_store::WritingTaskDraft {
-                writing_id: Some("w-factcheck-ipc".to_string()),
-                title: "虚构核验年度总结".to_string(),
-                document_type: writing_store::TYPE_ANNUAL_SUMMARY.to_string(),
-                topic: "虚构核验主题".to_string(),
-                selected_material_ids: vec![material.material_id.clone()],
-                ..Default::default()
-            },
-            NOW,
-        )
-        .unwrap();
-        let task = writing_store::transition_writing_status(
-            root,
-            &task.writing_id,
-            writing_store::STATUS_COLLECTING_MATERIALS,
-            false,
-            None,
-            NOW + 2.0,
-        )
-        .unwrap();
-        writing_outline::confirm_outline(
-            root,
-            &writing_outline::OutlineConfirmRequest {
-                writing_id: task.writing_id.clone(),
-                outline: writing_outline::WritingOutline {
-                    title: task.title.clone(),
-                    writing_purpose: "虚构核验目的".to_string(),
-                    core_points: vec!["虚构核验观点".to_string()],
-                    sections: vec![writing_outline::OutlineSection {
-                        no: 1,
-                        heading: "工作概况".to_string(),
-                        sub_headings: vec![],
-                        focus: "虚构核验重点".to_string(),
-                        material_ids: task.selected_material_ids.clone(),
-                        knowledge_ids: vec![],
-                        inherit_materials: true,
-                        expected_words: 500,
-                    }],
-                },
-                note: None,
-            },
-            NOW + 3.0,
-        )
-        .unwrap();
-        writing_section::confirm_section(
-            root,
-            &writing_section::SectionConfirmRequest {
-                writing_id: task.writing_id.clone(),
-                draft: writing_section::SectionDraft {
-                    section_no: 1,
-                    content: content.to_string(),
-                    citations: vec![],
-                    segments: vec![],
-                },
-                note: None,
-                ai_draft_text: None,
-            },
-            NOW + 4.0,
-        )
-        .unwrap();
-        writing_store::read_writing_task(root, &task.writing_id).unwrap()
-    }
-
-    fn run(
-        root: &Path,
-        policy: &profile_rules::RulePolicy,
-        request: fact_check::FactCheckRunRequest,
-        now: f64,
-        config: &Path,
-    ) -> Result<fact_check::FactCheckRunResponse, String> {
-        writing_factcheck_run_impl(
-            root,
-            policy,
-            request,
-            now,
-            None,
-            config,
-            480,
-        )
-    }
-
-    fn request(writing_id: &str) -> fact_check::FactCheckRunRequest {
-        fact_check::FactCheckRunRequest {
-            writing_id: writing_id.to_string(),
-            ..Default::default()
-        }
-    }
-
-    #[test]
-    fn run_gates_writing_id_and_status_before_reading_body() {
-        let temp = TempRoot::new("run-gate");
-        let error = writing_factcheck_run_impl(
-            temp.root(),
-            &policy_with(&["机密"]),
-            request("机密写作编号"),
-            NOW,
-            None,
-            temp.config(),
-            480,
-        )
-        .unwrap_err();
-        assert!(error.contains("红线扫描"), "{error}");
-        assert!(!writing_store::writing_dir(temp.root()).exists());
-
-        let task = writing_store::create_writing_task(
-            temp.root(),
-            &writing_store::WritingTaskDraft {
-                writing_id: Some("w-factcheck-unready".to_string()),
-                title: "虚构未就绪任务".to_string(),
-                document_type: writing_store::TYPE_ANNUAL_SUMMARY.to_string(),
-                ..Default::default()
-            },
-            NOW,
-        )
-        .unwrap();
-        let error = writing_factcheck_run_impl(
-            temp.root(),
-            &policy_with(&[]),
-            request(&task.writing_id),
-            NOW + 1.0,
-            None,
-            temp.config(),
-            480,
-        )
-        .unwrap_err();
-        assert!(error.contains("需求待整理"), "{error}");
-        assert!(error.contains("只有"), "{error}");
-    }
-
-    #[test]
-    fn run_appends_records_and_rerun_skips_existing_ids() {
-        let temp = TempRoot::new("run-append");
-        let content = "2026年3月完成投资1200万元。\n\n完成投资1500万元。\n\n完成培训480人次。\n\n总体来看，各项工作取得明显成效。";
-        let task = ready_task(temp.root(), content);
-        let response = run(
-            temp.root(),
-            &policy_with(&[]),
-            request(&task.writing_id),
-            NOW + 5.0,
-            temp.config(),
-        )
-            .unwrap();
-        assert!(response.appended >= 4, "{:?}", response.stats);
-        assert_eq!(response.appended, response.records.len());
-        assert_eq!(response.stats.direct_source, 2);
-        assert_eq!(response.stats.source_conflict, 1);
-        assert_eq!(response.stats.source_missing, 1);
-        assert_eq!(response.stats.expressive_summary, 1);
-        assert!(response.records.iter().any(|record| {
-            record.conclusion == writing_records::CheckConclusion::DirectSource
-        }));
-        assert!(response
-            .records
-            .iter()
-            .all(|record| record.resolution == writing_records::ResolutionStatus::Unresolved));
-        let path = writing_records::factcheck_path(temp.root(), &task.writing_id).unwrap();
-        let raw = std::fs::read_to_string(&path).unwrap();
-        assert_eq!(raw.lines().count(), response.appended);
-
-        let again = run(
-            temp.root(),
-            &policy_with(&[]),
-            request(&task.writing_id),
-            NOW + 6.0,
-            temp.config(),
-        )
-        .unwrap();
-        assert_eq!(again.appended, 0);
-        assert_eq!(again.skipped_existing, response.appended);
-        let raw_again = std::fs::read_to_string(&path).unwrap();
-        assert_eq!(raw_again.lines().count(), response.appended);
-    }
-
-    #[test]
-    fn run_merges_analysis_annotations_and_outdated_knowledge() {
-        let temp = TempRoot::new("run-merge");
-        let content = "预计明年完成投资2000万元。\n\n2026年4月完成投资800万元。";
-        let task = ready_task(temp.root(), content);
-        let mut input = request(&task.writing_id);
-        input.annotations = vec![fact_check::FactAnnotationInput {
-            section_no: 1,
-            paragraph_no: Some(1),
-            kind: "判断".to_string(),
-            text: "预计明年完成投资2000万元。".to_string(),
-        }];
-        input.knowledge_evidence = vec![fact_check::KnowledgeEvidenceInput {
-            source_id: "notes/synthetic-609.md".to_string(),
-            quote: "2026年4月完成投资800万元。".to_string(),
-            outdated: true,
-        }];
-        let response = run(
-            temp.root(),
-            &policy_with(&[]),
-            input,
-            NOW + 5.0,
-            temp.config(),
-        )
-        .unwrap();
-        assert_eq!(response.stats.analysis_judgment, 1);
-        assert_eq!(response.stats.source_outdated, 1);
-        let analysis: Vec<_> = response
-            .records
-            .iter()
-            .filter(|record| {
-                record.conclusion == writing_records::CheckConclusion::AnalysisJudgment
-            })
-            .collect();
-        assert_eq!(analysis.len(), 1);
-        assert!(analysis[0].basis.is_empty());
-        assert!(!response.records.iter().any(|record| {
-            record.conclusion == writing_records::CheckConclusion::DirectSource
-                && record.fact_text.as_deref().is_some_and(|text| text.contains("2000"))
-        }));
-    }
-
-    #[test]
-    fn resolve_updates_only_target_and_gates_note() {
-        let temp = TempRoot::new("resolve");
-        let task = ready_task(temp.root(), "2026年3月完成投资1200万元。");
-        let response = run(
-            temp.root(),
-            &policy_with(&[]),
-            request(&task.writing_id),
-            NOW + 5.0,
-            temp.config(),
-        )
-            .unwrap();
-        assert!(response.records.len() >= 2);
-        let target = response.records[0].record_id.clone();
-        let resolved = writing_factcheck_resolve_impl(
-            temp.root(),
-            &policy_with(&[]),
-            fact_check::FactCheckResolveRequest {
-                writing_id: task.writing_id.clone(),
-                record_id: target.clone(),
-                resolution: "已接受".to_string(),
-                note: Some("虚构处理备注".to_string()),
-            },
-        )
-        .unwrap();
-        assert_eq!(resolved.record.resolution, writing_records::ResolutionStatus::Accepted);
-        assert_eq!(resolved.note.as_deref(), Some("虚构处理备注"));
-        let listed = writing_records::list_fact_checks(temp.root(), &task.writing_id).unwrap();
-        assert_eq!(
-            listed
-                .iter()
-                .filter(|record| record.resolution == writing_records::ResolutionStatus::Accepted)
-                .count(),
-            1
-        );
-        assert_eq!(
-            listed
-                .iter()
-                .filter(|record| record.resolution == writing_records::ResolutionStatus::Unresolved)
-                .count(),
-            listed.len() - 1
-        );
-
-        let error = writing_factcheck_resolve_impl(
-            temp.root(),
-            &policy_with(&["机密"]),
-            fact_check::FactCheckResolveRequest {
-                writing_id: task.writing_id.clone(),
-                record_id: target,
-                resolution: "已修改".to_string(),
-                note: Some("机密备注".to_string()),
-            },
-        )
-        .unwrap_err();
-        assert!(error.contains("红线扫描"), "{error}");
-        let listed = writing_records::list_fact_checks(temp.root(), &task.writing_id).unwrap();
-        assert_eq!(
-            listed
-                .iter()
-                .filter(|record| record.resolution == writing_records::ResolutionStatus::Modified)
-                .count(),
-            0
-        );
-    }
-
-    #[test]
-    fn resolve_rejects_unresolved_and_missing_record() {
-        let temp = TempRoot::new("resolve-invalid");
-        let task = ready_task(temp.root(), "2026年3月完成投资1200万元。");
-        let response = run(
-            temp.root(),
-            &policy_with(&[]),
-            request(&task.writing_id),
-            NOW + 5.0,
-            temp.config(),
-        )
-            .unwrap();
-        let record_id = response.records[0].record_id.clone();
-        let error = writing_factcheck_resolve_impl(
-            temp.root(),
-            &policy_with(&[]),
-            fact_check::FactCheckResolveRequest {
-                writing_id: task.writing_id.clone(),
-                record_id: record_id.clone(),
-                resolution: "未处理".to_string(),
-                note: None,
-            },
-        )
-        .unwrap_err();
-        assert!(error.contains("只能由用户改为"), "{error}");
-        let error = writing_factcheck_resolve_impl(
-            temp.root(),
-            &policy_with(&[]),
-            fact_check::FactCheckResolveRequest {
-                writing_id: task.writing_id.clone(),
-                record_id: "fact-does-not-exist".to_string(),
-                resolution: "已接受".to_string(),
-                note: None,
-            },
-        )
-        .unwrap_err();
-        assert!(error.contains("找不到核验记录"), "{error}");
     }
 }
 
@@ -6570,197 +5409,5 @@ mod style_card_ipc_tests {
             .unwrap_err();
         assert!(error.contains("不是支持的文稿类型"), "{error}");
         assert!(!temp.root().join("风格卡").join("annual-summary.json").exists());
-    }
-}
-
-#[cfg(test)]
-mod writing_think_ipc_tests {
-    //! OD-WT-712：采纳写回、留痕与红线的命令级测试。全部虚构数据。
-
-    use super::*;
-    use crate::commands::writing::*;
-    use std::path::{Path, PathBuf};
-    use std::sync::atomic::{AtomicU64, Ordering};
-
-    const NOW: f64 = 1_781_100_000.0;
-
-    struct TempWork {
-        base: PathBuf,
-        work: PathBuf,
-    }
-
-    impl TempWork {
-        fn new(tag: &str) -> Self {
-            static SEQ: AtomicU64 = AtomicU64::new(0);
-            let base = std::env::temp_dir().join(format!(
-                "omnidesk-writing-think-ipc-{tag}-{}-{}",
-                std::process::id(),
-                SEQ.fetch_add(1, Ordering::Relaxed)
-            ));
-            let _ = std::fs::remove_dir_all(&base);
-            let work = base.join("work");
-            std::fs::create_dir_all(&work).unwrap();
-            Self { base, work }
-        }
-
-        fn root(&self) -> &Path {
-            &self.work
-        }
-    }
-
-    impl Drop for TempWork {
-        fn drop(&mut self) {
-            let _ = std::fs::remove_dir_all(&self.base);
-        }
-    }
-
-    fn policy_with(redline: &[&str]) -> profile_rules::RulePolicy {
-        let mut rules = profile_rules::parse_rules(profile_rules::DEFAULT_RULES_JSON)
-            .expect("默认规则包必须可解析");
-        rules.global.redline_keywords = redline.iter().map(|k| (*k).to_string()).collect();
-        profile_rules::RulePolicy::from_rules(&rules)
-    }
-
-    fn task(root: &Path, requirements: &str) -> writing_store::WritingTask {
-        writing_store::create_writing_task(
-            root,
-            &writing_store::WritingTaskDraft {
-                writing_id: Some("w-think-ipc".to_string()),
-                title: "虚构写前思考任务".to_string(),
-                document_type: writing_store::TYPE_ANNUAL_SUMMARY.to_string(),
-                requirements: requirements.to_string(),
-                ..Default::default()
-            },
-            NOW,
-        )
-        .unwrap()
-    }
-
-    fn adopting_task(root: &Path, requirements: &str) -> writing_store::WritingTask {
-        let task = task(root, requirements);
-        writing_store::transition_writing_status(
-            root,
-            &task.writing_id,
-            writing_store::STATUS_COLLECTING_MATERIALS,
-            false,
-            None,
-            NOW + 1.0,
-        )
-        .unwrap()
-    }
-
-    #[test]
-    fn adopt_appends_marker_and_records_reason() {
-        let temp = TempWork::new("adopt");
-        let task = adopting_task(temp.root(), "只写已确认事实");
-        let updated = writing_think_adopt_impl(
-            temp.root(),
-            &policy_with(&[]),
-            WritingThinkAdoptRequest {
-                writing_id: task.writing_id.clone(),
-                viewpoints: vec!["虚构观点甲".to_string()],
-                key_points: vec!["虚构要点乙".to_string()],
-            },
-            NOW + 2.0,
-        )
-        .unwrap();
-        assert_eq!(
-            updated.requirements,
-            "只写已确认事实\n\n——写前思考采纳\n- 虚构观点甲\n- 虚构要点乙"
-        );
-        let last = updated.status_records.last().unwrap();
-        assert_eq!(last.action, writing_store::ACTION_UPDATE_BRIEF);
-        assert!(last.reason.contains("写前思考采纳"), "{}", last.reason);
-        let reread =
-            writing_store::read_writing_task(temp.root(), &task.writing_id).unwrap();
-        assert_eq!(reread.requirements, updated.requirements);
-        assert_eq!(reread.status, writing_store::STATUS_COLLECTING_MATERIALS);
-    }
-
-    #[test]
-    fn adopt_rejects_redline_without_writing() {
-        let temp = TempWork::new("redline");
-        let task = adopting_task(temp.root(), "只写已确认事实");
-        let error = writing_think_adopt_impl(
-            temp.root(),
-            &policy_with(&["机密"]),
-            WritingThinkAdoptRequest {
-                writing_id: task.writing_id.clone(),
-                viewpoints: vec!["虚构机密观点".to_string()],
-                key_points: Vec::new(),
-            },
-            NOW + 2.0,
-        )
-        .unwrap_err();
-        assert!(error.contains("红线扫描"), "{error}");
-        assert!(!error.contains("虚构机密观点"), "拒绝信息不得回显原文");
-        let after = writing_store::read_writing_task(temp.root(), &task.writing_id).unwrap();
-        assert_eq!(after.requirements, "只写已确认事实");
-        assert_eq!(after.status_records.len(), task.status_records.len());
-    }
-
-    #[test]
-    fn adopt_allows_demand_stage_and_rejects_later_statuses() {
-        let temp = TempWork::new("status");
-        let task = task(temp.root(), "只写已确认事实");
-        let updated = writing_think_adopt_impl(
-            temp.root(),
-            &policy_with(&[]),
-            WritingThinkAdoptRequest {
-                writing_id: task.writing_id.clone(),
-                viewpoints: vec!["虚构观点甲".to_string()],
-                key_points: Vec::new(),
-            },
-            NOW + 2.0,
-        )
-        .unwrap();
-        assert_eq!(updated.status, writing_store::STATUS_NEEDS_ORGANIZING);
-        assert!(updated.requirements.contains("虚构观点甲"));
-        let cancelled = writing_store::transition_writing_status(
-            temp.root(),
-            &task.writing_id,
-            writing_store::STATUS_CANCELLED,
-            false,
-            None,
-            NOW + 3.0,
-        )
-        .unwrap();
-        let error = writing_think_adopt_impl(
-            temp.root(),
-            &policy_with(&[]),
-            WritingThinkAdoptRequest {
-                writing_id: cancelled.writing_id.clone(),
-                viewpoints: vec!["虚构观点乙".to_string()],
-                key_points: Vec::new(),
-            },
-            NOW + 4.0,
-        )
-        .unwrap_err();
-        assert!(
-            error.contains("只有「需求待整理」「素材收集中」或「大纲待确认」可以采纳写前思考"),
-            "{error}"
-        );
-        let after = writing_store::read_writing_task(temp.root(), &task.writing_id).unwrap();
-        assert_eq!(after.requirements, updated.requirements);
-    }
-
-    #[test]
-    fn adopt_rejects_duplicate_and_empty_items() {
-        let temp = TempWork::new("duplicate");
-        let task = adopting_task(temp.root(), "虚构观点甲");
-        let error = writing_think_adopt_impl(
-            temp.root(),
-            &policy_with(&[]),
-            WritingThinkAdoptRequest {
-                writing_id: task.writing_id.clone(),
-                viewpoints: vec!["虚构观点甲".to_string(), "  ".to_string()],
-                key_points: Vec::new(),
-            },
-            NOW + 2.0,
-        )
-        .unwrap_err();
-        assert!(error.contains("无需重复写入"), "{error}");
-        let after = writing_store::read_writing_task(temp.root(), &task.writing_id).unwrap();
-        assert_eq!(after.requirements, "虚构观点甲");
     }
 }

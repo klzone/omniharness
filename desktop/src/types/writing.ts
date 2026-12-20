@@ -1,5 +1,4 @@
 import type { WorkTaskState, WritingMaterialType } from "./common";
-import type { HabitCheckReport } from "./habit";
 import type { ArchiveReceipt } from "./common";
 import type { KnowledgeRawAdmittedFile } from "./knowledge";
 
@@ -70,23 +69,6 @@ export interface MaterialDraftInput {
   tags?: string[];
 }
 
-export interface MaterialPatchInput {
-  title?: string;
-  content?: string;
-  material_type?: WritingMaterialType;
-  source_id?: string;
-  source_quote?: string;
-  source_location?: string;
-  related_task_ids?: string[];
-  related_project_id?: string;
-  related_knowledge_ids?: string[];
-  event_date?: string;
-  confidence?: number;
-  tags?: string[];
-  /** 写入审核记录的一句话理由。 */
-  reason?: string;
-}
-
 export interface MaterialFilter {
   material_type?: WritingMaterialType;
   review_status?: WritingMaterialReviewStatus;
@@ -128,24 +110,6 @@ export interface MaterialDetail {
   related_knowledge: MaterialTraceEntity[];
 }
 
-export interface MaterialDeleteOutcome {
-  material_id: string;
-  trashed_path: string;
-  tasks_updated: number;
-  outlines_updated: number;
-  /** 被标记为已停用的历史引用 / 核验记录行数（OD-WT-718）。 */
-  references_superseded?: number;
-}
-
-export interface MaterialQueryInput {
-  keyword?: string;
-  material_type?: WritingMaterialType;
-  date_from?: string;
-  date_to?: string;
-  project_id?: string;
-  review_status?: WritingMaterialReviewStatus;
-}
-
 export interface MaterialQuerySource {
   source_type: WritingMaterialSourceType;
   source_id: string;
@@ -165,36 +129,6 @@ export interface MaterialQueryRelations {
   tasks: MaterialQueryEntity[];
   project: MaterialQueryEntity | null;
   knowledge: MaterialQueryEntity[];
-}
-
-export interface MaterialQueryMatch {
-  title_hit: boolean;
-  content_hit: boolean;
-  keyword_hits: number;
-  snippet: string | null;
-}
-
-export interface MaterialQueryItem {
-  material_id: string;
-  title: string;
-  content: string;
-  material_type: WritingMaterialType;
-  source: MaterialQuerySource;
-  review_status: WritingMaterialReviewStatus;
-  confirmation_status: "未确认" | "已确认";
-  event_date: string | null;
-  tags: string[];
-  related: MaterialQueryRelations;
-  match_info: MaterialQueryMatch;
-}
-
-export interface MaterialQueryResponse {
-  /** 归一化后的生效条件；review_status 已填入默认「已确认」。 */
-  query: MaterialQueryInput & { review_status: WritingMaterialReviewStatus };
-  items: MaterialQueryItem[];
-  matched: number;
-  /** 读不出或 frontmatter 不合法的素材文件数。 */
-  broken: number;
 }
 
 export type WritingCollectClass =
@@ -417,40 +351,6 @@ export interface WritingModelPreference {
   scope?: string | null;
 }
 
-export interface WritingRequirementDraft {
-  document_type: WritingDocumentType | null;
-  title: string | null;
-  topic: string | null;
-  writing_purpose: string | null;
-  audience: string | null;
-  writing_period: string | null;
-  expected_length: string | null;
-  writing_style: string | null;
-  requirements: string[];
-  questions: string[];
-  confidence: number | null;
-}
-
-export interface WritingRequirementPrompt {
-  prompt: string;
-  user_input_text: string;
-  masked: boolean;
-  masked_id_card: number;
-  masked_phone: number;
-}
-
-export interface WritingRequirementApplied {
-  draft: WritingRequirementDraft;
-  ready_to_create: boolean;
-}
-
-export interface WritingTaskCreated {
-  task: WritingTask;
-  masked: boolean;
-  masked_id_card: number;
-  masked_phone: number;
-}
-
 export interface WritingBriefPatch {
   title?: string;
   document_type?: WritingDocumentType;
@@ -495,12 +395,6 @@ export interface WritingOutlineGenerateInput {
   start_no?: number | null;
 }
 
-export interface WritingOutlineSectionMaterialsInput {
-  writing_id: string;
-  section_no: number;
-  material_ids: string[];
-}
-
 export interface WritingOutlinePrompt {
   prompt: string;
   template_key: string;
@@ -531,27 +425,6 @@ export interface WritingOutlineConfirmed {
   masked_phone: number;
 }
 
-export interface WritingSectionCitation {
-  source_kind: "material" | "knowledge";
-  source_id: string;
-  quote: string;
-}
-
-export type WritingSectionSegmentKind = "事实" | "分析" | "判断" | "建议";
-
-export interface WritingSectionSegment {
-  kind: WritingSectionSegmentKind;
-  text: string;
-  quote?: string | null;
-}
-
-export interface WritingSectionDraft {
-  section_no: number;
-  content: string;
-  citations: WritingSectionCitation[];
-  segments: WritingSectionSegment[];
-}
-
 export interface WritingSectionGenerateInput {
   writing_id: string;
   section_no: number;
@@ -570,14 +443,6 @@ export interface WritingSectionPrompt {
   masked_phone: number;
 }
 
-export interface WritingSectionConfirmInput {
-  writing_id: string;
-  draft: WritingSectionDraft;
-  note?: string | null;
-  /** 本次界面预览过、尚未确认的 AI 原稿纯正文；提供时宿主先保存 AI 版本快照。 */
-  ai_draft_text?: string | null;
-}
-
 export interface WritingSectionState {
   writing_id: string;
   section_no: number;
@@ -592,28 +457,9 @@ export interface WritingSectionState {
   masked_phone: number;
 }
 
-export interface WritingSectionConfirmed {
-  writing_id: string;
-  section_no: number;
-  heading: string;
-  content: string;
-  status: WritingTaskStatus;
-  version: number;
-  updated_at: string;
-  citations_added: number;
-  all_sections_confirmed: boolean;
-  masked: boolean;
-  masked_id_card: number;
-  masked_phone: number;
-}
-
 export interface WritingDraftSection {
   section_no: number;
   content: string;
-}
-
-export interface WritingDraftGetInput {
-  writing_id: string;
 }
 
 export interface WritingDraftState {
@@ -650,16 +496,6 @@ export interface WritingDraftCommitResult {
   version: number;
   at: string;
   note?: string;
-}
-
-export interface WritingDraftDiscardInput {
-  writing_id: string;
-}
-
-export interface WritingDraftDiscardResult {
-  writing_id: string;
-  discarded: boolean;
-  at: string;
 }
 
 export interface WritingQuickStartInput {
@@ -736,23 +572,6 @@ export interface WritingAssistantHistory {
   truncated?: boolean;
 }
 
-export interface WritingConsistencyIssue {
-  kind: string;
-  section_no: number;
-  /** 段落序号，1 起；0 表示章节级问题。 */
-  paragraph_no: number;
-  description: string;
-  severity: string;
-}
-
-export interface WritingConsistencyReport {
-  writing_id: string;
-  issues: WritingConsistencyIssue[];
-  must_count?: number;
-  important_count?: number;
-  optional_count?: number;
-}
-
 export interface WritingResearchPrompt {
   prompt: string;
   stage?: string;
@@ -772,67 +591,6 @@ export interface WritingResearchApplied {
   [key: string]: unknown;
 }
 
-export type WritingThinkBasis = "事实" | "分析" | "判断";
-
-export interface WritingThinkViewpoint {
-  text: string;
-  basis: WritingThinkBasis;
-  /** 支撑素材编号；「事实」应有编号，分析与判断可为空。 */
-  support_material_ids: string[];
-}
-
-export interface WritingThinkMaterialGap {
-  gap: string;
-  suggestion: string;
-}
-
-export interface WritingThinkOutlineSection {
-  heading: string;
-  focus: string;
-}
-
-export interface WritingThinkOutlineOption {
-  title: string;
-  approach: string;
-  sections: WritingThinkOutlineSection[];
-}
-
-export interface WritingThinkResult {
-  core_questions: string[];
-  viewpoints: WritingThinkViewpoint[];
-  material_gaps: WritingThinkMaterialGap[];
-  outline_options: WritingThinkOutlineOption[];
-}
-
-export interface WritingThinkPrompt {
-  prompt: string;
-  writing_id: string;
-  title: string;
-  material_count: number;
-  knowledge_count: number;
-  masked: boolean;
-  masked_id_card: number;
-  masked_phone: number;
-}
-
-export interface WritingThinkAdoptInput {
-  writing_id: string;
-  viewpoints: string[];
-  key_points: string[];
-}
-
-export type FactCheckObject =
-  | "时间"
-  | "数字"
-  | "机构名"
-  | "人员职务"
-  | "工作事项"
-  | "完成情况"
-  | "工作成果"
-  | "政策依据"
-  | "案例事实"
-  | "统计口径";
-
 export type FactCheckConclusion =
   | "有直接来源支持"
   | "有间接来源支持"
@@ -842,176 +600,6 @@ export type FactCheckConclusion =
   | "属于分析判断"
   | "属于工作计划"
   | "属于表达性概括";
-
-export type FactCheckResolution = "未处理" | "已接受" | "已修改" | "已删除来源项";
-
-export interface FactCheckBasis {
-  source_kind: "material" | "knowledge";
-  source_id: string;
-  quote: string;
-}
-
-export interface FactCheckRecord {
-  record_id: string;
-  section_no: number;
-  paragraph_no: number;
-  check_object: FactCheckObject;
-  conclusion: FactCheckConclusion;
-  basis: FactCheckBasis[];
-  fact_text: string | null;
-  resolution: FactCheckResolution;
-  checked_at: string;
-  /** 依据中有素材被移出素材库时由标记行合并而来。 */
-  superseded?: WritingSupersededSource | null;
-}
-
-export interface FactCheckAnnotationInput {
-  section_no: number;
-  paragraph_no?: number | null;
-  kind: "事实" | "分析" | "判断" | "建议" | "计划" | "概括";
-  text: string;
-}
-
-export interface FactCheckKnowledgeEvidenceInput {
-  source_id: string;
-  quote: string;
-  outdated?: boolean;
-}
-
-export interface FactCheckRunInput {
-  writing_id: string;
-  knowledge_evidence?: FactCheckKnowledgeEvidenceInput[];
-  annotations?: FactCheckAnnotationInput[];
-}
-
-export interface FactCheckConflictSide {
-  section_no: number;
-  paragraph_no: number;
-  fact_text: string;
-  value: string;
-  time_scope: string | null;
-  stat_scope: string | null;
-}
-
-export interface FactCheckScopeConflict {
-  metric: string;
-  reason: string;
-  left: FactCheckConflictSide;
-  right: FactCheckConflictSide;
-}
-
-export interface FactCheckStats {
-  candidates: number;
-  findings: number;
-  scope_conflicts: number;
-  annotations_used: number;
-  annotations_skipped: number;
-  direct_source: number;
-  indirect_source: number;
-  source_conflict: number;
-  source_outdated: number;
-  source_missing: number;
-  analysis_judgment: number;
-  work_plan: number;
-  expressive_summary: number;
-}
-
-export interface FactCheckRunResult {
-  writing_id: string;
-  status: WritingTaskStatus;
-  /** 运行后 factcheck.jsonl 的完整清单（含历史处理状态）。 */
-  records: FactCheckRecord[];
-  conflicts: FactCheckScopeConflict[];
-  stats: FactCheckStats;
-  appended: number;
-  skipped_existing: number;
-  warnings: string[];
-  masked: boolean;
-  masked_id_card: number;
-  masked_phone: number;
-}
-
-export interface FactCheckResolveInput {
-  writing_id: string;
-  record_id: string;
-  resolution: "已接受" | "已修改" | "已删除来源项";
-  note?: string | null;
-}
-
-export interface FactCheckResolveResult {
-  record: FactCheckRecord;
-  note: string | null;
-  masked: boolean;
-  masked_id_card: number;
-  masked_phone: number;
-}
-
-export type WritingReviewDimension =
-  | "事实准确性"
-  | "数据准确性"
-  | "政策制度表述"
-  | "逻辑结构"
-  | "章节衔接"
-  | "内容重复"
-  | "语言表达"
-  | "文字规范"
-  | "篇幅"
-  | "与写作要求一致性";
-
-export interface WritingReviewFinding {
-  finding_id: string;
-  dimension: WritingReviewDimension;
-  section_no: number;
-  paragraph_no: number;
-  description: string;
-  suggestion: string;
-}
-
-export interface WritingReviewInput {
-  writing_id: string;
-  /** 用户补充说明：审阅重点、必须核对的口径等。 */
-  instruction?: string;
-}
-
-export interface WritingReviewPrompt {
-  prompt: string;
-  writing_id: string;
-  status: WritingTaskStatus;
-  section_count: number;
-  confirmed_section_count: number;
-  dimension_count: number;
-  masked: boolean;
-  masked_id_card: number;
-  masked_phone: number;
-  /** 写作审阅顺带执行的习惯检查；命中只附则，不阻断审阅。 */
-  habits?: HabitCheckReport;
-}
-
-export interface WritingReviewApplyInput {
-  writing_id: string;
-  finding: WritingReviewFinding;
-  /** 修订后的整章稿（用户编辑或经 607 修订通道产生）。 */
-  draft: WritingSectionDraft;
-  note?: string | null;
-}
-
-export interface WritingReviewApplied {
-  writing_id: string;
-  finding_id: string;
-  dimension: WritingReviewDimension;
-  section_no: number;
-  paragraph_no: number;
-  status: WritingTaskStatus;
-  version: number;
-  updated_at: string;
-  citations_added: number;
-  all_sections_confirmed: boolean;
-  /** 「应用审阅问题 …」状态记录。 */
-  trace: string;
-  masked: boolean;
-  masked_id_card: number;
-  masked_phone: number;
-}
 
 export type WritingStyleCardStatus = "candidate" | "active" | "disabled";
 
@@ -1260,39 +848,6 @@ export interface WritingStatusTransitionInput {
   writing_id: string;
   to: WritingTaskStatus;
   reason?: string | null;
-}
-
-export interface WritingSupersededSource {
-  at: string;
-  material_id: string;
-  reason: string;
-}
-
-export interface WritingCitationRecord {
-  record_id: string;
-  section_no: number;
-  paragraph_no: number;
-  source_kind: "material" | "knowledge";
-  source_id: string;
-  quote: string;
-  linked_at: string;
-  /** 读取时合并出的派生状态；有值时来源已停用。 */
-  superseded?: WritingSupersededSource | null;
-}
-
-export interface WritingRecordsQueryInput {
-  writing_id: string;
-  kind?: "citations" | "factcheck" | null;
-  section_no?: number | null;
-  paragraph_no?: number | null;
-  conclusion?: FactCheckConclusion | null;
-  resolution?: FactCheckResolution | null;
-}
-
-export interface WritingRecordsQueryResult {
-  writing_id: string;
-  citations: WritingCitationRecord[];
-  fact_checks: FactCheckRecord[];
 }
 
 export type MaterialReviewAction =

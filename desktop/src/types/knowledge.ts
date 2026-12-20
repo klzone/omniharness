@@ -375,19 +375,6 @@ export interface WikiHistoryEntry {
   op_id: string;
 }
 
-export interface WikiWriteResult {
-  action: string;
-  path: string;
-  old_sha256: string;
-  new_sha256: string;
-  old_snapshot: string | null;
-  diff_summary: string;
-  op_id: string;
-  already_applied: boolean;
-  index_refreshed: boolean;
-  index_issue: string | null;
-}
-
 export interface WikiConsolidationFailureItem {
   op_id: string;
   target: string;

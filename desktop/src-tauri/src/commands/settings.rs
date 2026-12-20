@@ -23,22 +23,6 @@ use crate::host_runtime::{
 };
 
 
-#[tauri::command(async)]
-pub(crate) fn app_paths_info(state: State<'_, SharedHost>) -> serde_json::Value {
-    let host = state.lock().unwrap();
-    let p = &host.paths;
-    serde_json::json!({
-        "root": p.root.display().to_string(),
-        "ui_state": p.ui_state.display().to_string(),
-        "logs": p.logs.display().to_string(),
-        "engine_state": p.engine_state.display().to_string(),
-        "results": p.results.display().to_string(),
-        "threads": p.threads.display().to_string(),
-        "config": p.config.display().to_string(),
-        "profiles": p.root.join("profiles").display().to_string(),
-    })
-}
-
 /// 配置解释（OD-ARCH-173 阶段 5）：只读展示生效路由、提示词分段字符、
 /// 预设工具声明与最近会话的工具/压缩计数。不返回任何正文或凭证。
 #[tauri::command(async)]

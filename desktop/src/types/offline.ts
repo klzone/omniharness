@@ -111,25 +111,6 @@ export interface PendingWriteListing {
   broken: number;
 }
 
-export interface SceneOverview {
-  scenario: string;
-  pending: number;
-  pending_expired: number;
-  pending_broken: number;
-  artifacts_total: number;
-  artifacts_this_week: number;
-  artifacts_this_month: number;
-  latest_artifact_at: number | null;
-  week_start: string;
-  week_deadline: string;
-}
-
-export interface SceneOverviewResponse {
-  ok: boolean;
-  now: number;
-  items: SceneOverview[];
-}
-
 export interface PendingWriteConfirmReceipt {
   ok: boolean;
   id: string;
@@ -163,12 +144,4 @@ export interface SchedulerTick extends SchedulerSnapshot {
   now: number;
   review_due: boolean;
   heartbeat_due: boolean;
-}
-
-export interface HeartbeatScan {
-  ok: boolean;
-  markdown: string | null;
-  overdue: number;
-  total: number;
-  error: string | null;
 }

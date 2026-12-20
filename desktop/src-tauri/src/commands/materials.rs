@@ -4,18 +4,13 @@ use tauri::State;
 
 use crate::{
     knowledge_vault,
-    material_query,
     material_store,
     profile_rules,
     project_store,
     style_card,
-    task_extract,
     task_shell,
     task_store,
     worklog_records,
-    writing_outline,
-    writing_records,
-    writing_store,
 };
 use crate::host_runtime::{
     SharedHost,
@@ -26,7 +21,6 @@ use crate::commands::tasks::{
     current_rule_policy,
 };
 use crate::commands::knowledge::configured_vault_root;
-use crate::commands::worklog::worklog_record_analyze_impl;
 
 //
 // 薄封装 material_store.rs（501）。所有用户文本（标题/正文/来源引用/标签/
@@ -110,109 +104,6 @@ pub(crate) fn material_create_impl(
     draft.tags = gate_material_tags(&draft.tags, policy)?;
     // user 来源的 source_quote 仍必填（501 裁决 R1）；界面可把正文作为引用传入。
     material_store::create_material(root, &draft, now)
-}
-
-#[derive(Debug, serde::Serialize)]
-pub(crate) struct MaterialDeleteOutcome {
-    pub(crate) material_id: String,
-    pub(crate) trashed_path: String,
-    pub(crate) tasks_updated: usize,
-    pub(crate) outlines_updated: usize,
-    /// 被追加 superseded 标记的历史引用 / 核验记录行数。
-    pub(crate) references_superseded: usize,
-}
-
-/// 删除素材：先把它从所有写作任务的素材包与已确认大纲映射里移除，把引用它的
-/// 历史记录标记为已停用，最后移入回收目录。
-pub(crate) fn material_delete_impl(
-    root: &std::path::Path,
-    policy: &profile_rules::RulePolicy,
-    id: &str,
-    reason: Option<String>,
-    now: f64,
-) -> Result<MaterialDeleteOutcome, String> {
-    let (material_id, _) = gate_user_text(id, policy, "素材编号")?;
-    material_store::read_material(root, &material_id)?;
-    let reason = match reason {
-        Some(value) if !value.trim().is_empty() => {
-            Some(gate_user_text(&value, policy, "素材删除理由")?.0)
-        }
-        _ => None,
-    };
-    let reason_text = reason.as_deref().unwrap_or("用户移出素材库").to_string();
-    let listing = writing_store::list_writing_tasks(root, &Default::default())?;
-    let mut tasks_updated = 0usize;
-    let mut outlines_updated = 0usize;
-    let mut references_superseded = 0usize;
-    for task in listing.items {
-        if task.selected_material_ids.iter().any(|value| value == &material_id) {
-            let remaining: Vec<String> = task
-                .selected_material_ids
-                .iter()
-                .filter(|value| *value != &material_id)
-                .cloned()
-                .collect();
-            writing_store::update_writing_task(
-                root,
-                &task.writing_id,
-                &writing_store::WritingTaskPatch {
-                    selected_material_ids: Some(remaining),
-                    reason: Some(format!("素材删除：{reason_text}")),
-                    ..Default::default()
-                },
-                now,
-            )?;
-            tasks_updated += 1;
-        }
-        if writing_outline::remove_material_mapping(root, &task.writing_id, &material_id, now)
-            .unwrap_or(false)
-        {
-            outlines_updated += 1;
-        }
-        references_superseded += writing_records::mark_material_references_superseded(
-            root,
-            &task.writing_id,
-            &material_id,
-            &format!("素材已移出：{reason_text}"),
-            now,
-        )?;
-    }
-    let trashed = material_store::delete_material(root, &material_id, now)?;
-    Ok(MaterialDeleteOutcome {
-        material_id,
-        trashed_path: trashed,
-        tasks_updated,
-        outlines_updated,
-        references_superseded,
-    })
-}
-
-pub(crate) fn material_edit_impl(
-    root: &std::path::Path,
-    policy: &profile_rules::RulePolicy,
-    id: &str,
-    mut patch: material_store::MaterialPatch,
-    now: f64,
-) -> Result<material_store::WritingMaterial, String> {
-    if let Some(value) = patch.title.clone() {
-        patch.title = Some(gate_material_text(&value, policy, "素材标题")?);
-    }
-    if let Some(value) = patch.content.clone() {
-        patch.content = Some(gate_material_text(&value, policy, "素材正文")?);
-    }
-    if let Some(value) = patch.source_quote.clone() {
-        patch.source_quote = Some(gate_material_text(&value, policy, "素材来源引用")?);
-    }
-    if let Some(value) = patch.source_location.clone() {
-        patch.source_location = Some(gate_material_text(&value, policy, "素材来源定位")?);
-    }
-    if let Some(tags) = patch.tags.clone() {
-        patch.tags = Some(gate_material_tags(&tags, policy)?);
-    }
-    if let Some(reason) = patch.reason.clone() {
-        patch.reason = Some(gate_material_text(&reason, policy, "素材编辑理由")?);
-    }
-    material_store::update_material(root, id, &patch, now)
 }
 
 fn normalize_material_review_action(action: &str) -> Result<String, String> {
@@ -513,23 +404,6 @@ pub(crate) fn material_get_impl(
     })
 }
 
-/// AI 素材提取准备：复用既有分析链路（同一门禁、同一提示词），
-/// 提示词已注入既有素材清单。模型调用仍由界面随后提交；
-/// 本命令不写正式素材，结果只能经 worklog_record_analyze_apply 落暂存候选。
-#[tauri::command(async)]
-pub(crate) fn material_extract_from_record(
-    state: State<'_, SharedHost>,
-    record_id: String,
-) -> Result<task_extract::AnalyzePrompt, String> {
-    let root = work_root(&state)?;
-    let policy = current_rule_policy(&state)?;
-    let app_root = {
-        let host = state.lock().unwrap();
-        host.paths.root.clone()
-    };
-    worklog_record_analyze_impl(&root, &app_root, &policy, &record_id)
-}
-
 #[tauri::command(async)]
 pub(crate) fn material_create(
     state: State<'_, SharedHost>,
@@ -573,45 +447,6 @@ pub(crate) fn material_review(
     let root = work_root(&state)?;
     let policy = current_rule_policy(&state)?;
     material_review_impl(&root, &policy, &id, &action, reason, task_shell::now_secs())
-}
-
-#[tauri::command(async)]
-pub(crate) fn material_edit(
-    state: State<'_, SharedHost>,
-    id: String,
-    patch: material_store::MaterialPatch,
-) -> Result<material_store::WritingMaterial, String> {
-    let root = work_root(&state)?;
-    let policy = current_rule_policy(&state)?;
-    material_edit_impl(&root, &policy, &id, patch, task_shell::now_secs())
-}
-
-/// 删除素材：从任务素材包与大纲映射同步移除后，移入回收目录（可恢复）。
-#[tauri::command(async)]
-pub(crate) fn material_delete(
-    state: State<'_, SharedHost>,
-    id: String,
-    reason: Option<String>,
-) -> Result<MaterialDeleteOutcome, String> {
-    let root = work_root(&state)?;
-    let policy = current_rule_policy(&state)?;
-    material_delete_impl(&root, &policy, &id, reason, task_shell::now_secs())
-}
-
-/// 第四阶段接口：纯只读素材查询（OD-KM-509）。
-/// 默认只返回已确认素材；关键词只在宿主本地匹配标题与正文，不落盘、不外发。
-#[tauri::command(async)]
-pub(crate) fn material_query(
-    state: State<'_, SharedHost>,
-    query: material_query::MaterialQueryInput,
-) -> Result<material_query::MaterialQueryResponse, String> {
-    let root = work_root(&state)?;
-    let paths = {
-        let host = state.lock().unwrap();
-        host.paths.clone()
-    };
-    let vault = configured_vault_root(&paths).ok();
-    material_query::query_materials(&root, vault.as_deref(), &query)
 }
 
 
