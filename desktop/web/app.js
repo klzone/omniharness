@@ -36,7 +36,6 @@
     writingTasks: [],
     writingDetail: null,
     writingSectionNo: null,
-    writingMode: "light",
     writingDirty: false,
     writingSaving: false,
     writingSaveTimer: null,
@@ -1627,8 +1626,6 @@
     var requirement = String(task.requirements || "").trim();
     idea.hidden = !requirement;
     idea.textContent = requirement ? "灵感：" + requirement : "";
-    var chip = $("writing-mode-chip");
-    chip.textContent = state.writingMode === "light" ? "轻写作" : "严肃材料";
     var removeBtn = $("writing-delete-button");
     if (removeBtn) removeBtn.hidden = false;
     var sections = detail.outline && detail.outline.sections ? detail.outline.sections : [];
@@ -1639,7 +1636,7 @@
       option.value = String(section.no);
       select.appendChild(option);
     });
-    select.hidden = state.writingMode === "light" || sections.length <= 1;
+    select.hidden = sections.length <= 1;
     select.value = String(state.writingSectionNo || (sections[0] ? sections[0].no : ""));
     var active = writingActiveSection();
     var body = $("writing-body");
@@ -1736,7 +1733,6 @@
       }
       state.writingDetail = detail;
       state.writingSectionNo = detail.sections && detail.sections[0] ? detail.sections[0].section_no : 1;
-      state.writingMode = detail.task.quick_start ? "light" : "formal";
       state.writingDirty = false;
       state.writingConflict = Boolean(detail.has_conflict);
       renderWritingEditor();
@@ -1779,7 +1775,6 @@
       state.writingDetail = detail;
       state.writingTasks.unshift(detail.task);
       state.writingSectionNo = detail.sections && detail.sections[0] ? detail.sections[0].section_no : 1;
-      state.writingMode = "light";
       state.writingDirty = false;
       state.writingConflict = false;
       renderWritingEditor();
@@ -1819,11 +1814,6 @@
       input.value = detail.task.title || "";
       if (error.status !== 401) showToast("标题保存失败：" + error.message, "error");
     }
-  }
-
-  function toggleWritingMode() {
-    state.writingMode = state.writingMode === "light" ? "formal" : "light";
-    renderWritingEditor();
   }
 
   function gotoWritingChat() {
@@ -3895,7 +3885,6 @@
     on("writing-start", "click", startWriting);
     on("writing-new-button", "click", showWritingEntry);
     on("writing-back", "click", showWritingEntry);
-    on("writing-mode-chip", "click", toggleWritingMode);
     on("writing-ai-button", "click", function () { openWritingAssistant(); });
     on("writing-sources-button", "click", openWritingSources);
     on("writing-sources-close", "click", closeWritingSources);

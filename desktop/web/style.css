@@ -858,7 +858,6 @@ mark.file-hit {
 .writing-paper-foot .btn-accent { width: auto; padding: 8px 22px; font-size: 14px; }
 .writing-secondary { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 5px; }
 .writing-secondary span { color: var(--od-neu-ink-3); font-size: 12px; }
-.writing-mode-line { color: var(--od-neu-ink-3); font-size: 12px; text-align: center; }
 .writing-shelf-wrap { width: min(900px, 100%); margin: 0 auto; display: flex; flex-direction: column; gap: 10px; }
 .writing-shelf-head {
   display: flex; align-items: baseline; gap: 8px;

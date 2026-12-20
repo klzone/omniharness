@@ -4,8 +4,8 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>OmniDesk 远程工作台</title>
-  <link rel="stylesheet" href="/style.css?v=20261215b">
-  <script src="/app.js?v=20261215b" defer></script>
+  <link rel="stylesheet" href="/style.css?v=20261220a">
+  <script src="/app.js?v=20261220a" defer></script>
 </head>
 <body>
   <!-- 启动过渡视图：等待 /api/auth/csrf 确认身份，避免公网通道闪现或误停在 Token 表单 -->
@@ -257,7 +257,6 @@
                 <span>·</span>
                 <button id="writing-exports-link" class="quiet" type="button">已导出文件</button>
               </div>
-              <p class="writing-mode-line">轻写作模式 · 随笔 / 心得 / 复盘</p>
             </div>
             <div class="writing-shelf-wrap">
               <div class="writing-shelf-head">
@@ -273,7 +272,6 @@
             <input id="writing-title" class="writing-title-input" aria-label="稿件标题" autocomplete="off">
             <div id="writing-idea" class="writing-idea" hidden></div>
             <div class="writing-toolbar">
-              <button id="writing-mode-chip" class="chip" type="button">轻写作</button>
               <select id="writing-chapters" class="session-category-select" aria-label="章节" hidden></select>
               <span id="writing-words" class="view-meta">0 字</span>
               <button id="writing-sources-button" class="ghost sm" type="button">来源 <span id="writing-sources-count" class="count">0</span></button>

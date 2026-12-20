@@ -1,5 +1,6 @@
 """移动端写作适配层测试：快速起稿、详情、草稿乐观锁与标题。"""
 
+import hashlib
 from pathlib import Path
 
 import pytest
@@ -76,6 +77,14 @@ def test_title_update_preserves_extension_fields(tmp_path: Path) -> None:
     new_raw = path.read_text(encoding="utf-8")
     assert 'model_preference_provider: "custom"' in new_raw
     assert "| 编辑 | 标题" in new_raw
+    outline_path = tmp_path / "写作" / writing_id / "outline.md"
+    outline_raw = outline_path.read_text(encoding="utf-8")
+    assert "# 新的标题" in outline_raw
+    detail = gateway_writing.task_detail(tmp_path / "写作", writing_id)
+    assert detail["outline"]["title"] == "新的标题"
+    front, body = outline_raw[4:].split("\n---\n\n", 1)
+    expected = hashlib.sha256(body.rstrip("\n").encode("utf-8")).hexdigest()
+    assert ('content_sha256: "%s"' % expected) in front
 
 
 def test_writing_sources_are_shared_materials(tmp_path: Path) -> None:

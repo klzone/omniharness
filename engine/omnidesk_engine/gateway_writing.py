@@ -802,8 +802,48 @@ def update_title(root: Path, writing_id: str, body: dict[str, Any]) -> dict[str,
             "- %s | 编辑 | 标题" % stamp,
         ).encode("utf-8"),
     )
+    _sync_outline_title(root, writing_id, title, stamp)
     updated, _, _ = read_task(root, writing_id)
     return {"task": _public_task(updated)}
+
+
+def _sync_outline_title(root: Path, writing_id: str, title: str, stamp: str) -> None:
+    """同步已确认大纲的标题，与桌面端保持一致。"""
+    path = _document_dir(root, writing_id) / OUTLINE_FILE
+    if not path.exists():
+        return
+    raw = _read_text(path, "大纲")
+    front = ""
+    if raw.lstrip("\ufeff").startswith("---\n"):
+        front, body = _split_frontmatter(raw)
+    else:
+        body = raw
+    lines = body.split("\n")
+    replaced = False
+    for index, line in enumerate(lines):
+        if line.startswith("# "):
+            if line[2:].strip() == title:
+                return
+            lines[index] = "# " + title
+            replaced = True
+            break
+    if not replaced:
+        return
+    canonical = "\n".join(lines).rstrip("\n")
+    content_sha256 = hashlib.sha256(canonical.encode("utf-8")).hexdigest()
+    if front:
+        updated_front: list[str] = []
+        for line in front.split("\n"):
+            if line.startswith("updated_at:"):
+                updated_front.append("updated_at: " + _yaml(stamp))
+            elif line.startswith("content_sha256:"):
+                updated_front.append("content_sha256: " + _yaml(content_sha256))
+            else:
+                updated_front.append(line)
+        rendered = "---\n" + "\n".join(updated_front) + "\n---\n\n" + canonical + "\n"
+    else:
+        rendered = canonical + "\n"
+    write_replace_atomically(path, rendered.encode("utf-8"))
 
 
 def _assistant_path(root: Path, writing_id: str) -> Path:
