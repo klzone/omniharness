@@ -45,6 +45,8 @@ SCOPE_NAMES = (
     "materials",
     "work",
     "library",
+    "artifacts",
+    "reading",
 )
 SYNC_MAX_FILE_BYTES = 20 * 1024 * 1024
 HTTP_TIMEOUT_SECONDS = 30.0

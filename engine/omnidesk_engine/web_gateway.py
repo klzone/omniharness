@@ -111,7 +111,7 @@ from .serve import PROTOCOL_VERSION, EngineService
 DEFAULT_COOKIE_NAME = "omni_session_gateway"
 DEFAULT_SESSION_TTL = 7 * 24 * 60 * 60
 DEFAULT_RATE_LIMIT = 60
-SYNC_RATE_LIMIT = 240
+SYNC_RATE_LIMIT = 12000
 MAX_BODY_BYTES = 1_000_000
 HEARTBEAT_SECONDS = 15.0
 
@@ -175,6 +175,8 @@ class PathConfig:
     writing_root: str = ""
     materials_root: str = ""
     library_root: str = ""
+    artifacts_root: str = ""
+    reading_root: str = ""
 
 
 @dataclass(frozen=True)
@@ -489,6 +491,8 @@ def load_config(
     writing_root = _path_from(paths_data, "writing_root", base) or ""
     materials_root = _path_from(paths_data, "materials_root", base) or ""
     library_root = _path_from(paths_data, "library_root", base) or ""
+    artifacts_root = _path_from(paths_data, "artifacts_root", base) or ""
+    reading_root = _path_from(paths_data, "reading_root", base) or ""
     reject_symlinks = _boolean(paths_data.get("reject_symlinks"), default=True)
 
     auth_data = data.get("auth") or {}
@@ -579,6 +583,8 @@ def load_config(
             writing_root=writing_root,
             materials_root=materials_root,
             library_root=library_root,
+            artifacts_root=artifacts_root,
+            reading_root=reading_root,
         ),
         auth=AuthConfig(
             cookie_name=cookie_name,
@@ -771,8 +777,9 @@ class SlidingWindowLimiter:
         self._hits: dict[tuple[str, str], deque[float]] = {}
 
     def allow(self, key: tuple[str, str]) -> tuple[bool, int]:
-        # 增同步客户端是批量文件操作，配置的通用 rpm 往往偏低；sync 桶
-        # 至少保留 240 req/min，其他路由继续沿用配置值。
+        # 同步客户端是批量文件操作（阅读与 RSS 单域已有三千多个文件），
+        # 通用 rpm 与旧的 240/min 都会让首次同步触发 429；sync 桶单独放宽，
+        # 其他路由继续沿用配置值。
         limit = max(self._limit, SYNC_RATE_LIMIT) if key[1] == "sync" else self._limit
         return self._allow(key, limit)
 

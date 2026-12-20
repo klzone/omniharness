@@ -152,6 +152,29 @@ def test_library_scope_resolves_parent_of_knowledge_cards(tmp_path: Path) -> Non
     assert gateway_sync.resolve_scope_root(explicit, "library") == library
 
 
+def test_artifacts_and_reading_scopes_resolve_from_omni_root(tmp_path: Path) -> None:
+    omni = tmp_path / "OmniDesk"
+    paths = PathConfig(
+        workspace_roots=(str(omni / "work"),),
+        input_roots=(str(omni / "work"),),
+        result_root=str(omni / "app" / "engine-state" / "results"),
+        knowledge_root=str(omni / "库" / "知识库"),
+        reject_symlinks=True,
+    )
+    assert gateway_sync.resolve_scope_root(paths, "artifacts") == omni / "workspace" / "artifacts"
+    assert gateway_sync.resolve_scope_root(paths, "reading") == omni / "reading"
+    explicit = PathConfig(
+        workspace_roots=(str(tmp_path / "custom-work"),),
+        input_roots=(str(tmp_path / "custom-work"),),
+        result_root=str(tmp_path / "engine-state" / "results"),
+        artifacts_root=str(tmp_path / "custom-artifacts"),
+        reading_root=str(tmp_path / "custom-reading"),
+        reject_symlinks=True,
+    )
+    assert gateway_sync.resolve_scope_root(explicit, "artifacts") == tmp_path / "custom-artifacts"
+    assert gateway_sync.resolve_scope_root(explicit, "reading") == tmp_path / "custom-reading"
+
+
 def test_download_text_and_binary(sync_env, tmp_path: Path) -> None:
     harness = sync_env
     kb = tmp_path / "kb"

@@ -30,7 +30,7 @@ from .gateway_path_policy import check_path
 
 
 SYNC_MAX_FILE_BYTES = 20 * 1024 * 1024
-SYNC_MAX_FILES_PER_SCOPE = 5000
+SYNC_MAX_FILES_PER_SCOPE = 20000
 # 20MB 文件的 standard base64 约 26.7MB，留出 JSON 包装余量。
 SYNC_MAX_BODY_BYTES = 32 * 1024 * 1024
 
@@ -46,6 +46,8 @@ SCOPE_NAMES = (
     "materials",
     "work",
     "library",
+    "artifacts",
+    "reading",
 )
 
 _IGNORED_DIRS = frozenset(
@@ -131,6 +133,20 @@ def resolve_scope_root(config_paths: Any, scope: str) -> Optional[Path]:
         knowledge = getattr(config_paths, "knowledge_root", "") or ""
         if knowledge and Path(knowledge).name == "知识库":
             return Path(knowledge).parent
+        return None
+    if scope == "artifacts":
+        configured = getattr(config_paths, "artifacts_root", "") or ""
+        if configured:
+            return Path(configured)
+        if workspace is not None and workspace.name == "work":
+            return workspace.parent / "workspace" / "artifacts"
+        return None
+    if scope == "reading":
+        configured = getattr(config_paths, "reading_root", "") or ""
+        if configured:
+            return Path(configured)
+        if workspace is not None and workspace.name == "work":
+            return workspace.parent / "reading"
         return None
     return None
 

@@ -13,10 +13,12 @@ Mac 作为主存储，Windows 作为本地备份和日常使用端。客户端�
 3. 先点「仅检查变更」，确认计划后点「立即同步」。
 4. 勾选「应用打开时自动后台同步」并保存；Windows 关闭应用期间不会在后台运行。
 
-内置同步覆盖两个目录域：
+内置同步覆盖四个目录域：
 
 - `work`：本机工作记录根（默认 `%USERPROFILE%\OmniDesk\work`），包含写作、随记、任务、素材、复盘等；
 - `library`：本机库根（默认 `%USERPROFILE%\OmniDesk\库`），包含知识库、原文、收件箱、治理记录与报告归档。
+- `artifacts`：成果目录（默认 `%USERPROFILE%\OmniDesk\workspace\artifacts`），包含交付物与成果附件。
+- `reading`：阅读目录（默认 `%USERPROFILE%\OmniDesk\reading`），包含书籍、阅读进度、批注、笔记、RSS 订阅与文章。
 
 两边同时改同一文件时，Mac 版本成为主文件，Windows 本地版本另存为同目录
 `<stem>.win-conflict-<YYYYMMDD-HHMMSS><ext>`，并记录在同步状态里。

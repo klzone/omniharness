@@ -137,7 +137,10 @@ export function SyncPage() {
       <p className="hint">
         家里的 Mac 作为主存储。Windows 本机继续使用本地 OmniDesk，应用在后台把
         <span className="mono"> work </span>（写作、随记、任务、素材、复盘）与
-        <span className="mono"> 库 </span>（知识库、原文、治理记录）和 Mac 做三方增量同步；
+        <span className="mono"> 库 </span>（知识库、原文、治理记录）、
+        <span className="mono"> workspace/artifacts </span>（成果与附件）以及
+        <span className="mono"> reading </span>（阅读进度、书籍、RSS 订阅与文章）
+        和 Mac 做三方增量同步；
         断网时不改本地文件。两边同时修改同一文件时，Mac 版本成为主文件，本机版本另存为
         <span className="mono"> .win-conflict-* </span>，两份内容都会保留。
       </p>

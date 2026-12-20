@@ -193,6 +193,16 @@ fn default_scopes(paths: &AppPaths) -> Result<BTreeMap<String, String>, String> 
         .filter(|path| path.is_dir())
         .unwrap_or(settings::effective_library_root(&paths.config)?.root);
     scopes.insert("library".to_string(), library.display().to_string());
+    let artifacts = settings::effective_root(&paths.config)?.root;
+    scopes.insert("artifacts".to_string(), artifacts.display().to_string());
+    let reading = match std::env::var_os(crate::reading_store::READING_ROOT_ENV) {
+        Some(raw) if !raw.is_empty() => PathBuf::from(raw),
+        _ => crate::platform::home_dir()
+            .ok_or_else(|| "无法确定用户主目录，无法定位阅读目录".to_string())?
+            .join("OmniDesk")
+            .join("reading"),
+    };
+    scopes.insert("reading".to_string(), reading.display().to_string());
     Ok(scopes)
 }
 
@@ -206,6 +216,37 @@ fn load_config_file(path: &Path) -> Result<Option<SyncConfig>, String> {
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(None),
         Err(error) => Err(format!("读取同步配置失败（{}）：{error}", path.display())),
     }
+}
+
+/// 读取配置，并把 0.2.98 只含 `work` + `library` 的配置自动补齐新同步域。
+/// 仅对内置格式（已含 work 或 library）生效，避免改动旧五域手工配置。
+fn load_config_for_paths(paths: &AppPaths) -> Result<Option<SyncConfig>, String> {
+    let path = config_path(paths);
+    let Some(mut config) = load_config_file(&path)? else {
+        return Ok(None);
+    };
+    if config.scopes.contains_key("work") || config.scopes.contains_key("library") {
+        let defaults = default_scopes(paths)?;
+        let mut changed = false;
+        for key in ["work", "library", "artifacts", "reading"] {
+            if !config.scopes.contains_key(key) {
+                if let Some(local_path) = defaults.get(key) {
+                    config.scopes.insert(key.to_string(), local_path.clone());
+                    changed = true;
+                }
+            }
+        }
+        if changed {
+            config.schema = SYNC_SCHEMA.to_string();
+            config.interval_minutes = config.effective_interval_minutes();
+            config.interval_seconds = u64::from(config.interval_minutes) * 60;
+            let payload = serde_json::to_vec_pretty(&config)
+                .map_err(|e| format!("序列化同步配置失败：{e}"))?;
+            write_replace_atomically(&path, &payload)?;
+            restrict_file_permissions(&path);
+        }
+    }
+    Ok(Some(config))
 }
 
 fn load_state(path: &Path) -> SyncState {
@@ -224,6 +265,8 @@ fn scope_label(name: &str) -> String {
     match name {
         "work" => "工作目录（写作 · 随记 · 任务 · 素材 · 复盘）".to_string(),
         "library" => "库（知识库 · 原文 · 治理记录）".to_string(),
+        "artifacts" => "成果目录（交付物与附件）".to_string(),
+        "reading" => "阅读与 RSS（书目 · 进度 · 批注 · 订阅）".to_string(),
         "knowledge" => "知识库卡片与原文".to_string(),
         "writing" => "写作".to_string(),
         "worklog" => "随记".to_string(),
@@ -235,7 +278,7 @@ fn scope_label(name: &str) -> String {
 
 pub(crate) fn build_status(paths: &AppPaths) -> SyncStatusView {
     let config_path = config_path(paths);
-    let (config, config_error) = match load_config_file(&config_path) {
+    let (config, config_error) = match load_config_for_paths(paths) {
         Ok(Some(config)) => (Some(config), None),
         Ok(None) => (None, None),
         Err(error) => (None, Some(error)),
@@ -459,7 +502,7 @@ fn execute_sync(paths: &AppPaths, dry_run: bool) -> Result<SyncRunResult, String
         .try_lock()
         .map_err(|_| "同步正在进行中，请稍候再试".to_string())?;
     let config_path = config_path(paths);
-    let config = load_config_file(&config_path)?
+    let config = load_config_for_paths(paths)?
         .ok_or_else(|| "还没有配置双端同步，请先填写并保存设置".to_string())?;
     if config.scopes.is_empty() {
         return Err("同步配置没有同步目录，请重新保存设置".to_string());
@@ -529,7 +572,7 @@ pub(crate) fn spawn_background(paths: AppPaths) {
             if Instant::now() < next_due {
                 continue;
             }
-            let config = match load_config_file(&config_path(&paths)) {
+            let config = match load_config_for_paths(&paths) {
                 Ok(Some(config)) => config,
                 _ => {
                     next_due = Instant::now() + Duration::from_secs(60);
@@ -571,8 +614,12 @@ mod tests {
         let _guard = ENV_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         let prev_work = std::env::var_os("OMNIDESK_WORK_ROOT");
         let prev_knowledge = std::env::var_os("OMNIDESK_KNOWLEDGE_ROOT");
+        let prev_reading = std::env::var_os(crate::reading_store::READING_ROOT_ENV);
+        let prev_local = std::env::var_os("OMNIDESK_LOCAL_DATA_ROOT");
         std::env::remove_var("OMNIDESK_WORK_ROOT");
         std::env::remove_var("OMNIDESK_KNOWLEDGE_ROOT");
+        std::env::remove_var(crate::reading_store::READING_ROOT_ENV);
+        std::env::remove_var("OMNIDESK_LOCAL_DATA_ROOT");
         let out = body();
         match prev_work {
             Some(value) => std::env::set_var("OMNIDESK_WORK_ROOT", value),
@@ -581,6 +628,14 @@ mod tests {
         match prev_knowledge {
             Some(value) => std::env::set_var("OMNIDESK_KNOWLEDGE_ROOT", value),
             None => std::env::remove_var("OMNIDESK_KNOWLEDGE_ROOT"),
+        }
+        match prev_reading {
+            Some(value) => std::env::set_var(crate::reading_store::READING_ROOT_ENV, value),
+            None => std::env::remove_var(crate::reading_store::READING_ROOT_ENV),
+        }
+        match prev_local {
+            Some(value) => std::env::set_var("OMNIDESK_LOCAL_DATA_ROOT", value),
+            None => std::env::remove_var("OMNIDESK_LOCAL_DATA_ROOT"),
         }
         out
     }
@@ -606,6 +661,8 @@ mod tests {
             assert_eq!(status.server_url, "https://desk.example.com");
             assert!(status.scopes.iter().any(|s| s.name == "work"));
             assert!(status.scopes.iter().any(|s| s.name == "library"));
+            assert!(status.scopes.iter().any(|s| s.name == "artifacts"));
+            assert!(status.scopes.iter().any(|s| s.name == "reading"));
             let saved = load_config_file(&config_path(&paths)).unwrap().unwrap();
             assert_eq!(saved.cf_client_secret, "client-secret");
 
@@ -681,6 +738,37 @@ mod tests {
     }
 
     #[test]
+    fn in_app_config_gets_new_scopes_added() {
+        without_root_overrides(|| {
+            let paths = test_paths("sync-migrate");
+            let root = paths.root.parent().unwrap().to_path_buf();
+            let mut scopes = BTreeMap::new();
+            scopes.insert("library".to_string(), root.join("库").display().to_string());
+            scopes.insert("work".to_string(), root.join("work").display().to_string());
+            let legacy = SyncConfig {
+                enabled: true,
+                server_url: "https://desk.example.com".to_string(),
+                cf_client_id: "id".to_string(),
+                cf_client_secret: "secret".to_string(),
+                scopes,
+                state_file: state_path(&paths).display().to_string(),
+                ..Default::default()
+            };
+            fs::create_dir_all(config_path(&paths).parent().unwrap()).unwrap();
+            fs::write(
+                config_path(&paths),
+                serde_json::to_vec(&legacy).unwrap(),
+            )
+            .unwrap();
+            let loaded = load_config_for_paths(&paths).unwrap().unwrap();
+            assert!(loaded.scopes.contains_key("artifacts"));
+            assert!(loaded.scopes.contains_key("reading"));
+            let raw = fs::read_to_string(config_path(&paths)).unwrap();
+            assert!(raw.contains("\"artifacts\"") && raw.contains("\"reading\""));
+        });
+    }
+
+    #[test]
     fn run_now_executes_embedded_script_against_manifest() {
         use std::io::{Read, Write};
         use std::net::TcpListener;
@@ -690,19 +778,23 @@ mod tests {
             let root = paths.root.parent().unwrap().to_path_buf();
             let work = root.join("work");
             let library = root.join("library");
+            let artifacts = root.join("artifacts");
+            let reading = root.join("reading");
             fs::create_dir_all(&work).unwrap();
             fs::create_dir_all(&library).unwrap();
+            fs::create_dir_all(&artifacts).unwrap();
+            fs::create_dir_all(&reading).unwrap();
             let listener = TcpListener::bind("127.0.0.1:0").unwrap();
             let port = listener.local_addr().unwrap().port();
             let server = std::thread::spawn(move || {
-                for _ in 0..2 {
+                for _ in 0..4 {
                     let (mut stream, _) = match listener.accept() {
                         Ok(pair) => pair,
                         Err(_) => break,
                     };
                     let mut buffer = [0_u8; 4096];
                     let _ = stream.read(&mut buffer);
-                    let body = "{\"scopes\":{\"library\":[],\"work\":[]},\"server_time\":1.0}";
+                    let body = "{\"scopes\":{\"artifacts\":[],\"library\":[],\"reading\":[],\"work\":[]},\"server_time\":1.0}";
                     let response = format!(
                         "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
                         body.len(),
@@ -712,7 +804,9 @@ mod tests {
                 }
             });
             let mut scopes = BTreeMap::new();
+            scopes.insert("artifacts".to_string(), artifacts.display().to_string());
             scopes.insert("library".to_string(), library.display().to_string());
+            scopes.insert("reading".to_string(), reading.display().to_string());
             scopes.insert("work".to_string(), work.display().to_string());
             let config = SyncConfig {
                 enabled: false,

@@ -1064,32 +1064,43 @@
     if (section) section.hidden = state.fileFilter.scope !== "all" && state.fileFilter.scope !== "sync";
     if (section && section.hidden) return;
     root.appendChild(el("div", "side-empty", "正在读取同步状态…"));
-    var payload = null;
-    try {
-      var response = await fetch("/api/sync/manifest", {
-        method: "GET",
-        headers: { "Accept": "application/json" },
-        credentials: "same-origin"
-      });
-      if (!response.ok) throw new Error("HTTP " + response.status);
-      payload = await response.json();
-    } catch (error) {
-      root.textContent = "";
+    var results = await Promise.all(SYNC_SCOPE_LABELS.map(async function (entry) {
+      var scope = entry[0];
+      try {
+        var response = await fetch("/api/sync/manifest?scope=" + encodeURIComponent(scope), {
+          method: "GET",
+          headers: { "Accept": "application/json" },
+          credentials: "same-origin"
+        });
+        if (!response.ok) throw new Error("HTTP " + response.status);
+        var payload = await response.json();
+        var items = payload && payload.scopes && Array.isArray(payload.scopes[scope])
+          ? payload.scopes[scope]
+          : [];
+        return { label: entry[1], items: items };
+      } catch (error) {
+        return { label: entry[1], items: null };
+      }
+    }));
+    root.textContent = "";
+    if (results.every(function (item) { return item.items === null; })) {
       root.appendChild(el("div", "side-empty", "同步状态不可用"));
       return;
     }
-    var scopes = payload && payload.scopes ? payload.scopes : {};
-    root.textContent = "";
-    SYNC_SCOPE_LABELS.forEach(function (entry) {
-      var scope = entry[0];
-      var items = Array.isArray(scopes[scope]) ? scopes[scope] : [];
+    results.forEach(function (entry) {
+      var row = el("div", "file-row sync-row");
+      row.appendChild(el("span", "file-name", entry.label));
+      if (entry.items === null) {
+        row.appendChild(el("span", "file-meta", "读取失败"));
+        root.appendChild(row);
+        return;
+      }
+      var items = entry.items;
       var latest = 0;
       items.forEach(function (item) {
         var mtime = Number(item && item.mtime);
         if (isFinite(mtime) && mtime > latest) latest = mtime;
       });
-      var row = el("div", "file-row sync-row");
-      row.appendChild(el("span", "file-name", entry[1]));
       var detail = items.length + " 个文件";
       if (latest) detail += " · 最近写入 " + relativeEpochTime(latest);
       row.appendChild(el("span", "file-meta", detail));
