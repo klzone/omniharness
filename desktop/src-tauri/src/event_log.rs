@@ -117,6 +117,7 @@ pub fn append(
     if let Some(parent) = path.parent() {
         fs::create_dir_all(parent).map_err(|e| format!("创建事件目录失败：{e}"))?;
     }
+    crate::store_util::rotate_log_if_needed(&path, 2 * 1024 * 1024, 3);
     let mut file = OpenOptions::new()
         .create(true)
         .append(true)

@@ -16,6 +16,8 @@ import type {
   CategorySettingsPayload,
   CleanupPreview,
   CleanupReport,
+  SpaceCleanupPreview,
+  SpaceCleanupReport,
   ConfirmEdits,
   DiagnosticsMetadata,
   EngineModelCatalog,
@@ -612,6 +614,20 @@ export async function collectModelEffortEvidence(input: {
   /** 临时层清理执行：必须 confirm；只移动到 .trash/。 */
   workCleanupApply(confirm: boolean): Promise<CleanupReport> {
     return invoke<CleanupReport>("work_cleanup_apply", { confirm }).catch((e) => {
+      throw new Error(normalizeError(e));
+    });
+  },
+
+  /** 空间与碎片扫描：只读统计各域回收站、同步备份、旧导出/暂存、旧版本快照。 */
+  spaceCleanupScan(): Promise<SpaceCleanupPreview> {
+    return invoke<SpaceCleanupPreview>("space_cleanup_scan").catch((e) => {
+      throw new Error(normalizeError(e));
+    });
+  },
+
+  /** 空间与碎片按类清理：只删除用户勾选的分类。 */
+  spaceCleanupApply(categories: string[]): Promise<SpaceCleanupReport> {
+    return invoke<SpaceCleanupReport>("space_cleanup_apply", { categories }).catch((e) => {
       throw new Error(normalizeError(e));
     });
   },

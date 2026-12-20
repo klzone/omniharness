@@ -357,10 +357,12 @@ fn log_line(data_root: &Path, line: &str) {
     if std::fs::create_dir_all(&dir).is_err() {
         return;
     }
+    let log_path = dir.join("process-alias.log");
+    crate::store_util::rotate_log_if_needed(&log_path, 2 * 1024 * 1024, 3);
     if let Ok(mut file) = std::fs::OpenOptions::new()
         .create(true)
         .append(true)
-        .open(dir.join("process-alias.log"))
+        .open(&log_path)
     {
         use std::io::Write;
         let stamp = std::time::SystemTime::now()

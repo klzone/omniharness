@@ -218,7 +218,7 @@ pub fn write_config(config_dir: &Path, config: &ConsolidationConfig) -> Result<(
     fs::create_dir_all(config_dir)
         .map_err(|e| format!("创建配置目录失败（{}）：{}", config_dir.display(), e))?;
     let target = config_path(config_dir);
-    let temp = config_dir.join(format!("{}tmp-{}", CONSOLIDATION_FILE, std::process::id()));
+    let temp = config_dir.join(format!(".{}tmp-{}", CONSOLIDATION_FILE, std::process::id()).replace("tmp-", ".tmp-"));
     let content = serde_json::to_string_pretty(config)
         .map_err(|e| format!("序列化整理配置失败：{}", e))?;
     let result = (|| -> Result<(), String> {

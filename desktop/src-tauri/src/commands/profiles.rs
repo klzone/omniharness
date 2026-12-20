@@ -273,6 +273,7 @@ pub(crate) fn save_decl_into(
         let target = path.with_file_name(format!("{}.bak-{}", profile_decl::PROFILE_DECL_FILE, stamp));
         std::fs::copy(&path, &target)
             .map_err(|e| format!("写入前备份失败（{}）：{}", target.display(), e))?;
+        crate::store_util::prune_timestamped_backups(&profiles_dir, profile_decl::PROFILE_DECL_FILE, 3);
         Some(target.display().to_string())
     } else {
         None
@@ -710,6 +711,7 @@ pub(crate) fn append_profile_assets_log(app_root: &std::path::Path, line: &str) 
     let dir = app_root.join("logs");
     let path = dir.join("profile-assets.log");
     let _ = std::fs::create_dir_all(&dir);
+    crate::store_util::rotate_log_if_needed(&path, 2 * 1024 * 1024, 3);
     if let Ok(mut file) = std::fs::OpenOptions::new()
         .create(true)
         .append(true)
@@ -1557,6 +1559,7 @@ fn write_profile_rules(
         ));
         std::fs::copy(&path, &target)
             .map_err(|e| format!("写入前备份失败（{}）：{}", target.display(), e))?;
+        crate::store_util::prune_timestamped_backups(profiles_dir, profile_rules::PROFILE_RULES_FILE, 3);
         Some(target.display().to_string())
     } else {
         None

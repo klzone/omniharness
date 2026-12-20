@@ -264,3 +264,58 @@ def test_artifacts_only_sync_final_deliverables(env: FourScopeEnvironment) -> No
     assert (env.win / "workspace" / "artifacts" / "build.py").read_text(encoding="utf-8") == "print('win')"
     for rel in ("data.csv", "fonts/foo.ttf", "anysearch-skill-src/README.md", "diag/steps.csv", "staging/kb/a.md"):
         assert not (env.win / "workspace" / "artifacts" / rel).exists()
+
+
+def test_server_filters_temp_backups_office_locks_and_writing_versions(env: FourScopeEnvironment) -> None:
+    from omnidesk_engine.gateway_sync import build_manifest
+
+    # work 域：正文.md / manifest.json 同步，versions/* 与临时/备份文件被服务端和客户端过滤
+    _write(env.mac_work / "写作" / "w-1" / "正文.md", "hello body")
+    _write(env.mac_work / "写作" / "w-1" / "manifest.json", {"current_version": 1})
+    _write(env.mac_work / "写作" / "w-1" / "versions" / "v1_init.md", "old snapshot")
+    _write(env.mac_work / "复盘" / "weekly" / "2026-12.md.bak-12345", "backup")
+    _write(env.mac_work / "任务" / "t-1.md.tmp-999", "tmp")
+    _write(env.mac_artifacts / "~$报告.docx", "lock")
+    _write(env.mac_artifacts / "报告.docx", "real")
+
+    work_rels = {item["rel_path"] for item in build_manifest(env.mac_work, "work")}
+    assert work_rels == {"写作/w-1/manifest.json", "写作/w-1/正文.md"}
+
+    art_rels = {item["rel_path"] for item in build_manifest(env.mac_artifacts, "artifacts")}
+    assert art_rels == {"报告.docx"}
+
+    _assert_ok(env.run("--once"))
+    assert (env.win / "work" / "写作" / "w-1" / "正文.md").read_text(encoding="utf-8") == "hello body"
+    assert (env.win / "work" / "写作" / "w-1" / "manifest.json").exists()
+    assert not (env.win / "work" / "写作" / "w-1" / "versions" / "v1_init.md").exists()
+    assert not (env.win / "work" / "复盘" / "weekly" / "2026-12.md.bak-12345").exists()
+    assert not (env.win / "work" / "任务" / "t-1.md.tmp-999").exists()
+    assert not (env.win / "workspace" / "artifacts" / "~$报告.docx").exists()
+    assert (env.win / "workspace" / "artifacts" / "报告.docx").exists()
+
+
+def test_hash_cache_hits_and_invalidates_on_change(tmp_path: Path) -> None:
+    import importlib.util
+    from omnidesk_engine.gateway_sync import build_manifest
+
+    spec = importlib.util.spec_from_file_location("omnidesk_sync", str(CLIENT_SCRIPT))
+    assert spec and spec.loader
+    sync_mod = importlib.util.module_from_spec(spec)
+    sys.modules["omnidesk_sync"] = sync_mod
+    spec.loader.exec_module(sync_mod)
+
+    target = _write(tmp_path / "doc.md", "v1")
+    first = build_manifest(tmp_path, "work")
+    assert len(first) == 1
+
+    # 客户端 snapshot 命中时不重算 SHA256
+    snap = {"doc.md": dict(first[0])}
+    local1 = sync_mod.scan_local(tmp_path, scope="work", snapshot=snap)
+    assert local1["doc.md"]["sha256"] == first[0]["sha256"]
+
+    # 修改内容后（size 变化），缓存失效
+    target.write_text("v2-longer", encoding="utf-8")
+    second = build_manifest(tmp_path, "work")
+    local2 = sync_mod.scan_local(tmp_path, scope="work", snapshot=snap)
+    assert local2["doc.md"]["sha256"] == second[0]["sha256"]
+    assert local2["doc.md"]["sha256"] != first[0]["sha256"]

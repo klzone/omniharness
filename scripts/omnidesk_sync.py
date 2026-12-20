@@ -153,7 +153,19 @@ IGNORED_NAMES = frozenset(
         "engine-state",
     }
 )
-IGNORED_SUFFIXES = (".sqlite", ".db", ".bak", ".pyc", ".tmp", ".orig")
+IGNORED_SUFFIXES = (
+    ".sqlite",
+    ".sqlite-wal",
+    ".sqlite-shm",
+    ".db",
+    ".db-wal",
+    ".db-shm",
+    ".bak",
+    ".pyc",
+    ".tmp",
+    ".orig",
+    ".log",
+)
 
 # 成果目录只同步最终交付文件，跳过脚本、字体、数据中间文件和源码目录。
 FINAL_ARTIFACT_SUFFIXES = frozenset(
@@ -257,10 +269,12 @@ class SyncConfig:
 
 def _is_ignored_segment(segment: str) -> bool:
     """与服务端一致的忽略判定：隐藏项、运行时数据与数据库文件。"""
-    if not segment or segment.startswith("."):
+    if not segment or segment.startswith(".") or segment.startswith("~$"):
         return True
     lowered = segment.lower()
-    if ".win-conflict-" in lowered:
+    if ".win-conflict-" in lowered or ".bak-" in lowered or ".tmp-" in lowered:
+        return True
+    if lowered.startswith("first-align-backup-"):
         return True
     if lowered in IGNORED_DIRS or lowered in IGNORED_NAMES:
         return True
@@ -295,11 +309,31 @@ def _is_final_artifact(rel_path: str) -> bool:
     return True
 
 
+def _is_writing_versions_dir(scope: str, rel_dir: str) -> bool:
+    parts = rel_dir.split("/")
+    if scope == "work":
+        return len(parts) >= 3 and parts[0] == "写作" and parts[2] == "versions"
+    if scope == "writing":
+        return len(parts) >= 2 and parts[1] == "versions"
+    return False
+
+
+def _is_writing_versions_path(scope: str, rel_path: str) -> bool:
+    parts = rel_path.split("/")
+    if scope == "work":
+        return len(parts) >= 4 and parts[0] == "写作" and parts[2] == "versions"
+    if scope == "writing":
+        return len(parts) >= 3 and parts[1] == "versions"
+    return False
+
+
 def _is_filtered_path(scope: str, rel_path: str) -> bool:
     if scope == "reading":
         return _is_excluded_reading_path(rel_path)
     if scope == "artifacts":
         return not _is_final_artifact(rel_path)
+    if scope in ("work", "writing"):
+        return _is_writing_versions_path(scope, rel_path)
     return False
 
 
@@ -318,6 +352,8 @@ def _is_filtered_dir(scope: str, rel_dir: str) -> bool:
             or lowered.endswith("-src")
             or lowered.endswith("_src")
         )
+    if scope in ("work", "writing"):
+        return _is_writing_versions_dir(scope, rel_dir)
     return False
 
 
@@ -849,7 +885,36 @@ def _normalize_manifest(items: List[Any], scope: str, *, warn: bool) -> Dict[str
     return normalized
 
 
-def scan_local(root: Path, *, scope: Optional[str] = None) -> Dict[str, Dict[str, Any]]:
+def _cached_sha256_from_snapshot(
+    snapshot: Optional[Dict[str, Any]],
+    rel_path: str,
+    size: int,
+    mtime: float,
+) -> Optional[str]:
+    if not isinstance(snapshot, dict):
+        return None
+    prev = snapshot.get(rel_path)
+    if not isinstance(prev, dict):
+        return None
+    prev_sha = prev.get("sha256")
+    if not isinstance(prev_sha, str) or len(prev_sha) != 64:
+        return None
+    try:
+        prev_size = int(prev.get("size") if prev.get("size") is not None else -1)
+        prev_mtime = float(prev.get("mtime") if prev.get("mtime") is not None else -1.0)
+    except (TypeError, ValueError):
+        return None
+    if prev_size == size and abs(prev_mtime - mtime) < 1e-3:
+        return prev_sha.lower()
+    return None
+
+
+def scan_local(
+    root: Path,
+    *,
+    scope: Optional[str] = None,
+    snapshot: Optional[Dict[str, Any]] = None,
+) -> Dict[str, Dict[str, Any]]:
     files: Dict[str, Dict[str, Any]] = {}
     if not root.is_dir():
         return files
@@ -880,14 +945,18 @@ def scan_local(root: Path, *, scope: Optional[str] = None) -> Dict[str, Dict[str
             relative = full.relative_to(root).as_posix()
             if scope is not None and _is_filtered_path(scope, relative):
                 continue
-            try:
-                digest = _sha256_file(full)
-            except OSError:
-                continue
+            size = int(info.st_size)
+            mtime = float(info.st_mtime)
+            digest = _cached_sha256_from_snapshot(snapshot, relative, size, mtime)
+            if digest is None:
+                try:
+                    digest = _sha256_file(full)
+                except OSError:
+                    continue
             files[relative] = {
                 "sha256": digest,
-                "size": int(info.st_size),
-                "mtime": float(info.st_mtime),
+                "size": size,
+                "mtime": mtime,
             }
     return files
 
@@ -1402,10 +1471,10 @@ def run_dry_run(
     print("[plan] 只计算变更计划，不写盘、不发 POST、不修改快照")
     _print_warnings(warnings)
     for scope, remote in remote_manifests.items():
-        local = scan_local(Path(config.scopes[scope]), scope=scope)
         snapshot = state["snapshots"].get(scope) or {}
         if not isinstance(snapshot, dict):
             snapshot = {}
+        local = scan_local(Path(config.scopes[scope]), scope=scope, snapshot=snapshot)
         if scope == "reading":
             progress_keys = {key for key in set(local) | set(remote) | set(snapshot) if _is_progress_path(scope, key)}
             plan = build_plan(
@@ -1457,10 +1526,10 @@ def run_sync(
     try:
         for scope, remote in remote_manifests.items():
             local_root = Path(config.scopes[scope])
-            local = scan_local(local_root, scope=scope)
             snapshot_value = state["snapshots"].get(scope) or {}
             if not isinstance(snapshot_value, dict):
                 snapshot_value = {}
+            local = scan_local(local_root, scope=scope, snapshot=snapshot_value)
             _guard_scope_root(state, scope, remote, local_root, local)
             if scope == "reading":
                 saved_progress = {
@@ -1870,7 +1939,7 @@ def _sync_reading_progress(
     if scope not in config.scopes:
         return counters
     root = Path(config.scopes[scope])
-    local_all = scan_local(root, scope=scope)
+    local_all = scan_local(root, scope=scope, snapshot=state.get("snapshots", {}).get(scope))
     local_progress = {
         rel: item for rel, item in local_all.items() if _is_progress_path(scope, rel)
     }

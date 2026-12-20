@@ -958,6 +958,34 @@ pub(crate) fn work_cleanup_apply(
     work_cleanup::cleanup_apply(&work, vault.as_deref(), task_shell::now_secs())
 }
 
+/// 空间与碎片扫描：只读统计各域回收站、同步备份、旧导出/暂存、旧版本快照。
+#[tauri::command(async)]
+pub(crate) fn space_cleanup_scan(
+    state: State<'_, SharedHost>,
+) -> crate::storage_hygiene::SpaceCleanupPreview {
+    let paths = {
+        let host = state.lock().unwrap();
+        host.paths.clone()
+    };
+    crate::storage_hygiene::space_cleanup_scan(&paths)
+}
+
+/// 空间与碎片按类清理：只删除用户勾选的分类。
+#[tauri::command(async)]
+pub(crate) fn space_cleanup_apply(
+    state: State<'_, SharedHost>,
+    categories: Vec<String>,
+) -> Result<crate::storage_hygiene::SpaceCleanupReport, String> {
+    if categories.is_empty() {
+        return Err("请至少勾选一项要清理的分类。".to_string());
+    }
+    let paths = {
+        let host = state.lock().unwrap();
+        host.paths.clone()
+    };
+    Ok(crate::storage_hygiene::space_cleanup_apply(&paths, &categories))
+}
+
 /// 解析准备：校验门禁、过红线与掩码、组装提示词。模型调用由界面随后提交。
 pub(crate) fn worklog_record_analyze_impl(
     root: &std::path::Path,

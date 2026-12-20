@@ -204,3 +204,131 @@ pub(crate) fn temp_path(dir: &Path, name: &str) -> PathBuf {
     );
     dir.join(format!(".{name}.{stamp}.tmp"))
 }
+
+/// 限制同目录 `<base_name>.bak-*` 备份数量，按修改时间倒序保留最近 `keep` 份，淘汰更早的备份。
+pub(crate) fn prune_timestamped_backups(dir: &Path, base_name: &str, keep: usize) {
+    let prefix = format!("{base_name}.bak-");
+    let Ok(entries) = fs::read_dir(dir) else {
+        return;
+    };
+    let mut items: Vec<(std::time::SystemTime, String, PathBuf)> = Vec::new();
+    for entry in entries.flatten() {
+        let name = entry.file_name().to_string_lossy().to_string();
+        if !name.starts_with(&prefix) {
+            continue;
+        }
+        let path = entry.path();
+        let Ok(meta) = fs::symlink_metadata(&path) else {
+            continue;
+        };
+        if meta.file_type().is_symlink() {
+            continue;
+        }
+        let modified = meta
+            .modified()
+            .unwrap_or(std::time::SystemTime::UNIX_EPOCH);
+        items.push((modified, name, path));
+    }
+    if items.len() <= keep {
+        return;
+    }
+    items.sort_by(|a, b| b.0.cmp(&a.0).then_with(|| b.1.cmp(&a.1)));
+    for (_, _, path) in items.into_iter().skip(keep) {
+        if let Ok(meta) = fs::symlink_metadata(&path) {
+            if meta.is_dir() {
+                let _ = fs::remove_dir_all(&path);
+            } else {
+                let _ = fs::remove_file(&path);
+            }
+        }
+    }
+}
+
+/// 当日志文件达到 `max_bytes` 时执行轮转（`<path>.1` .. `<path>.<backups>`）。
+pub(crate) fn rotate_log_if_needed(path: &Path, max_bytes: u64, backups: usize) {
+    if backups == 0 || max_bytes == 0 {
+        return;
+    }
+    let Ok(meta) = fs::symlink_metadata(path) else {
+        return;
+    };
+    if !meta.file_type().is_file() || meta.len() < max_bytes {
+        return;
+    }
+    let base = path.as_os_str().to_string_lossy().to_string();
+    for idx in (1..=backups).rev() {
+        let dst = PathBuf::from(format!("{base}.{idx}"));
+        if idx == backups {
+            let _ = fs::remove_file(&dst);
+        }
+        let src = if idx == 1 {
+            path.to_path_buf()
+        } else {
+            PathBuf::from(format!("{base}.{}", idx - 1))
+        };
+        if src.exists() {
+            let _ = fs::rename(&src, &dst);
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn prune_timestamped_backups_keeps_newest_n() {
+        let dir = std::env::temp_dir().join(format!(
+            "omnidesk-prune-bak-{}-{}",
+            std::process::id(),
+            TEMP_SEQ.fetch_add(1, Ordering::Relaxed)
+        ));
+        fs::create_dir_all(&dir).unwrap();
+        for i in 1..=5 {
+            let p = dir.join(format!("item.md.bak-{i:04}"));
+            fs::write(&p, format!("v{i}")).unwrap();
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+        // 不应误删固定 .bak 或主文件
+        fs::write(dir.join("item.md"), "main").unwrap();
+        fs::write(dir.join("item.md.bak"), "fixed").unwrap();
+
+        prune_timestamped_backups(&dir, "item.md", 3);
+
+        assert!(dir.join("item.md").exists());
+        assert!(dir.join("item.md.bak").exists());
+        let mut kept: Vec<String> = fs::read_dir(&dir)
+            .unwrap()
+            .flatten()
+            .map(|e| e.file_name().to_string_lossy().to_string())
+            .filter(|n| n.starts_with("item.md.bak-"))
+            .collect();
+        kept.sort();
+        assert_eq!(
+            kept,
+            vec!["item.md.bak-0003", "item.md.bak-0004", "item.md.bak-0005"]
+        );
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn rotate_log_if_needed_rotates_and_caps_backups() {
+        let dir = std::env::temp_dir().join(format!(
+            "omnidesk-rot-log-{}-{}",
+            std::process::id(),
+            TEMP_SEQ.fetch_add(1, Ordering::Relaxed)
+        ));
+        fs::create_dir_all(&dir).unwrap();
+        let log = dir.join("test.log");
+        for round in 1..=5 {
+            fs::write(&log, vec![b'a'; 64]).unwrap();
+            rotate_log_if_needed(&log, 32, 3);
+            assert!(!log.exists(), "round {round} rotated");
+        }
+        assert!(dir.join("test.log.1").exists());
+        assert!(dir.join("test.log.2").exists());
+        assert!(dir.join("test.log.3").exists());
+        assert!(!dir.join("test.log.4").exists());
+        let _ = fs::remove_dir_all(&dir);
+    }
+}

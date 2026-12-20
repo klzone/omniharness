@@ -15,6 +15,7 @@ import binascii
 import hashlib
 import os
 import stat
+import threading
 from pathlib import Path
 from typing import Any, Optional
 
@@ -77,7 +78,51 @@ _IGNORED_NAMES = frozenset(
         "engine-state",
     }
 )
-_IGNORED_SUFFIXES = (".sqlite", ".db", ".bak", ".pyc", ".tmp", ".orig")
+_IGNORED_SUFFIXES = (
+    ".sqlite",
+    ".sqlite-wal",
+    ".sqlite-shm",
+    ".db",
+    ".db-wal",
+    ".db-shm",
+    ".bak",
+    ".pyc",
+    ".tmp",
+    ".orig",
+    ".log",
+)
+
+FINAL_ARTIFACT_SUFFIXES = frozenset(
+    {
+        ".docx",
+        ".doc",
+        ".pdf",
+        ".pptx",
+        ".ppt",
+        ".xlsx",
+        ".xls",
+        ".md",
+        ".txt",
+        ".rtf",
+        ".odt",
+        ".ods",
+        ".odp",
+        ".html",
+        ".htm",
+        ".png",
+        ".jpg",
+        ".jpeg",
+        ".webp",
+        ".svg",
+    }
+)
+ARTIFACT_SKIP_DIRS = frozenset(
+    {"staging", "fonts", "diag", "scripts", "node_modules", "__pycache__", "dist", "target"}
+)
+
+_HASH_CACHE_LOCK = threading.Lock()
+_HASH_CACHE: dict[str, tuple[int, int, str]] = {}
+_HASH_CACHE_MAX = 50_000
 
 
 class SyncError(Exception):
@@ -163,14 +208,91 @@ def resolve_scope_root(config_paths: Any, scope: str) -> Optional[Path]:
 
 
 def _ignored_segment(segment: str) -> bool:
-    if not segment or segment.startswith("."):
+    if not segment or segment.startswith(".") or segment.startswith("~$"):
         return True
     lowered = segment.lower()
-    if ".win-conflict-" in lowered:
+    if ".win-conflict-" in lowered or ".bak-" in lowered or ".tmp-" in lowered:
+        return True
+    if lowered.startswith("first-align-backup-"):
         return True
     if lowered in _IGNORED_DIRS or lowered in _IGNORED_NAMES:
         return True
     return any(lowered.endswith(suffix) for suffix in _IGNORED_SUFFIXES)
+
+
+def _is_excluded_reading_path(rel_path: str) -> bool:
+    return (
+        rel_path.startswith("rss/")
+        or rel_path.startswith("books/rss-")
+        or rel_path.startswith("meta/rss-")
+        or rel_path.startswith("exports/")
+    )
+
+
+def _is_final_artifact(rel_path: str) -> bool:
+    parts = rel_path.split("/")
+    if not parts:
+        return False
+    suffix = Path(parts[-1]).suffix.lower()
+    if suffix not in FINAL_ARTIFACT_SUFFIXES:
+        return False
+    for segment in parts[:-1]:
+        lowered = segment.lower()
+        if (
+            lowered in ARTIFACT_SKIP_DIRS
+            or lowered.endswith("-src")
+            or lowered.endswith("_src")
+        ):
+            return False
+    return True
+
+
+def _is_writing_versions_dir(scope: str, rel_dir: str) -> bool:
+    parts = rel_dir.split("/")
+    if scope == "work":
+        return len(parts) >= 3 and parts[0] == "写作" and parts[2] == "versions"
+    if scope == "writing":
+        return len(parts) >= 2 and parts[1] == "versions"
+    return False
+
+
+def _is_writing_versions_path(scope: str, rel_path: str) -> bool:
+    parts = rel_path.split("/")
+    if scope == "work":
+        return len(parts) >= 4 and parts[0] == "写作" and parts[2] == "versions"
+    if scope == "writing":
+        return len(parts) >= 3 and parts[1] == "versions"
+    return False
+
+
+def _is_filtered_dir(scope: str, rel_dir: str) -> bool:
+    if scope == "reading":
+        return (
+            rel_dir == "rss"
+            or rel_dir.startswith("rss/")
+            or rel_dir == "exports"
+            or rel_dir.startswith("exports/")
+        )
+    if scope == "artifacts":
+        lowered = rel_dir.rsplit("/", 1)[-1].lower()
+        return (
+            lowered in ARTIFACT_SKIP_DIRS
+            or lowered.endswith("-src")
+            or lowered.endswith("_src")
+        )
+    if scope in ("work", "writing"):
+        return _is_writing_versions_dir(scope, rel_dir)
+    return False
+
+
+def _is_filtered_path(scope: str, rel_path: str) -> bool:
+    if scope == "reading":
+        return _is_excluded_reading_path(rel_path)
+    if scope == "artifacts":
+        return not _is_final_artifact(rel_path)
+    if scope in ("work", "writing"):
+        return _is_writing_versions_path(scope, rel_path)
+    return False
 
 
 def validate_sync_rel_path(rel_path: Any) -> str:
@@ -227,6 +349,20 @@ def _sha256_file(path: Path) -> str:
     return digest.hexdigest()
 
 
+def _sha256_file_cached(path: Path, size: int, mtime_ns: int) -> str:
+    key = str(path)
+    with _HASH_CACHE_LOCK:
+        cached = _HASH_CACHE.get(key)
+        if cached is not None and cached[0] == size and cached[1] == mtime_ns:
+            return cached[2]
+    digest = _sha256_file(path)
+    with _HASH_CACHE_LOCK:
+        if len(_HASH_CACHE) >= _HASH_CACHE_MAX:
+            _HASH_CACHE.clear()
+        _HASH_CACHE[key] = (size, mtime_ns, digest)
+    return digest
+
+
 def build_manifest(root: Path, scope: str) -> list[dict]:
     """生成域内文件清单；根不存在或不是目录时返回空清单。"""
     root_path = Path(root)
@@ -234,11 +370,15 @@ def build_manifest(root: Path, scope: str) -> list[dict]:
         return []
     files: list[dict] = []
     for current, dirnames, filenames in os.walk(root_path, followlinks=False):
-        dirnames[:] = [
-            name
-            for name in dirnames
-            if not _ignored_segment(name) and not os.path.islink(os.path.join(current, name))
-        ]
+        kept_dirs: list[str] = []
+        for name in dirnames:
+            if _ignored_segment(name) or os.path.islink(os.path.join(current, name)):
+                continue
+            rel_dir = os.path.relpath(os.path.join(current, name), str(root_path)).replace(os.sep, "/")
+            if _is_filtered_dir(scope, rel_dir):
+                continue
+            kept_dirs.append(name)
+        dirnames[:] = kept_dirs
         for name in filenames:
             if _ignored_segment(name):
                 continue
@@ -252,8 +392,10 @@ def build_manifest(root: Path, scope: str) -> list[dict]:
             if not stat.S_ISREG(info.st_mode):
                 continue
             rel = os.path.relpath(str(full), str(root_path)).replace(os.sep, "/")
+            if _is_filtered_path(scope, rel):
+                continue
             try:
-                digest = _sha256_file(full)
+                digest = _sha256_file_cached(full, int(info.st_size), int(info.st_mtime_ns))
             except OSError:
                 continue
             files.append(

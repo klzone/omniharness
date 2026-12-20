@@ -768,7 +768,98 @@ pub fn fetch(paths: &AppPaths, subscription_id: Option<&str>) -> Result<RssFetch
         }
     }
     save_store_at(&root, &store)?;
+    let _ = prune_expired_articles_at(&root, now_secs() as u64, 30);
     Ok(report)
+}
+
+fn parse_utc_iso8601_secs(raw: &str) -> Option<u64> {
+    // 兼容 YYYY-MM-DDTHH:MM:SSZ
+    let date = raw.get(0..10)?;
+    let time = raw.get(11..19)?;
+    if !raw.get(10..11).is_some_and(|s| s == "T") {
+        return None;
+    }
+    let y: i64 = date[0..4].parse().ok()?;
+    let m: u32 = date[5..7].parse().ok()?;
+    let d: u32 = date[8..10].parse().ok()?;
+    let hh: i64 = time[0..2].parse().ok()?;
+    let mm: i64 = time[3..5].parse().ok()?;
+    let ss: i64 = time[6..8].parse().ok()?;
+    let days = crate::worklog::days_from_civil(y, m, d);
+    let secs = days * 86_400 + hh * 3_600 + mm * 60 + ss;
+    if secs >= 0 {
+        Some(secs as u64)
+    } else {
+        None
+    }
+}
+
+/// 淘汰过期 RSS 文章缓存（保留收藏、有批注或有笔记的文章）。返回删除的文章数。
+pub fn prune_expired_articles(paths: &AppPaths, retention_days: u64) -> usize {
+    let Ok(root) = crate::reading_store::resolve_reading_root(paths) else {
+        return 0;
+    };
+    prune_expired_articles_at(&root, now_secs() as u64, retention_days)
+}
+
+pub(crate) fn prune_expired_articles_at(root: &Path, now_secs: u64, retention_days: u64) -> usize {
+    let dir = articles_dir(root);
+    if !dir.is_dir() {
+        return 0;
+    }
+    let cutoff = now_secs.saturating_sub(retention_days.saturating_mul(86_400));
+    let Ok(entries) = fs::read_dir(&dir) else {
+        return 0;
+    };
+    let mut removed = 0usize;
+    for entry in entries.flatten() {
+        let path = entry.path();
+        if path.extension().and_then(|e| e.to_str()) != Some("json") {
+            continue;
+        }
+        let Ok(raw) = fs::read_to_string(&path) else {
+            continue;
+        };
+        let Ok(meta) = serde_json::from_str::<RssArticleMeta>(&raw) else {
+            continue;
+        };
+        if meta.favorite || !is_safe_id(&meta.book_id) {
+            continue;
+        }
+        let ts = parse_utc_iso8601_secs(&meta.fetched_at).or_else(|| {
+            fs::metadata(&path)
+                .ok()
+                .and_then(|m| m.modified().ok())
+                .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
+                .map(|d| d.as_secs())
+        });
+        let Some(ts) = ts else {
+            continue;
+        };
+        if ts >= cutoff {
+            continue;
+        }
+        // 检查对应书籍是否有批注或读书笔记
+        if let Ok(book) = read_book_at(root, &meta.book_id) {
+            if !book.annotations.is_empty() {
+                continue;
+            }
+        }
+        let notes_dir = root.join("notes").join(&meta.book_id);
+        if notes_dir.is_dir()
+            && fs::read_dir(&notes_dir)
+                .map(|mut it| it.next().is_some())
+                .unwrap_or(true)
+        {
+            continue;
+        }
+        let _ = fs::remove_file(&path);
+        let _ = fs::remove_file(root.join("books").join(format!("{}.json", meta.book_id)));
+        let _ = fs::remove_file(root.join("meta").join(format!("{}.json", meta.book_id)));
+        let _ = fs::remove_file(root.join("progress").join(format!("{}.json", meta.book_id)));
+        removed += 1;
+    }
+    removed
 }
 
 /// 订阅源最多 3 跳重定向（OD-HARDEN-2043）。
@@ -2480,5 +2571,67 @@ mod tests {
         server.join().unwrap();
         let error = result.expect_err("第 4 跳必须被拒绝");
         assert!(error.contains("重定向超过"), "{error}");
+    }
+
+    #[test]
+    fn prune_expired_articles_removes_unannotated_old_keeps_favorites_and_annotated() {
+        let root = temp_root("rss-prune");
+        let subscription = sample_subscription();
+        let now = 1_800_000_000u64;
+        let old_ts = (now - 40 * 86_400) as f64;
+        let fresh_ts = (now - 5 * 86_400) as f64;
+
+        let old_xml = r#"<rss><channel>
+            <item><title>旧普通</title><link>https://example.test/old-plain</link><guid>old-plain</guid><description>body</description></item>
+            <item><title>旧收藏</title><link>https://example.test/old-fav</link><guid>old-fav</guid><description>body</description></item>
+            <item><title>旧批注</title><link>https://example.test/old-ann</link><guid>old-ann</guid><description>body</description></item>
+        </channel></rss>"#;
+        ingest_feed_at(&root, &subscription, old_xml, old_ts).unwrap();
+
+        let fresh_xml = r#"<rss><channel>
+            <item><title>新文章</title><link>https://example.test/fresh</link><guid>fresh</guid><description>body</description></item>
+        </channel></rss>"#;
+        ingest_feed_at(&root, &subscription, fresh_xml, fresh_ts).unwrap();
+
+        let items = list_articles_at(&root).unwrap();
+        let find_id = |guid: &str| {
+            items
+                .iter()
+                .find(|a| a.guid == guid)
+                .unwrap()
+                .book_id
+                .clone()
+        };
+        let id_plain = find_id("old-plain");
+        let id_fav = find_id("old-fav");
+        let id_ann = find_id("old-ann");
+        let id_fresh = find_id("fresh");
+
+        set_article_favorite_at(&root, &id_fav, true).unwrap();
+        let mut book_ann = read_book_at(&root, &id_ann).unwrap();
+        book_ann.annotations.push(crate::reading_store::ReadingAnnotation {
+            id: "a1".to_string(),
+            kind: crate::reading_store::KIND_HIGHLIGHT.to_string(),
+            chapter_index: 0,
+            paragraph_index: 0,
+            start: 0,
+            end: 4,
+            quote: "body".to_string(),
+            body: String::new(),
+            color: "amber".to_string(),
+            source: "user".to_string(),
+            created_at: utc_iso8601(old_ts),
+            updated_at: utc_iso8601(old_ts),
+        });
+        write_book(&root, &book_ann).unwrap();
+
+        let removed = prune_expired_articles_at(&root, now, 30);
+        assert_eq!(removed, 1);
+        assert!(!articles_dir(&root).join(format!("{id_plain}.json")).exists());
+        assert!(!root.join("books").join(format!("{id_plain}.json")).exists());
+        assert!(articles_dir(&root).join(format!("{id_fav}.json")).exists());
+        assert!(articles_dir(&root).join(format!("{id_ann}.json")).exists());
+        assert!(articles_dir(&root).join(format!("{id_fresh}.json")).exists());
+        let _ = fs::remove_dir_all(&root);
     }
 }

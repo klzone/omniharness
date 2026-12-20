@@ -809,6 +809,9 @@ pub fn set_destination(
         Ok(_) => return Err("备份内容与原文件不一致，已中止改写".to_string()),
         Err(e) => return Err(format!("回读备份失败（{}）：{}", backup.display(), e)),
     }
+    if let (Some(dir), Some(base)) = (path.parent(), path.file_name().and_then(|n| n.to_str())) {
+        crate::store_util::prune_timestamped_backups(dir, base, 3);
+    }
 
     // 临时文件 + fsync + rename。
     let tmp = path.with_file_name(format!(".{week}.md.tmp-{}", std::process::id()));
@@ -1141,6 +1144,9 @@ fn commit_week_file(
         Ok(bytes) if bytes == original => {}
         Ok(_) => return Err("备份内容与原文件不一致，已中止改写".to_string()),
         Err(e) => return Err(format!("回读备份失败（{}）：{}", backup.display(), e)),
+    }
+    if let (Some(dir), Some(base)) = (path.parent(), path.file_name().and_then(|n| n.to_str())) {
+        crate::store_util::prune_timestamped_backups(dir, base, 3);
     }
     let tmp = path.with_file_name(format!(".{week}.md.tmp-{}", std::process::id()));
     let write_result = (|| -> Result<(), String> {

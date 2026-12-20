@@ -556,6 +556,7 @@ fn pump<R: std::io::Read + Send + 'static>(
     url_sink: Option<mpsc::Sender<String>>,
 ) {
     std::thread::spawn(move || {
+        crate::store_util::rotate_log_if_needed(&log_path, 2 * 1024 * 1024, 3);
         let mut log = std::fs::OpenOptions::new()
             .create(true)
             .append(true)

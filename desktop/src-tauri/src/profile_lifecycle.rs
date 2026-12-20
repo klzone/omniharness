@@ -959,6 +959,9 @@ pub fn rename_label(app_root: &Path, name: &str, label: &str) -> Result<RenameRe
             return Err(e);
         }
         backup = Some(target);
+        if let Some(dir) = decl_path.parent() {
+            crate::store_util::prune_timestamped_backups(dir, crate::profile_decl::PROFILE_DECL_FILE, 3);
+        }
     }
 
     registry.profiles[idx].label = label.clone();

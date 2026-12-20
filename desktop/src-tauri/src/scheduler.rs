@@ -146,7 +146,7 @@ pub fn write(config_dir: &Path, config: &SchedulerConfig) -> Result<(), String> 
     fs::create_dir_all(config_dir)
         .map_err(|e| format!("创建配置目录失败（{}）：{}", config_dir.display(), e))?;
     let target = config_path(config_dir);
-    let temp = config_dir.join(format!("{}tmp-{}", SCHEDULER_FILE, std::process::id()));
+    let temp = config_dir.join(format!(".{}.tmp-{}", SCHEDULER_FILE, std::process::id()));
     let content = serde_json::to_string_pretty(config)
         .map_err(|e| format!("序列化调度配置失败：{}", e))?;
     let result = (|| -> Result<(), String> {

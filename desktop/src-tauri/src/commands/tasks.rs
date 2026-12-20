@@ -880,6 +880,9 @@ pub(crate) fn task_clear_model_route(
         let target = overlay.with_file_name(format!("omnidesk-model.yml.bak-{}", stamp));
         std::fs::rename(&overlay, &target)
             .map_err(|e| format!("归档模型覆盖文件失败（{}）：{}", overlay.display(), e))?;
+        if let Some(dir) = overlay.parent() {
+            crate::store_util::prune_timestamped_backups(dir, "omnidesk-model.yml", 3);
+        }
         Some(target)
     } else {
         None

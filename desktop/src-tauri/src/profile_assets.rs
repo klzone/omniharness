@@ -178,6 +178,9 @@ fn backup_of(path: &Path) -> Result<Option<PathBuf>, String> {
     }
     fs::copy(path, &target)
         .map_err(|e| format!("备份 {} 失败（{}）：{}", file_name, target.display(), e))?;
+    if let Some(dir) = path.parent() {
+        crate::store_util::prune_timestamped_backups(dir, &file_name, 3);
+    }
     Ok(Some(target))
 }
 
@@ -329,6 +332,9 @@ fn backup_dir(dir: &Path) -> Result<PathBuf, String> {
     }
     fs::rename(dir, &target)
         .map_err(|e| format!("备份目录 {} 失败（{}）：{}", dir.display(), target.display(), e))?;
+    if let (Some(parent), Some(base)) = (dir.parent(), dir.file_name().and_then(|n| n.to_str())) {
+        crate::store_util::prune_timestamped_backups(parent, base, 3);
+    }
     Ok(target)
 }
 

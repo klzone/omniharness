@@ -108,8 +108,26 @@ def mark_stale_task_records(
         return []
     current = time.time() if now_ts is None else float(now_ts)
     cutoff = current - float(max_age_seconds)
+    tmp_cutoff = current - 24 * 60 * 60
+    old_terminal_cutoff = current - 14 * 24 * 60 * 60
     terminal = {state.value for state in TERMINAL_STATES}
     marked: list[str] = []
+    # 清理超过 24h 的孤儿 .json.tmp
+    for tmp_path in sorted(base.glob("omni-*.json.tmp")):
+        try:
+            if tmp_path.is_file() and not tmp_path.is_symlink() and tmp_path.stat().st_mtime < tmp_cutoff:
+                tmp_path.unlink(missing_ok=True)
+        except OSError:
+            pass
+    # 清理超过 14 天的结果大文件
+    results_dir = base / "results"
+    if results_dir.is_dir():
+        for res_path in results_dir.iterdir():
+            try:
+                if res_path.is_file() and not res_path.is_symlink() and res_path.stat().st_mtime < old_terminal_cutoff:
+                    res_path.unlink(missing_ok=True)
+            except OSError:
+                pass
     for path in sorted(base.glob("omni-*.json")):
         if path.name.endswith(".json.tmp"):
             continue
@@ -120,7 +138,15 @@ def mark_stale_task_records(
         if not isinstance(data, dict):
             continue
         state = str(data.get("state") or "")
-        if not state or state in terminal or data.get("stale") is True:
+        if state in terminal or data.get("stale") is True:
+            last_activity = _record_last_activity(data, path)
+            if last_activity is not None and last_activity < old_terminal_cutoff:
+                try:
+                    path.unlink(missing_ok=True)
+                except OSError:
+                    pass
+            continue
+        if not state:
             continue
         last_activity = _record_last_activity(data, path)
         if last_activity is None or last_activity >= cutoff:

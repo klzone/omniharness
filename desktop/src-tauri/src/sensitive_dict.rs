@@ -272,6 +272,7 @@ pub fn save(
         }
         fs::copy(&target, &candidate)
             .map_err(|e| format!("备份旧敏感词典失败（{}）：{}", candidate.display(), e))?;
+        crate::store_util::prune_timestamped_backups(config_dir, FILE_NAME, 3);
         Some(candidate.display().to_string())
     } else {
         None

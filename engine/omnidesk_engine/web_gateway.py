@@ -3254,6 +3254,19 @@ def persist_engine_profile(config_path: str, profile: str) -> None:
     except OSError as exc:
         raise GatewayError(500, "PROFILE_SAVE_FAILED", "备份网关配置失败：" + str(exc)) from exc
 
+    # 只保留最近 3 份 .bak-* 备份
+    try:
+        bak_prefix = path.name + ".bak-"
+        baks = sorted(
+            (p for p in parent.iterdir() if p.name.startswith(bak_prefix) and not p.is_symlink() and p.is_file()),
+            key=lambda p: (p.stat().st_mtime, p.name),
+            reverse=True,
+        )
+        for old_bak in baks[3:]:
+            old_bak.unlink(missing_ok=True)
+    except OSError:
+        pass
+
     dsh["profile"] = profile
     temporary = ""
     try:

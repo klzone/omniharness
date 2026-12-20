@@ -254,6 +254,9 @@ fn backup_of(path: &Path) -> Result<Option<PathBuf>, String> {
     }
     fs::copy(path, &target)
         .map_err(|e| format!("备份 Profile 配置失败（{}）：{}", target.display(), e))?;
+    if let Some(dir) = path.parent() {
+        crate::store_util::prune_timestamped_backups(dir, file_name, 3);
+    }
     Ok(Some(target))
 }
 

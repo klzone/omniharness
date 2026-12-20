@@ -2,8 +2,15 @@
 
 import { useState } from "react";
 import { shell } from "../api";
+import type { SpaceCleanupPreview, SpaceCleanupReport } from "../types";
 import { SOURCE_LABEL, CardHead } from "./settingsShared";
 import type { SettingsPageState } from "./pagesProps";
+
+function formatBytes(bytes: number): string {
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+  return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
+}
 
 export function WorkspacePage({ s }: { s: SettingsPageState }) {
   const {
@@ -73,6 +80,55 @@ export function WorkspacePage({ s }: { s: SettingsPageState }) {
     chooseWorkingRoot,
     openArtifacts,
   } = s;
+
+  const [spacePreview, setSpacePreview] = useState<SpaceCleanupPreview | null>(null);
+  const [spaceSelected, setSpaceSelected] = useState<Record<string, boolean>>({});
+  const [spaceBusy, setSpaceBusy] = useState(false);
+  const [spaceReport, setSpaceReport] = useState<SpaceCleanupReport | null>(null);
+  const [spaceError, setSpaceError] = useState<string | null>(null);
+  const [spaceConfirmed, setSpaceConfirmed] = useState(false);
+
+  async function scanSpace() {
+    setSpaceBusy(true);
+    setSpaceError(null);
+    setSpaceReport(null);
+    setSpaceConfirmed(false);
+    try {
+      const res = await shell.spaceCleanupScan();
+      setSpacePreview(res);
+      const nextSel: Record<string, boolean> = {};
+      for (const c of res.categories) {
+        if (c.files > 0) nextSel[c.id] = true;
+      }
+      setSpaceSelected(nextSel);
+    } catch (e) {
+      setSpaceError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setSpaceBusy(false);
+    }
+  }
+
+  async function applySpaceCleanup() {
+    const picked = Object.entries(spaceSelected)
+      .filter(([, checked]) => checked)
+      .map(([id]) => id);
+    if (picked.length === 0) return;
+    setSpaceBusy(true);
+    setSpaceError(null);
+    try {
+      const rep = await shell.spaceCleanupApply(picked);
+      setSpaceReport(rep);
+      setSpaceConfirmed(false);
+      const refreshed = await shell.spaceCleanupScan();
+      setSpacePreview(refreshed);
+    } catch (e) {
+      setSpaceError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setSpaceBusy(false);
+    }
+  }
+
+  const pickedSpaceCount = Object.values(spaceSelected).filter(Boolean).length;
   const [tplBusy, setTplBusy] = useState(false);
   const [tplMessage, setTplMessage] = useState<string | null>(null);
   const [tplError, setTplError] = useState<string | null>(null);
@@ -598,6 +654,94 @@ export function WorkspacePage({ s }: { s: SettingsPageState }) {
             </p>
           ) : null}
           {cleanupError ? <div className="alert">{cleanupError}</div> : null}
+        </details>
+
+        <details className="tech">
+          <summary>空间与碎片清理</summary>
+          <p className="hint">
+            扫描各域回收站（超过 30 天）、同步对齐备份与冲突副本、旧导出/暂存、以及写作与知识库旧快照（保留最新 5 版），按勾选释放硬盘空间。
+          </p>
+          <div className="actions">
+            <button
+              className="ghost"
+              onClick={() => void scanSpace()}
+              disabled={spaceBusy}
+            >
+              {spaceBusy ? "扫描中…" : "扫描可清理空间"}
+            </button>
+          </div>
+          {spacePreview ? (
+            <>
+              <div className="status-card">
+                <div className="status-row">
+                  <span className="k">可清理总计</span>
+                  <span className="v mono">
+                    {spacePreview.total_files} 项 · {formatBytes(spacePreview.total_bytes)}
+                  </span>
+                </div>
+              </div>
+              {spacePreview.categories.map((cat) => (
+                <label className="check" key={cat.id} style={{ alignItems: "flex-start" }}>
+                  <input
+                    type="checkbox"
+                    checked={Boolean(spaceSelected[cat.id])}
+                    disabled={cat.files === 0 || spaceBusy}
+                    onChange={(e) =>
+                      setSpaceSelected((prev) => ({ ...prev, [cat.id]: e.target.checked }))
+                    }
+                  />
+                  <span>
+                    <strong>{cat.label}</strong>{" "}
+                    <span className="mono">
+                      ({cat.files} 项 · {formatBytes(cat.bytes)})
+                    </span>
+                    <br />
+                    <span className="hint" style={{ margin: 0 }}>
+                      {cat.description}
+                    </span>
+                    {cat.sample_paths.length > 0 ? (
+                      <>
+                        <br />
+                        <span className="mono" style={{ fontSize: 10, opacity: 0.7 }}>
+                          示例：{cat.sample_paths.slice(0, 2).join("；")}
+                        </span>
+                      </>
+                    ) : null}
+                  </span>
+                </label>
+              ))}
+              {spacePreview.total_files > 0 ? (
+                <>
+                  <label className="check">
+                    <input
+                      type="checkbox"
+                      checked={spaceConfirmed}
+                      onChange={(e) => setSpaceConfirmed(e.target.checked)}
+                    />
+                    <span>我已确认：所选历史碎片将物理删除，当前正文与正式数据不受影响。</span>
+                  </label>
+                  <div className="actions">
+                    <button
+                      className="primary"
+                      onClick={() => void applySpaceCleanup()}
+                      disabled={spaceBusy || !spaceConfirmed || pickedSpaceCount === 0}
+                    >
+                      {spaceBusy ? "清理中…" : "清理已勾选项"}
+                    </button>
+                  </div>
+                </>
+              ) : null}
+            </>
+          ) : null}
+          {spaceReport ? (
+            <p className="hint" role="status" aria-live="polite">
+              已释放 {formatBytes(spaceReport.freed_bytes)}（清理 {spaceReport.deleted_files} 个文件）
+              {spaceReport.failures.length > 0
+                ? "；失败 " + spaceReport.failures.length + " 项：" + spaceReport.failures.join("；")
+                : "。"}
+            </p>
+          ) : null}
+          {spaceError ? <div className="alert">{spaceError}</div> : null}
         </details>
 
       </section>

@@ -47,6 +47,7 @@ pub mod host_access;
 pub mod host_runtime;
 pub mod time_fmt;
 pub mod store_util;
+pub mod storage_hygiene;
 pub mod sync_center;
 pub mod knowledge_link_base;
 pub mod knowledge_roots;
@@ -799,6 +800,8 @@ pub fn run() {
             commands::worklog::worklog_migrate_apply,
             commands::worklog::work_cleanup_preview,
             commands::worklog::work_cleanup_apply,
+            commands::worklog::space_cleanup_scan,
+            commands::worklog::space_cleanup_apply,
             commands::scheduling::availability_get,
             commands::scheduling::availability_set,
             commands::worklog::worklog_record_analyze,
@@ -920,6 +923,7 @@ pub fn run() {
             }
             if let Some(snapshot) = app.try_state::<HostSnapshot>() {
                 crate::sync_center::spawn_background(snapshot.paths.clone());
+                crate::storage_hygiene::spawn_startup_maintenance(snapshot.paths.clone());
             }
             // OD-ARCH-124：已选好的非标准 Profile 冷启动时若缺插件，后台自愈。
             // 只是探测 + 起后台任务，不阻塞窗口；基础标准与开关关闭时零动作。

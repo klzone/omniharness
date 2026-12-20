@@ -727,6 +727,9 @@ fn backup_existing(target: &Path, now: f64) -> Result<Option<PathBuf>, String> {
             path.display()
         )
     })?;
+    if let (Some(dir), Some(base)) = (target.parent(), target.file_name().and_then(|n| n.to_str())) {
+        crate::store_util::prune_timestamped_backups(dir, base, 3);
+    }
     Ok(Some(path))
 }
 

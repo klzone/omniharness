@@ -238,3 +238,25 @@ export interface CleanupReport {
   failures: string[];
   warnings: string[];
 }
+
+export interface SpaceCleanupCategory {
+  id: string;
+  label: string;
+  description: string;
+  files: number;
+  bytes: number;
+  sample_paths: string[];
+}
+
+export interface SpaceCleanupPreview {
+  total_files: number;
+  total_bytes: number;
+  categories: SpaceCleanupCategory[];
+}
+
+export interface SpaceCleanupReport {
+  ok: boolean;
+  deleted_files: number;
+  freed_bytes: number;
+  failures: string[];
+}
