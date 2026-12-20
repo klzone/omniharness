@@ -975,8 +975,22 @@ fn reading_stats_at_now(root: &Path, now: f64) -> Result<ReadingStats, String> {
                 .filter(|annotation| annotation.kind == KIND_THOUGHT)
                 .count(),
         };
-        for (day, seconds) in read_progress_at(root, &meta.book_id).daily_seconds {
-            *daily_seconds.entry(day).or_insert(0) += seconds;
+    }
+    // 阅读时长按 progress/*.json 汇总：即使某篇 RSS 文章或书籍未出现在本机书架，
+    // 两端同步合并过来的阅读时长也要计入本月分钟数与连续天数。
+    if let Ok(entries) = fs::read_dir(root.join("progress")) {
+        for entry in entries.flatten() {
+            let path = entry.path();
+            if !path.is_file() || path.extension().and_then(|value| value.to_str()) != Some("json") {
+                continue;
+            }
+            if let Ok(raw) = fs::read_to_string(&path) {
+                if let Ok(progress) = serde_json::from_str::<ReadingProgress>(&raw) {
+                    for (day, seconds) in progress.daily_seconds {
+                        *daily_seconds.entry(day).or_insert(0) += seconds;
+                    }
+                }
+            }
         }
     }
     let today = utc_iso8601(now);
@@ -1795,6 +1809,25 @@ mod tests {
         add_reading_time_on(&root, &book_id, 60, &before).unwrap();
         let stats = reading_stats_at_now(&root, now).unwrap();
         assert_eq!(stats.streak_days, 2);
+    }
+
+    #[test]
+    fn reading_stats_counts_progress_without_local_book_entry() {
+        let root = temp_root("orphan-progress");
+        ensure_store_dirs(&root).unwrap();
+        let now = 1_760_000_000.0;
+        let today = day_key(now);
+        let progress = ReadingProgress {
+            percent: 0.5,
+            updated_at: utc_iso8601(now),
+            daily_seconds: BTreeMap::from([(today.clone(), 600)]),
+        };
+        let path = root.join("progress").join("rss-synced.json");
+        fs::write(&path, serde_json::to_vec(&progress).unwrap()).unwrap();
+        let stats = reading_stats_at_now(&root, now).unwrap();
+        assert_eq!(stats.month_minutes, 10);
+        assert_eq!(stats.streak_days, 1);
+        let _ = fs::remove_dir_all(root);
     }
 
     #[test]

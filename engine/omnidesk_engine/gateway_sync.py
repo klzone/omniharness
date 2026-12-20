@@ -31,6 +31,7 @@ from .gateway_path_policy import check_path
 
 SYNC_MAX_FILE_BYTES = 20 * 1024 * 1024
 SYNC_MAX_FILES_PER_SCOPE = 20000
+SYNC_BUNDLE_MAX_BYTES = 64 * 1024 * 1024
 # 20MB 文件的 standard base64 约 26.7MB，留出 JSON 包装余量。
 SYNC_MAX_BODY_BYTES = 32 * 1024 * 1024
 
@@ -51,7 +52,17 @@ SCOPE_NAMES = (
 )
 
 _IGNORED_DIRS = frozenset(
-    {".trash", ".history", ".candidates", ".git", ".obsidian", "node_modules", "target", "dist"}
+    {
+        ".trash",
+        ".history",
+        ".candidates",
+        ".git",
+        ".obsidian",
+        "__pycache__",
+        "node_modules",
+        "target",
+        "dist",
+    }
 )
 _IGNORED_NAMES = frozenset(
     {
@@ -66,7 +77,7 @@ _IGNORED_NAMES = frozenset(
         "engine-state",
     }
 )
-_IGNORED_SUFFIXES = (".sqlite", ".db")
+_IGNORED_SUFFIXES = (".sqlite", ".db", ".bak", ".pyc", ".tmp", ".orig")
 
 
 class SyncError(Exception):
@@ -155,6 +166,8 @@ def _ignored_segment(segment: str) -> bool:
     if not segment or segment.startswith("."):
         return True
     lowered = segment.lower()
+    if ".win-conflict-" in lowered:
+        return True
     if lowered in _IGNORED_DIRS or lowered in _IGNORED_NAMES:
         return True
     return any(lowered.endswith(suffix) for suffix in _IGNORED_SUFFIXES)

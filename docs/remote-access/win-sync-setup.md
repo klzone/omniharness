@@ -5,7 +5,7 @@ Mac 作为主存储，Windows 作为本地备份和日常使用端。客户端�
 
 ## 客户端内设置（推荐）
 
-0.2.101 起，桌面端「设置 → 双端同步」已内置配置、首次对齐、后台执行与实时进度：
+0.2.102 起，桌面端「设置 → 双端同步」已内置配置、首次对齐、后台执行、批量打包传输与实时进度：
 
 1. 在 Windows 的 OmniDesk 中打开「设置 → 双端同步」。
 2. 填入 Mac 端 Gateway 地址与 Cloudflare Access Service Token（Client ID / Secret）并点「保存设置」。
@@ -19,8 +19,12 @@ Mac 作为主存储，Windows 作为本地备份和日常使用端。客户端�
 
 - `work`：本机工作记录根（默认 `%USERPROFILE%\OmniDesk\work`），包含写作、随记、任务、素材、复盘等；
 - `library`：本机库根（默认 `%USERPROFILE%\OmniDesk\库`），包含知识库、原文、收件箱、治理记录与报告归档。
-- `artifacts`：成果目录（默认 `%USERPROFILE%\OmniDesk\workspace\artifacts`），包含交付物与成果附件。
-- `reading`：阅读目录（默认 `%USERPROFILE%\OmniDesk\reading`），包含书籍、阅读进度、批注、笔记、RSS 订阅与文章。
+- `artifacts`：成果目录（默认 `%USERPROFILE%\OmniDesk\workspace\artifacts`），只同步最终交付文件（`.docx/.doc/.pdf/.pptx/.ppt/.xlsx/.xls/.md/.txt/.rtf/.odt/.ods/.odp/.html/.htm/.png/.jpg/.jpeg/.webp/.svg`）；跳过脚本、字体、CSV/JSON 中间文件、`staging/`、`fonts/`、`diag/`、`scripts/` 与源码包目录。
+- `reading`：阅读目录（默认 `%USERPROFILE%\OmniDesk\reading`），同步本地书籍（`books/bk_*`）、书目摘要/封面、批注与笔记，以及 `progress/*.json` 阅读进度/时长；**RSS 订阅、文章正文、文章摘要与文章元数据（`rss/`、`books/rss-*`、`meta/rss-*`）不同步**，由各端自行抓取。
+
+阅读进度/时长文件不做整文件覆盖：按 `daily_seconds` 的日期逐日累加两端新增的阅读秒数（以最近一次同步的进度为基线，避免重复计数），`percent`/`updated_at` 取更新时间较新的一端；RSS 文章的阅读时长进度也参与累加，所以两端的本月阅读分钟数与连续天数会合并统计。
+
+首次对齐与普通同步在需要下载多个文件时会优先走 `POST /api/sync/bundle`（服务端 tar.gz 打包，一次请求返回一组文件并按清单 SHA-256 校验），批量接口不可用时自动回退逐文件下载。
 
 两边同时改同一文件时，Mac 版本成为主文件，Windows 本地版本另存为同目录
 `<stem>.win-conflict-<YYYYMMDD-HHMMSS><ext>`，并记录在同步状态里。
@@ -152,6 +156,9 @@ powershell -ExecutionPolicy Bypass -File scripts\install-win-sync-task.ps1 -Unin
 
 **第一次打开同步页为什么不能直接点「立即同步」**
 没有上次同步快照时，普通三方对比会把两端同名但内容不同的文件全部判为冲突。0.2.101 会先展示「首次对齐」：确认四个同步域的目录映射，再选择以 Mac 为准（先备份本机）或合并两端；首次对齐完成前常规同步按钮保持禁用。
+
+**为什么首次对齐的文件数变少了 / RSS 文章去哪了**
+0.2.102 起 RSS 文章不参与同步（包括订阅清单、文章正文、摘要与元数据）；本地书籍与阅读进度/时长仍同步，时长按日累加。成果目录也只同步最终交付文件，脚本、字体和中间数据不再上传。Mac 端常见数据（不含 RSS 文章）约从 3680 个文件降到约 380 个。
 
 **Windows 可以换文件夹名字吗（例如把库目录叫 gongzuo）**
 可以。同步按逻辑域（work / library / artifacts / reading）和域内相对路径进行，不要求两端目录名或盘符相同。在首次对齐页或「重新对齐本机」里点「更改目录」选择本机目录即可；库域始终对应「库根」，知识库（只读）只是库根下的子目录/视图。四个同步域目录不能相同或互相嵌套。

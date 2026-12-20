@@ -83,6 +83,7 @@ export interface FirstAlignScopeCount {
   mac_only: number;
   local_only: number;
   differ: number;
+  progress_files: number;
 }
 
 export interface FirstAlignTotals {
@@ -92,6 +93,7 @@ export interface FirstAlignTotals {
   mac_only: number;
   local_only: number;
   differ: number;
+  progress_files: number;
 }
 
 export interface FirstAlignPreview {

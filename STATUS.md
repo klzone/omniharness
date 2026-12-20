@@ -1,5 +1,13 @@
 # 执行状态
 
+## 0.2.102：同步提速（批量打包 + 瘦身范围）与首次对齐 UI 修复（2026-12-20）
+
+- **用户现场（file fact）：** Windows 0.2.101 首次对齐 8 分钟仅完成 20 个文件，进度总数 5362。Mac 网关日志首批 20 个 `work` 文件（16 个任务 md、4 个写作文件）合计约 60KB，说明瓶颈在逐文件 HTTPS 往返与超时重试；Mac 当前可同步清单 3680 个文件中，`reading` 占 3305 个，其中 1086 篇 RSS 文章各占 3 个 JSON（`books/rss-*`、`meta/rss-*`、`rss/articles/*`，共 3258 个）；其余 `work` 256、`library` 44、`artifacts` 75、非 RSS 阅读 46。`artifacts` 75 个里 43 个为脚本、字体、CSV/JSON 中间文件与源码包，按最终文件过滤后仅 32 个。另修复用户反馈的首次对齐长路径被挤成竖排、页面被撑长的问题。
+- **改动（file fact）：** Gateway 新增 `POST /api/sync/bundle`（按 paths 校验并打 tar.gz，单次上限 64MB）；客户端 `SyncTransport.download_bundle` 在首次对齐、批量拉取（≥8 个文件）和阅读进度合并时优先走打包下载，逐文件校验 manifest SHA-256，失败自动回退逐文件。`reading` 域不再同步 RSS 订阅与文章（`rss/`、`books/rss-*`、`meta/rss-*`）及 `exports/`；本地书籍、封面、笔记照常同步。`progress/*.json` 阅读进度/时长单独做合并：以快照 `progress_base` 为基线按日期累加两端新增 `daily_seconds`，`percent/updated_at` 取较新一端，合并后回写本机并上传 Mac；`reading_stats_at_now` 改为汇总全部 `progress/*.json` 的时长，即使对应 RSS 文章不在本机书架也计入本月分钟数与连续天数。`artifacts` 域只同步最终交付扩展名（docx/doc/pdf/pptx/ppt/xlsx/xls/md/txt/rtf/odt/ods/odp/html/png/jpg/jpeg/webp/svg），跳过脚本、字体、CSV/JSON 中间文件、`staging/fonts/diag/scripts` 目录与源码包（`*-src`）；通用忽略新增 `__pycache__`、`.bak/.pyc/.tmp/.orig` 与 `.win-conflict-*`。`FirstAlignPanel.tsx` 与 `settings-panel.css` 将四域映射改为单列卡片：域名/计数标签/更改按钮在头行，Mac 与本机路径各占整行并自然换行；预检新增 `progress_files` 展示「阅读进度 N 条（按日累加合并）」。
+- **界面参考（screenshots-design-inspiration，MCP 只读检索）：** 检索设置页目录映射与状态卡片布局（Bipsync、Eero、Notion）。借鉴：目录映射用单列卡片，计数压成紧凑标签，长路径独占整行换行，避免多列表格把路径挤成竖排。
+- **验证（script，实际执行）：** `python3 -m pytest tests/gateway/test_sync_client.py tests/gateway/test_sync_api.py tests/gateway/test_sync_transport.py tests/gateway/test_sync_first_align.py tests/gateway/test_sync_reading_artifacts.py -q` → 33 passed（含 bundle 146 字节 tar.gz 接口、首次对齐走 bundle 且不出现回退警告、RSS 不同步、两端进度/时长按日累加且二次同步不重复计数、成果最终文件过滤）；`npx tsc --noEmit` 通过；`npm run build` 通过；`npm test` 184/184；`cargo test --lib --offline -- --test-threads=1` → 1596 passed / 0 failed / 2 ignored（新增 `reading_stats_counts_progress_without_local_book_entry`，reading_store 22 项）。
+- **未验证：** 未在 Windows 实机复测 0.2.102 首次对齐耗时、RSS 跳过与进度合并后的首页读数；未在真实 Tauri 窗口目视确认首次对齐卡片布局（仅按用户截图重写 CSS 并通过构建）。
+
 ## 0.2.101：双端同步首次对齐、目录映射、实时进度与软件信息（2026-12-20）
 
 - **用户现场（file fact）：** Windows 0.2.100 的「最近一次运行」显示 `15:08 [plan] 合计：拉取 3640 / 推送 1815 / 软删 0 / 冲突 3043` 后本机页面不变。`[plan]` 只由 `--dry-run`（仅检查变更）输出，不写盘；且 Windows 首次同步没有快照基线，普通三方对比会把两端同名但内容不同的文件全部判为冲突（Mac `reading` 3305 个文件，另有 1815 个本机独有文件），直接跑增量会在本机产生数千个 `.win-conflict-*` 副本并上传大量本机文件。Mac 网关日志显示 14:42–14:59 Windows 已推送 39 个 `artifacts` 文件，15:12 又上传了 4.2MB 字体；页面不更新还因为原实现等所有域网络阶段完成才统一 `_commit_scope`。

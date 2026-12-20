@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import argparse
 import hmac
+import io
 import json
 import os
 import queue
@@ -25,6 +26,7 @@ import secrets
 import signal
 import stat
 import sys
+import tarfile
 import tempfile
 import threading
 import time
@@ -41,6 +43,7 @@ from .gateway_path_policy import PathDecision, check_input_file, check_workspace
 from .gateway_fs import ConflictError, TargetExistsError
 from .gateway_sync import (
     SCOPE_NAMES,
+    SYNC_BUNDLE_MAX_BYTES,
     SYNC_MAX_BODY_BYTES,
     UPLOAD_MAX_BODY_BYTES,
     UPLOAD_MAX_FILE_BYTES,
@@ -1091,6 +1094,8 @@ def resolve_route(segments: list[str]) -> Optional[_Route]:
         return _Route("sync-file", frozenset({"GET", "POST"}))
     if segments == ["api", "sync", "delete"]:
         return _Route("sync-delete", frozenset({"POST"}))
+    if segments == ["api", "sync", "bundle"]:
+        return _Route("sync-bundle", frozenset({"POST"}))
     if segments == ["api", "files", "list"]:
         return _Route("files-list", frozenset({"GET"}))
     if segments == ["api", "files", "upload"]:
@@ -1629,6 +1634,52 @@ class GatewayRequestHandler(BaseHTTPRequestHandler):
         result = delete_file(root, rel_path, expected)
         self._send_json(200, result)
 
+    def _sync_bundle(self, body: Mapping[str, Any]) -> None:
+        """把一组同步文件打成 tar.gz 一次返回，减少慢链路上的逐文件往返。"""
+        scope = body.get("scope")
+        paths = body.get("paths")
+        if not isinstance(scope, str) or not scope:
+            raise GatewayError(400, "invalid_argument", "scope 必须是字符串")
+        if not isinstance(paths, list) or not paths:
+            raise GatewayError(400, "invalid_argument", "paths 必须是非空数组")
+        if len(paths) > 20000:
+            raise GatewayError(400, "invalid_argument", "paths 数量超过上限")
+        root = self._sync_scope_root(scope)
+        members: list[tuple[str, bytes]] = []
+        total = 0
+        for raw_path in paths:
+            if not isinstance(raw_path, str) or not raw_path:
+                raise GatewayError(400, "invalid_argument", "paths 元素必须是非空字符串")
+            try:
+                raw, _sha256, _mtime = read_file_bytes(root, raw_path)
+            except FileNotFoundError:
+                continue
+            except SyncPathError as exc:
+                raise GatewayError(403, "FORBIDDEN", str(exc)) from exc
+            total += len(raw)
+            if total > SYNC_BUNDLE_MAX_BYTES:
+                raise GatewayError(
+                    413,
+                    "PAYLOAD_TOO_LARGE",
+                    "批量下载内容超过上限，请改用逐文件下载",
+                )
+            members.append((raw_path, raw))
+        if not members:
+            raise GatewayError(404, "NOT_FOUND", "没有可打包的同步文件")
+        buffer = io.BytesIO()
+        with tarfile.open(fileobj=buffer, mode="w:gz", compresslevel=6) as archive:
+            for rel_path, raw in members:
+                info = tarfile.TarInfo(name=rel_path)
+                info.size = len(raw)
+                info.mtime = int(time.time())
+                info.mode = 0o600
+                archive.addfile(info, io.BytesIO(raw))
+        self._send_bytes(
+            200,
+            buffer.getvalue(),
+            headers={"X-Omni-Bundle-Count": str(len(members))},
+        )
+
     def _files_scope_root(self, scope: Any, allowed: tuple[str, ...]) -> Optional[Path]:
         if not isinstance(scope, str) or not scope:
             raise GatewayError(400, "invalid_argument", "scope 必须是字符串")
@@ -1901,6 +1952,8 @@ class GatewayRequestHandler(BaseHTTPRequestHandler):
                     self._sync_file_post(body)
             elif kind == "sync-delete":
                 self._sync_delete(body)
+            elif kind == "sync-bundle":
+                self._sync_bundle(body)
             else:
                 raise GatewayError(404, "NOT_FOUND", "同步路由不存在")
         except SyncPathError as exc:

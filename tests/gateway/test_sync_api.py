@@ -5,7 +5,9 @@ from __future__ import annotations
 import base64
 import hashlib
 import http.client
+import io
 import json
+import tarfile
 from pathlib import Path
 from urllib.parse import urlencode
 
@@ -130,6 +132,36 @@ def test_manifest_all_scopes_and_single_scope(sync_env, tmp_path: Path) -> None:
     assert payload["scopes"]["knowledge"] == all_payload["scopes"]["knowledge"]
     assert payload["roots"]["knowledge"] == str(kb)
     assert [item["rel_path"] for item in payload["scopes"]["knowledge"]] == ["a.md", "sub/b.txt"]
+
+
+def test_sync_bundle_returns_tar_gz(sync_env, tmp_path: Path) -> None:
+    harness = sync_env
+    kb = tmp_path / "kb"
+    kb.mkdir(parents=True, exist_ok=True)
+    (kb / "a.md").write_bytes("alpha".encode("utf-8"))
+    (kb / "sub").mkdir()
+    (kb / "sub" / "b.bin").write_bytes(b"\x00\x01beta")
+
+    status, raw, _headers = _raw(
+        harness,
+        "POST",
+        "/api/sync/bundle",
+        {"scope": "knowledge", "paths": ["a.md", "sub/b.bin", "missing.md"]},
+    )
+    assert status == 200
+    with tarfile.open(fileobj=io.BytesIO(raw), mode="r:gz") as archive:
+        names = sorted(member.name for member in archive.getmembers() if member.isfile())
+        assert names == ["a.md", "sub/b.bin"]
+        assert archive.extractfile("a.md").read() == b"alpha"
+        assert archive.extractfile("sub/b.bin").read() == b"\x00\x01beta"
+
+    status, _raw_body, _headers = _raw(
+        harness,
+        "POST",
+        "/api/sync/bundle",
+        {"scope": "knowledge", "paths": ["../outside.md"]},
+    )
+    assert status == 403
 
 
 def test_library_scope_resolves_parent_of_knowledge_cards(tmp_path: Path) -> None:

@@ -235,6 +235,8 @@ pub(crate) struct FirstAlignScopeCount {
     pub(crate) local_only: u64,
     #[serde(default)]
     pub(crate) differ: u64,
+    #[serde(default)]
+    pub(crate) progress_files: u64,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
@@ -251,6 +253,8 @@ pub(crate) struct FirstAlignTotals {
     pub(crate) local_only: u64,
     #[serde(default)]
     pub(crate) differ: u64,
+    #[serde(default)]
+    pub(crate) progress_files: u64,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]

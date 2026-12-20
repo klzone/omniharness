@@ -58,6 +58,7 @@ def test_align_mac_backs_up_and_mirrors(sync_env: SyncEnvironment) -> None:
 
     proc = sync_env.run("--align-mac", "--progress-file", str(progress_file))
     _assert_ok(proc)
+    assert "批量下载不可用" not in proc.stdout
     assert (sync_env.win_root / "same.md").read_text(encoding="utf-8") == "same"
     assert (sync_env.win_root / "only_mac.md").read_text(encoding="utf-8") == "mac"
     assert (sync_env.win_root / "diff.md").read_text(encoding="utf-8") == "mac-version"

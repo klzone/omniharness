@@ -170,7 +170,7 @@ def test_read_timeout_is_retried(monkeypatch: pytest.MonkeyPatch) -> None:
                 "server_time": 1.0,
                 "scopes": {
                     "reading": [
-                        {"rel_path": "rss/item.md", "sha256": digest, "size": 4, "mtime": 2.0}
+                        {"rel_path": "books/bk_item.json", "sha256": digest, "size": 4, "mtime": 2.0}
                     ]
                 },
             }
@@ -189,7 +189,7 @@ def test_read_timeout_is_retried(monkeypatch: pytest.MonkeyPatch) -> None:
         server.close()
 
     assert len(calls) == 2
-    assert manifest["rss/item.md"]["sha256"] == digest
+    assert manifest["books/bk_item.json"]["sha256"] == digest
 
 
 def test_offline_error_keeps_method_path_after_retries(

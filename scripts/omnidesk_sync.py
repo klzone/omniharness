@@ -21,6 +21,7 @@ import base64
 import gzip
 import hashlib
 import http.client
+import io
 import json
 import os
 import shutil
@@ -28,6 +29,7 @@ import signal
 import socket
 import stat
 import sys
+import tarfile
 import tempfile
 import threading
 import time
@@ -51,6 +53,8 @@ SCOPE_NAMES = (
     "reading",
 )
 SYNC_MAX_FILE_BYTES = 20 * 1024 * 1024
+SYNC_BUNDLE_MAX_BYTES = 64 * 1024 * 1024
+SYNC_BUNDLE_THRESHOLD = 8
 HTTP_TIMEOUT_SECONDS = 60.0
 HTTP_RETRY_ATTEMPTS = 3
 HTTP_RETRY_DELAYS_SECONDS = (0.5, 1.5)
@@ -124,7 +128,17 @@ def _progress_change(action: str) -> None:
 
 # 与服务端 gateway_sync.py 的忽略清单保持对齐。
 IGNORED_DIRS = frozenset(
-    {".trash", ".history", ".candidates", ".git", ".obsidian", "node_modules", "target", "dist"}
+    {
+        ".trash",
+        ".history",
+        ".candidates",
+        ".git",
+        ".obsidian",
+        "__pycache__",
+        "node_modules",
+        "target",
+        "dist",
+    }
 )
 IGNORED_NAMES = frozenset(
     {
@@ -139,7 +153,36 @@ IGNORED_NAMES = frozenset(
         "engine-state",
     }
 )
-IGNORED_SUFFIXES = (".sqlite", ".db")
+IGNORED_SUFFIXES = (".sqlite", ".db", ".bak", ".pyc", ".tmp", ".orig")
+
+# 成果目录只同步最终交付文件，跳过脚本、字体、数据中间文件和源码目录。
+FINAL_ARTIFACT_SUFFIXES = frozenset(
+    {
+        ".docx",
+        ".doc",
+        ".pdf",
+        ".pptx",
+        ".ppt",
+        ".xlsx",
+        ".xls",
+        ".md",
+        ".txt",
+        ".rtf",
+        ".odt",
+        ".ods",
+        ".odp",
+        ".html",
+        ".htm",
+        ".png",
+        ".jpg",
+        ".jpeg",
+        ".webp",
+        ".svg",
+    }
+)
+ARTIFACT_SKIP_DIRS = frozenset(
+    {"staging", "fonts", "diag", "scripts", "node_modules", "__pycache__", "dist", "target"}
+)
 
 
 class SyncError(Exception):
@@ -217,9 +260,70 @@ def _is_ignored_segment(segment: str) -> bool:
     if not segment or segment.startswith("."):
         return True
     lowered = segment.lower()
+    if ".win-conflict-" in lowered:
+        return True
     if lowered in IGNORED_DIRS or lowered in IGNORED_NAMES:
         return True
     return any(lowered.endswith(suffix) for suffix in IGNORED_SUFFIXES)
+
+
+def _is_excluded_reading_path(rel_path: str) -> bool:
+    """RSS 订阅与文章（正文/摘要/元数据）以及导出副本不参与同步。"""
+    return (
+        rel_path.startswith("rss/")
+        or rel_path.startswith("books/rss-")
+        or rel_path.startswith("meta/rss-")
+        or rel_path.startswith("exports/")
+    )
+
+
+def _is_final_artifact(rel_path: str) -> bool:
+    parts = rel_path.split("/")
+    if not parts:
+        return False
+    suffix = Path(parts[-1]).suffix.lower()
+    if suffix not in FINAL_ARTIFACT_SUFFIXES:
+        return False
+    for segment in parts[:-1]:
+        lowered = segment.lower()
+        if (
+            lowered in ARTIFACT_SKIP_DIRS
+            or lowered.endswith("-src")
+            or lowered.endswith("_src")
+        ):
+            return False
+    return True
+
+
+def _is_filtered_path(scope: str, rel_path: str) -> bool:
+    if scope == "reading":
+        return _is_excluded_reading_path(rel_path)
+    if scope == "artifacts":
+        return not _is_final_artifact(rel_path)
+    return False
+
+
+def _is_filtered_dir(scope: str, rel_dir: str) -> bool:
+    if scope == "reading":
+        return (
+            rel_dir == "rss"
+            or rel_dir.startswith("rss/")
+            or rel_dir == "exports"
+            or rel_dir.startswith("exports/")
+        )
+    if scope == "artifacts":
+        lowered = rel_dir.rsplit("/", 1)[-1].lower()
+        return (
+            lowered in ARTIFACT_SKIP_DIRS
+            or lowered.endswith("-src")
+            or lowered.endswith("_src")
+        )
+    return False
+
+
+def _is_progress_path(scope: str, rel_path: str) -> bool:
+    """阅读进度/时长文件单独做累加合并，不参与普通覆盖同步。"""
+    return scope == "reading" and rel_path.startswith("progress/") and rel_path.endswith(".json")
 
 
 def _sha256_bytes(data: bytes) -> str:
@@ -669,6 +773,28 @@ class SyncTransport:
             )
         return raw, digest
 
+    def download_bundle(self, scope: str, paths: List[str]) -> Dict[str, bytes]:
+        """一次请求下载多个文件（服务端 tar.gz 打包）；调用方按 manifest 校验每个文件摘要。"""
+        raw, _headers = self._open(
+            "POST",
+            "/api/sync/bundle",
+            payload={"scope": scope, "paths": paths},
+        )
+        wanted = set(paths)
+        files: Dict[str, bytes] = {}
+        try:
+            with tarfile.open(fileobj=io.BytesIO(raw), mode="r:gz") as archive:
+                for member in archive.getmembers():
+                    if not member.isfile() or member.name not in wanted:
+                        continue
+                    handle = archive.extractfile(member)
+                    if handle is None:
+                        continue
+                    files[member.name] = handle.read()
+        except (tarfile.TarError, OSError) as exc:
+            raise ApiError("批量下载包解析失败：" + str(exc)) from exc
+        return files
+
     def fetch_manifest_bundle(
         self, scope: str
     ) -> Tuple[Dict[str, Dict[str, Any]], Optional[str]]:
@@ -707,6 +833,8 @@ def _normalize_manifest(items: List[Any], scope: str, *, warn: bool) -> Dict[str
         digest = item.get("sha256")
         if not isinstance(rel_path, str) or not isinstance(digest, str) or len(digest) != 64:
             continue
+        if _is_filtered_path(scope, rel_path):
+            continue
         try:
             _safe_local_path(Path("."), rel_path)
         except SyncError:
@@ -721,17 +849,22 @@ def _normalize_manifest(items: List[Any], scope: str, *, warn: bool) -> Dict[str
     return normalized
 
 
-def scan_local(root: Path) -> Dict[str, Dict[str, Any]]:
+def scan_local(root: Path, *, scope: Optional[str] = None) -> Dict[str, Dict[str, Any]]:
     files: Dict[str, Dict[str, Any]] = {}
     if not root.is_dir():
         return files
     for current, dirnames, filenames in os.walk(str(root), followlinks=False):
         current_path = Path(current)
-        dirnames[:] = [
-            name
-            for name in dirnames
-            if not _is_ignored_segment(name) and not os.path.islink(os.path.join(current, name))
-        ]
+        kept: List[str] = []
+        for name in dirnames:
+            if _is_ignored_segment(name) or os.path.islink(os.path.join(current, name)):
+                continue
+            if scope is not None:
+                rel_dir = (current_path / name).relative_to(root).as_posix()
+                if _is_filtered_dir(scope, rel_dir):
+                    continue
+            kept.append(name)
+        dirnames[:] = kept
         for name in filenames:
             if _is_ignored_segment(name):
                 continue
@@ -744,11 +877,13 @@ def scan_local(root: Path) -> Dict[str, Dict[str, Any]]:
                 continue
             if not stat.S_ISREG(info.st_mode):
                 continue
+            relative = full.relative_to(root).as_posix()
+            if scope is not None and _is_filtered_path(scope, relative):
+                continue
             try:
                 digest = _sha256_file(full)
             except OSError:
                 continue
-            relative = full.relative_to(root).as_posix()
             files[relative] = {
                 "sha256": digest,
                 "size": int(info.st_size),
@@ -982,14 +1117,32 @@ def _execute_network_phase(
     plan: ScopePlan,
     snapshot: Dict[str, Dict[str, Any]],
     counters: Dict[str, int],
+    remote: Optional[Dict[str, Dict[str, Any]]] = None,
 ) -> ScopeExecution:
     root = Path(config.scopes[plan.scope])
     pending_downloads: List[PendingDownload] = []
     pending_trash: List[PendingTrash] = []
 
+    bundled: Dict[str, bytes] = {}
+    pull_changes = [change for change in plan.changes if change.action in ("pull", "conflict")]
+    if len(pull_changes) >= SYNC_BUNDLE_THRESHOLD:
+        try:
+            bundled = transport.download_bundle(plan.scope, [c.rel_path for c in pull_changes])
+        except (ApiError, OfflineError, SyncError) as exc:
+            print("[warning] 批量下载不可用，回退逐文件下载（" + plan.scope + "）：" + str(exc))
+            bundled = {}
+
     def stage_remote(change: PlannedChange) -> None:
         target = _safe_local_path(root, change.rel_path)
-        raw, digest = transport.download(plan.scope, change.rel_path)
+        preloaded = bundled.get(change.rel_path)
+        if preloaded is not None:
+            raw = preloaded
+            digest = _sha256_bytes(raw)
+            expected = str((remote or {}).get(change.rel_path, {}).get("sha256") or "").lower()
+            if expected and digest.lower() != expected:
+                raise IntegrityError("下载内容 SHA-256 与清单不一致：" + plan.scope + "/" + change.rel_path)
+        else:
+            raw, digest = transport.download(plan.scope, change.rel_path)
         temp = _stage_bytes(target, raw)
         pending_downloads.append(
             PendingDownload(
@@ -1249,11 +1402,20 @@ def run_dry_run(
     print("[plan] 只计算变更计划，不写盘、不发 POST、不修改快照")
     _print_warnings(warnings)
     for scope, remote in remote_manifests.items():
-        local = scan_local(Path(config.scopes[scope]))
+        local = scan_local(Path(config.scopes[scope]), scope=scope)
         snapshot = state["snapshots"].get(scope) or {}
         if not isinstance(snapshot, dict):
             snapshot = {}
-        plan = build_plan(scope, local, remote, snapshot)
+        if scope == "reading":
+            progress_keys = {key for key in set(local) | set(remote) | set(snapshot) if _is_progress_path(scope, key)}
+            plan = build_plan(
+                scope,
+                {k: v for k, v in local.items() if k not in progress_keys},
+                {k: v for k, v in remote.items() if k not in progress_keys},
+                {k: v for k, v in snapshot.items() if k not in progress_keys},
+            )
+        else:
+            plan = build_plan(scope, local, remote, snapshot)
         _print_warnings(plan.warnings)
         for change in plan.changes:
             print("[plan] " + change.action + " " + scope + " " + change.rel_path)
@@ -1290,20 +1452,37 @@ def run_sync(
     new_conflicts: List[Dict[str, Any]] = list(state["conflicts"])
     executions: List[ScopeExecution] = []
     prepared: List[Tuple[str, Path, Dict[str, Dict[str, Any]], Dict[str, Dict[str, Any]], ScopePlan]] = []
+    saved_progress: Dict[str, Dict[str, Any]] = {}
+    progress_total = 0
     try:
         for scope, remote in remote_manifests.items():
             local_root = Path(config.scopes[scope])
-            local = scan_local(local_root)
+            local = scan_local(local_root, scope=scope)
             snapshot_value = state["snapshots"].get(scope) or {}
             if not isinstance(snapshot_value, dict):
                 snapshot_value = {}
-            snapshot: Dict[str, Dict[str, Any]] = dict(snapshot_value)
             _guard_scope_root(state, scope, remote, local_root, local)
-            plan = build_plan(scope, local, remote, snapshot)
+            if scope == "reading":
+                saved_progress = {
+                    key: value for key, value in snapshot_value.items() if _is_progress_path(scope, key)
+                }
+                progress_local = {key for key in local if _is_progress_path(scope, key)}
+                progress_remote = {key for key in remote if _is_progress_path(scope, key)}
+                progress_total += len(progress_local | progress_remote)
+                local_for_plan = {key: value for key, value in local.items() if key not in progress_local}
+                remote_for_plan = {key: value for key, value in remote.items() if key not in progress_remote}
+                snapshot: Dict[str, Dict[str, Any]] = {
+                    key: value for key, value in snapshot_value.items() if not _is_progress_path(scope, key)
+                }
+            else:
+                local_for_plan = local
+                remote_for_plan = remote
+                snapshot = dict(snapshot_value)
+            plan = build_plan(scope, local_for_plan, remote_for_plan, snapshot)
             _print_warnings(plan.warnings)
             prepared.append((scope, local_root, remote, snapshot, plan))
 
-        total_changes = sum(len(item[4].changes) for item in prepared)
+        total_changes = sum(len(item[4].changes) for item in prepared) + progress_total
         progress_update(
             phase="transfer",
             scope="",
@@ -1320,7 +1499,7 @@ def run_sync(
             progress_update(scope=scope, message="正在同步 " + scope)
             counters = {"pulled": 0, "pushed": 0, "deleted": 0, "conflicts": 0}
             executions.append(
-                _execute_network_phase(transport, config, plan, snapshot, counters)
+                _execute_network_phase(transport, config, plan, snapshot, counters, remote=_remote)
             )
 
         # 所有域的网络阶段都成功后才统一落盘，断网时本地文件与快照保持原样。
@@ -1332,10 +1511,29 @@ def run_sync(
         for execution, (scope, local_root, _remote, _snapshot, _plan) in zip(executions, prepared):
             _commit_scope(execution, new_conflicts)
             state["snapshots"][scope] = execution.snapshot
+            if scope == "reading" and saved_progress:
+                state["snapshots"][scope].update(saved_progress)
             roots_state[scope] = str(local_root)
             per_scope[scope] = execution.counters
             for key in total:
                 total[key] += execution.counters[key]
+
+        if "reading" in remote_manifests:
+            progress_update(scope="reading", message="合并阅读进度与时长")
+            progress_counts = _sync_reading_progress(
+                config,
+                state,
+                transport,
+                remote=remote_manifests["reading"],
+                track_progress=True,
+            )
+            total["pulled"] += progress_counts["pulled"]
+            total["pushed"] += progress_counts["pushed"]
+            reading_counts = per_scope.setdefault(
+                "reading", {"pulled": 0, "pushed": 0, "deleted": 0, "conflicts": 0}
+            )
+            reading_counts["pulled"] += progress_counts["pulled"]
+            reading_counts["pushed"] += progress_counts["pushed"]
 
         state["conflicts"] = new_conflicts[-CONFLICT_HISTORY_LIMIT:]
         state["last_sync"] = time.time()
@@ -1464,6 +1662,7 @@ def run_align_preview(config: SyncConfig, transport: SyncTransport) -> Dict[str,
         "mac_only": 0,
         "local_only": 0,
         "differ": 0,
+        "progress_files": 0,
     }
     warnings: List[str] = []
     for scope, local_dir in config.scopes.items():
@@ -1475,7 +1674,14 @@ def run_align_preview(config: SyncConfig, transport: SyncTransport) -> Dict[str,
             mac_root = mac_root_value or ""
         except MissingScopeError as exc:
             warnings.append("服务端未配置同步域 " + scope + "：" + str(exc))
-        local = scan_local(local_root)
+        local = scan_local(local_root, scope=scope)
+        progress_files = 0
+        if scope == "reading":
+            progress_local = {key for key in local if _is_progress_path(scope, key)}
+            progress_remote = {key for key in remote if _is_progress_path(scope, key)}
+            progress_files = len(progress_local | progress_remote)
+            local = {key: value for key, value in local.items() if key not in progress_local}
+            remote = {key: value for key, value in remote.items() if key not in progress_remote}
         counts = _compare_counts(local, remote)
         entry = {
             "name": scope,
@@ -1483,6 +1689,7 @@ def run_align_preview(config: SyncConfig, transport: SyncTransport) -> Dict[str,
             "mac_root": mac_root,
             "local_files": len(local),
             "mac_files": len(remote),
+            "progress_files": progress_files,
             **counts,
         }
         scopes_payload.append(entry)
@@ -1563,6 +1770,237 @@ def _backup_local_file(backup_root: Path, scope: str, rel_path: str, source: Pat
     return target
 
 
+def _parse_progress_bytes(raw: Optional[bytes]) -> Optional[Dict[str, Any]]:
+    if raw is None:
+        return None
+    try:
+        data = json.loads(raw.decode("utf-8"))
+    except (ValueError, UnicodeDecodeError):
+        return None
+    if not isinstance(data, dict):
+        return None
+    daily_raw = data.get("daily_seconds")
+    daily: Dict[str, int] = {}
+    if isinstance(daily_raw, dict):
+        for day, seconds in daily_raw.items():
+            if (
+                isinstance(day, str)
+                and isinstance(seconds, int)
+                and not isinstance(seconds, bool)
+                and seconds >= 0
+            ):
+                daily[day] = seconds
+    percent = data.get("percent", 0.0)
+    if not isinstance(percent, (int, float)) or isinstance(percent, bool):
+        percent = 0.0
+    updated_at = data.get("updated_at", "")
+    if not isinstance(updated_at, str):
+        updated_at = ""
+    return {
+        "percent": float(percent),
+        "updated_at": updated_at,
+        "daily_seconds": daily,
+    }
+
+
+def _merge_progress_objects(
+    base: Optional[Dict[str, Any]],
+    local: Optional[Dict[str, Any]],
+    remote: Optional[Dict[str, Any]],
+) -> Optional[Dict[str, Any]]:
+    """按日累加两端的阅读时长增量；进度百分比/时间取较新的一端。"""
+    if local is None and remote is None:
+        return None
+    if local is None:
+        return dict(remote) if remote is not None else None
+    if remote is None:
+        return dict(local)
+    base_daily = (base or {}).get("daily_seconds") or {}
+    local_daily = local.get("daily_seconds") or {}
+    remote_daily = remote.get("daily_seconds") or {}
+    daily: Dict[str, int] = {}
+    for day in sorted(set(base_daily) | set(local_daily) | set(remote_daily)):
+        base_seconds = int(base_daily.get(day, 0))
+        local_seconds = int(local_daily.get(day, 0))
+        remote_seconds = int(remote_daily.get(day, 0))
+        local_delta = max(local_seconds - base_seconds, 0)
+        remote_delta = max(remote_seconds - base_seconds, 0)
+        total = base_seconds + local_delta + remote_delta
+        if total > 0:
+            daily[day] = total
+    local_key = (str(local.get("updated_at") or ""), float(local.get("percent") or 0.0))
+    remote_key = (str(remote.get("updated_at") or ""), float(remote.get("percent") or 0.0))
+    chosen = local if local_key >= remote_key else remote
+    return {
+        "percent": float(chosen.get("percent") or 0.0),
+        "updated_at": str(chosen.get("updated_at") or ""),
+        "daily_seconds": daily,
+    }
+
+
+def _progress_snapshot_entry(
+    item: Optional[Dict[str, Any]],
+    obj: Optional[Dict[str, Any]],
+    *,
+    raw: Optional[bytes] = None,
+) -> Dict[str, Any]:
+    data = raw if raw is not None else b""
+    entry: Dict[str, Any] = {
+        "sha256": str((item or {}).get("sha256") or _sha256_bytes(data)),
+        "size": int((item or {}).get("size") or len(data)),
+        "mtime": float((item or {}).get("mtime") or time.time()),
+    }
+    if obj is not None:
+        entry["progress_base"] = obj
+    return entry
+
+
+def _sync_reading_progress(
+    config: SyncConfig,
+    state: Dict[str, Any],
+    transport: SyncTransport,
+    *,
+    remote: Optional[Dict[str, Dict[str, Any]]] = None,
+    track_progress: bool = True,
+    first_align: bool = False,
+) -> Dict[str, int]:
+    """阅读进度/时长合并：RSS 不参与文章同步，但阅读时长与进度按日累加。"""
+    counters = {"pulled": 0, "pushed": 0, "merged": 0, "unchanged": 0}
+    scope = "reading"
+    if scope not in config.scopes:
+        return counters
+    root = Path(config.scopes[scope])
+    local_all = scan_local(root, scope=scope)
+    local_progress = {
+        rel: item for rel, item in local_all.items() if _is_progress_path(scope, rel)
+    }
+    remote_manifest = remote if remote is not None else transport.fetch_manifest(scope)
+    remote_progress = {
+        rel: item for rel, item in remote_manifest.items() if _is_progress_path(scope, rel)
+    }
+    snapshots = state.setdefault("snapshots", {})
+    scope_snap = snapshots.get(scope)
+    if not isinstance(scope_snap, dict):
+        scope_snap = {}
+        snapshots[scope] = scope_snap
+    need_remote = [
+        rel
+        for rel in sorted(set(local_progress) | set(remote_progress))
+        if rel in remote_progress
+        and (
+            rel not in local_progress
+            or str(local_progress[rel].get("sha256") or "").lower()
+            != str(remote_progress[rel].get("sha256") or "").lower()
+        )
+    ]
+    bundled: Dict[str, bytes] = {}
+    if need_remote:
+        try:
+            bundled = transport.download_bundle(scope, need_remote)
+        except (ApiError, OfflineError, SyncError) as exc:
+            print("[warning] 阅读进度批量下载不可用，回退逐文件下载：" + str(exc))
+            bundled = {}
+
+    for rel in sorted(set(local_progress) | set(remote_progress)):
+        try:
+            target = _safe_local_path(root, rel)
+            l_item = local_progress.get(rel)
+            r_item = remote_progress.get(rel)
+            local_raw = target.read_bytes() if l_item is not None and target.is_file() else None
+            local_obj = _parse_progress_bytes(local_raw)
+            snap_entry = scope_snap.get(rel)
+            base_obj = (
+                snap_entry.get("progress_base")
+                if isinstance(snap_entry, dict) and isinstance(snap_entry.get("progress_base"), dict)
+                else None
+            )
+            if r_item is None:
+                if l_item is not None and local_obj is not None and local_raw is not None:
+                    try:
+                        result = transport.json_request(
+                            "POST",
+                            "/api/sync/file",
+                            payload={
+                                "scope": scope,
+                                "rel_path": rel,
+                                "content_b64": base64.b64encode(local_raw).decode("ascii"),
+                                "expected_sha256": None,
+                            },
+                        )
+                        scope_snap[rel] = _progress_snapshot_entry(result, local_obj, raw=local_raw)
+                        counters["pushed"] += 1
+                    except ConflictError:
+                        pass
+                continue
+            remote_sha = str(r_item.get("sha256") or "").lower()
+            if l_item is not None and str(l_item.get("sha256") or "").lower() == remote_sha:
+                if local_obj is not None and base_obj is None:
+                    scope_snap[rel] = _progress_snapshot_entry(r_item, local_obj, raw=local_raw)
+                counters["unchanged"] += 1
+                continue
+            try:
+                preloaded = bundled.get(rel)
+                if preloaded is not None:
+                    remote_raw = preloaded
+                    digest = _sha256_bytes(remote_raw)
+                else:
+                    remote_raw, digest = transport.download(scope, rel)
+            except NotFoundError:
+                continue
+            if digest.lower() != remote_sha:
+                raise IntegrityError("下载内容 SHA-256 与清单不一致：" + scope + "/" + rel)
+            remote_obj = _parse_progress_bytes(remote_raw)
+            if remote_obj is None:
+                _atomic_write_bytes(target, remote_raw)
+                scope_snap[rel] = _progress_snapshot_entry(r_item, None, raw=remote_raw)
+                counters["pulled"] += 1
+                continue
+            if local_obj is None:
+                _atomic_write_bytes(target, remote_raw)
+                scope_snap[rel] = _progress_snapshot_entry(r_item, remote_obj, raw=remote_raw)
+                counters["pulled"] += 1
+                continue
+            if base_obj is None and not first_align and isinstance(snap_entry, dict):
+                snap_sha = str(snap_entry.get("sha256") or "").lower()
+                local_sha = str(l_item.get("sha256") or "").lower()
+                if snap_sha and snap_sha == local_sha:
+                    base_obj = local_obj
+                elif snap_sha and snap_sha == remote_sha:
+                    base_obj = remote_obj
+            merged_obj = _merge_progress_objects(base_obj, local_obj, remote_obj)
+            if merged_obj is None:
+                continue
+            merged_bytes = json.dumps(merged_obj, ensure_ascii=False, indent=2).encode("utf-8")
+            merged_sha = _sha256_bytes(merged_bytes)
+            if merged_sha == remote_sha:
+                if str(l_item.get("sha256") or "").lower() != remote_sha:
+                    _atomic_write_bytes(target, remote_raw)
+                scope_snap[rel] = _progress_snapshot_entry(r_item, remote_obj, raw=remote_raw)
+                counters["pulled"] += 1
+                continue
+            _atomic_write_bytes(target, merged_bytes)
+            payload = {
+                "scope": scope,
+                "rel_path": rel,
+                "content_b64": base64.b64encode(merged_bytes).decode("ascii"),
+                "expected_sha256": remote_sha or None,
+            }
+            try:
+                result = transport.json_request("POST", "/api/sync/file", payload=payload)
+            except ConflictError as exc:
+                if str(exc.current_sha256 or "").strip().lower() == merged_sha.lower():
+                    result = {"sha256": merged_sha, "size": len(merged_bytes), "mtime": time.time()}
+                else:
+                    raise SyncError("阅读进度在同步期间被修改，请重试：" + rel) from exc
+            scope_snap[rel] = _progress_snapshot_entry(result, merged_obj, raw=merged_bytes)
+            counters["merged"] += 1
+            counters["pushed"] += 1
+        finally:
+            if track_progress:
+                progress_increment(1)
+    return counters
+
+
 def run_first_align_mac(
     config: SyncConfig,
     state: Dict[str, Any],
@@ -1588,10 +2026,18 @@ def run_first_align_mac(
         if scope not in manifests:
             continue
         local_root = Path(config.scopes[scope])
-        local = scan_local(local_root)
+        local = scan_local(local_root, scope=scope)
         remote = manifests[scope]
         operations: List[Tuple[str, bool, bool]] = []
+        progress_total_for_scope = 0
+        if scope == "reading":
+            progress_total_for_scope = len(
+                {key for key in local if _is_progress_path(scope, key)}
+                | {key for key in remote if _is_progress_path(scope, key)}
+            )
         for rel_path in sorted(set(local) | set(remote)):
+            if scope == "reading" and _is_progress_path(scope, rel_path):
+                continue
             local_item = local.get(rel_path)
             remote_item = remote.get(rel_path)
             if (
@@ -1602,7 +2048,7 @@ def run_first_align_mac(
                 continue
             operations.append((rel_path, local_item is not None, remote_item is not None))
         work.append((scope, local_root, remote, operations))
-        total_changes += len(operations)
+        total_changes += len(operations) + progress_total_for_scope
 
     backup_root = config.state_file.parent / (
         "first-align-backup-" + datetime.now().strftime("%Y%m%d-%H%M%S")
@@ -1622,6 +2068,9 @@ def run_first_align_mac(
     total_pulled = 0
     total_backed = 0
     total_removed = 0
+    total_progress_merged = 0
+    total_progress_pulled = 0
+    total_progress_pushed = 0
     snapshots = state.setdefault("snapshots", {})
     roots = state.setdefault("roots", {})
     if not isinstance(roots, dict):
@@ -1630,6 +2079,14 @@ def run_first_align_mac(
 
     for scope, local_root, remote, operations in work:
         progress_update(scope=scope, message="正在对齐 " + scope)
+        remote_paths = [rel for rel, _, has_remote in operations if has_remote]
+        bundled: Dict[str, bytes] = {}
+        if remote_paths:
+            try:
+                bundled = transport.download_bundle(scope, remote_paths)
+            except (ApiError, OfflineError, SyncError) as exc:
+                print("[warning] 批量下载不可用，回退逐文件下载（" + scope + "）：" + str(exc))
+                bundled = {}
         for rel_path, has_local, has_remote in operations:
             target = _safe_local_path(local_root, rel_path)
             if has_local and target.is_file() and not target.is_symlink():
@@ -1637,7 +2094,12 @@ def run_first_align_mac(
                 total_backed += 1
                 progress_increment(0, backed_up=1)
             if has_remote:
-                raw, digest = transport.download(scope, rel_path)
+                preloaded = bundled.get(rel_path)
+                if preloaded is not None:
+                    raw = preloaded
+                    digest = _sha256_bytes(raw)
+                else:
+                    raw, digest = transport.download(scope, rel_path)
                 expected = str(remote[rel_path].get("sha256") or "")
                 if expected and digest.lower() != expected.lower():
                     raise IntegrityError(
@@ -1655,6 +2117,19 @@ def run_first_align_mac(
                 total_removed += 1
                 progress_increment(1, deleted=1)
         snapshots[scope] = {rel_path: dict(item) for rel_path, item in remote.items()}
+        if scope == "reading":
+            progress_update(scope=scope, message="合并阅读进度与时长")
+            progress_counts = _sync_reading_progress(
+                config,
+                state,
+                transport,
+                remote=remote,
+                track_progress=True,
+                first_align=True,
+            )
+            total_progress_merged += progress_counts["merged"]
+            total_progress_pulled += progress_counts["pulled"]
+            total_progress_pushed += progress_counts["pushed"]
         roots[scope] = str(local_root)
         save_state(config.state_file, state)
 
@@ -1666,6 +2141,9 @@ def run_first_align_mac(
         "[summary] 已按 Mac 对齐：拉取 " + str(total_pulled)
         + " / 备份 " + str(total_backed)
         + " / 清理本机多余 " + str(total_removed)
+        + "；阅读进度合并 " + str(total_progress_merged)
+        + " 条（拉取 " + str(total_progress_pulled)
+        + " / 推送 " + str(total_progress_pushed) + "）"
         + "；备份目录：" + backup_note
     )
     progress_update(

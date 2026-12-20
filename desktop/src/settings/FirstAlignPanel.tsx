@@ -135,6 +135,7 @@ export function FirstAlignPanel({
               " 个文件；同名但内容不同的 " +
               preview.totals.differ +
               " 个文件会保留本机 .win-conflict-* 副本。"}
+          {" "}RSS 文章不参与同步；本地书籍与阅读进度/时长照常同步，时长按日累加合并。
         </p>
         <div className="actions">
           <button
@@ -178,40 +179,64 @@ export function FirstAlignPanel({
     }
     return (
       <>
+        <p className="hint">
+          同步范围：成果目录只同步最终文件（docx / md / pdf / pptx / xlsx / html / 图片等），跳过脚本、字体与过程文件；RSS
+          文章不同步，本地书籍和阅读进度/时长照常同步（时长按日累加）。
+        </p>
         <div className="sync-align-list">
           {preview.scopes.map((item) => (
-            <div className="sync-align-row" key={item.name}>
-              <div className="sync-align-domain">
-                <strong>{item.label}</strong>
-                <span className="hint mono">{item.name}</span>
-              </div>
-              <div className="sync-align-paths">
-                <div className="status-row">
-                  <span className="k">Mac 端</span>
-                  <span className="v mono">{item.mac_root || "（Mac 端未返回路径）"}</span>
+            <div className="sync-align-card" key={item.name}>
+              <div className="sync-align-card-head">
+                <div className="sync-align-domain">
+                  <strong>{item.label}</strong>
+                  <span className="sync-align-key mono">{item.name}</span>
                 </div>
-                <div className="status-row">
-                  <span className="k">本机</span>
-                  <span className="v mono">{item.local_root}</span>
-                </div>
+                <button
+                  className="ghost"
+                  onClick={() => void handlePickRoot(item.name)}
+                  disabled={rootBusy !== null || alignBusy || status.running}
+                >
+                  {rootBusy === item.name ? "选择中…" : "更改目录"}
+                </button>
               </div>
-              <div className="sync-align-counts mono">
-                相同 {item.identical} · 仅 Mac {item.mac_only} · 仅本机 {item.local_only} · 内容不同{" "}
-                {item.differ}
+              <div className="sync-align-counts">
+                <span className="sync-count">
+                  相同 <strong>{item.identical}</strong>
+                </span>
+                <span className={"sync-count" + (item.mac_only > 0 ? " is-pull" : "")}>
+                  仅 Mac <strong>{item.mac_only}</strong>
+                </span>
+                <span className={"sync-count" + (item.local_only > 0 ? " is-backup" : "")}>
+                  仅本机 <strong>{item.local_only}</strong>
+                </span>
+                <span className={"sync-count" + (item.differ > 0 ? " is-conflict" : "")}>
+                  内容不同 <strong>{item.differ}</strong>
+                </span>
+                {item.progress_files > 0 ? (
+                  <span className="sync-count is-merge">
+                    阅读进度 <strong>{item.progress_files}</strong>
+                  </span>
+                ) : null}
               </div>
-              <button
-                className="ghost"
-                onClick={() => void handlePickRoot(item.name)}
-                disabled={rootBusy !== null || alignBusy || status.running}
-              >
-                {rootBusy === item.name ? "选择中…" : "更改目录"}
-              </button>
+              <div className="sync-align-path">
+                <span className="sync-path-label">Mac 端</span>
+                <span className="sync-path-value mono">
+                  {item.mac_root || "（Mac 端未返回路径）"}
+                </span>
+              </div>
+              <div className="sync-align-path">
+                <span className="sync-path-label">本机</span>
+                <span className="sync-path-value mono">{item.local_root}</span>
+              </div>
             </div>
           ))}
         </div>
         <p className="hint">
           合计：相同 {preview.totals.identical} · 仅 Mac {preview.totals.mac_only} · 仅本机{" "}
           {preview.totals.local_only} · 内容不同 {preview.totals.differ}
+          {preview.totals.progress_files > 0
+            ? " · 阅读进度 " + preview.totals.progress_files + " 条（按日累加合并）"
+            : ""}
         </p>
         {preview.warnings.map((warning, index) => (
           <p className="hint" key={index}>
@@ -264,7 +289,7 @@ export function FirstAlignPanel({
         ) : null}
         <p className="hint">
           Mac 是主存储。同步按「逻辑域 + 域内相对路径」进行，本机目录可以改名或换盘，只要下面的映射选对即可。选「以
-          Mac 为准」会先把本机不同或独有的文件移入备份目录，再拉取 Mac 内容。
+          Mac 为准」会先备份本机不同或独有的文件，再拉取 Mac 内容；阅读进度/时长单独按日累加。
         </p>
         {renderPreviewBody()}
         {alignError ? <div className="alert">{alignError}</div> : null}
