@@ -1,5 +1,17 @@
 # OmniDesk 项目协作规则（AI 原生）
 
+## 0. Quick Routing（v1.2 省 Token 入口）
+
+> 先按改动层查最小验证；长文档按标题搜索 `rg -n '^## '`，禁止整篇通读。踩坑与边界先读 [docs/HABITS-THAT-FAIL.md](docs/HABITS-THAT-FAIL.md)、[docs/TRUST_BOUNDARY.md](docs/TRUST_BOUNDARY.md)。
+
+| 改动 / 查阅层 | 先读与最小验证命令 |
+| --- | --- |
+| `desktop/src/` | 先读 `desktop/src/api/`；`cd desktop && npm run build && npm run test` |
+| `desktop/src-tauri/` | `cd desktop/src-tauri && PATH="$HOME/.cargo/bin:$PATH" cargo check --bins --offline && PATH="$HOME/.cargo/bin:$PATH" cargo test --lib --offline -- --test-threads=1`；命令增删先对齐 `desktop/src-tauri/src/lib.rs` 与 `tests/verification/desktop/export_commands_2043.py` |
+| `engine/` | `PYTHONPATH=engine /opt/homebrew/bin/python3.13 -m unittest discover -s tests/engine -p 'test_*.py'`；接口适配再跑 `tests/verification/engine-interface/adapter/` 下 `test_*_unit.py` |
+| `tests/verification/` | `cd tests/verification/desktop && /opt/homebrew/bin/python3.13 verify_reading_004_formats.py && /opt/homebrew/bin/python3.13 verify_reading_entity_2043.py && /opt/homebrew/bin/python3.13 verify_hardening_2043.py`；其他域按子目录跑 |
+| 门禁 / 环境事实 | 先读 [docs/verification-core-gates.md](docs/verification-core-gates.md)；长期状态只查 [docs/CURRENT.md](docs/CURRENT.md) 与相关标题段落 |
+
 ## 上下文分层（先读这里）
 
 - 必读层（约 4k token）：本文件、`docs/CURRENT.md`、`GOALS.md` 的当前阶段部分。
