@@ -4,6 +4,7 @@ import { host, shell } from "../api";
 import { Icon, type IconName } from "../components/Icon";
 import { requestNewThread } from "../sceneThreads";
 import { TERMINAL_STATES } from "../types";
+import { selectTodoTasks, todoDueInfo } from "../workRecordTodos";
 import type {
   PeriodReviewPeriod,
   RecordFilter,
@@ -290,6 +291,9 @@ export function WorkRecordLibrary({
   const [filterOpen, setFilterOpen] = useState(false);
   const [taskLinkOpen, setTaskLinkOpen] = useState(false);
   const [detailTasks, setDetailTasks] = useState<Record<string, WorkTask>>({});
+  const [todoTasks, setTodoTasks] = useState<WorkTask[]>([]);
+  const [todoLoading, setTodoLoading] = useState(true);
+  const [todoError, setTodoError] = useState<string | null>(null);
   const timelineRef = useRef<HTMLElement | null>(null);
 
   // 关键词检索做 250ms 防抖，避免每敲一个字都触发一次宿主读盘。
@@ -346,6 +350,30 @@ export function WorkRecordLibrary({
       })
       .catch(() => {
         // 分类只是筛选辅助；读不到时不影响列表本身。
+      });
+    return () => {
+      alive = false;
+    };
+  }, [reloadTick, refreshToken]);
+
+  // 右栏待办任务：跟随记录刷新与窗口唤醒重新读取任务状态。
+  useEffect(() => {
+    let alive = true;
+    setTodoLoading(true);
+    shell
+      .taskList({})
+      .then((result) => {
+        if (!alive) return;
+        setTodoTasks(result.items);
+        setTodoError(null);
+      })
+      .catch((e) => {
+        if (!alive) return;
+        setTodoTasks([]);
+        setTodoError(errText(e));
+      })
+      .finally(() => {
+        if (alive) setTodoLoading(false);
       });
     return () => {
       alive = false;
@@ -780,6 +808,7 @@ export function WorkRecordLibrary({
       (record) => record.ai_analysis_status === "unanalyzed" && !record.draft,
     ).length,
   };
+  const todoItems = selectTodoTasks(todoTasks, today);
   const monthRecords = allRecords.filter((record) => record.record_date.startsWith(monthPrefix));
   const monthAnalyzed = monthRecords.filter(
     (record) => record.ai_analysis_status === "analyzed",
@@ -1324,6 +1353,63 @@ export function WorkRecordLibrary({
               审核
               <Icon name="arrow-right" className="ml-auto h-3 w-3" />
             </button>
+          </section>
+
+          <section className="wr-side-card wr-todo-card" data-work-todo-card="">
+            <div className="wr-side-head">
+              <span className="wr-side-mark" aria-hidden="true">
+                <Icon name="checklist" className="h-4 w-4" />
+              </span>
+              <h2 className="wr-side-title">待办任务</h2>
+              <span className="wr-todo-count" data-work-todo-count="">
+                {todoLoading || todoError ? "…" : todoItems.length}
+              </span>
+              <button
+                type="button"
+                onClick={() => onNavigate("project")}
+                className="wr-text-link"
+                data-work-todo-all=""
+                aria-label="查看全部任务"
+                title="查看全部任务"
+              >
+                全部
+                <Icon name="arrow-right" className="h-3 w-3" />
+              </button>
+            </div>
+            <p className="wr-todo-hint">今天前后 7 天到期与已超时未完成</p>
+            {todoLoading ? (
+              <p className="wr-todo-empty">正在读取任务…</p>
+            ) : todoError ? (
+              <p className="wr-todo-empty is-error" role="status">
+                任务读取失败：{todoError}
+              </p>
+            ) : todoItems.length === 0 ? (
+              <p className="wr-todo-empty">最近 7 天没有待办任务</p>
+            ) : (
+              <ul className="wr-todo-list">
+                {todoItems.map((task) => {
+                  const due = todoDueInfo(task, today);
+                  return (
+                    <li
+                      key={task.id}
+                      className={"wr-todo-item" + (due.tone === "overdue" ? " is-overdue" : "")}
+                      data-work-todo-item={task.id}
+                      title={task.title}
+                    >
+                      <span className={"wr-todo-dot is-" + due.tone} aria-hidden="true" />
+                      <span className="wr-todo-main">
+                        <span className="wr-todo-title">{task.title.trim() || "未命名任务"}</span>
+                        <span className="wr-todo-meta">
+                          <span>{task.state}</span>
+                          {task.category ? <span>· {task.category}</span> : null}
+                        </span>
+                      </span>
+                      <span className={"wr-todo-due is-" + due.tone}>{due.label}</span>
+                    </li>
+                  );
+                })}
+              </ul>
+            )}
           </section>
 
           <section className="wr-side-card">

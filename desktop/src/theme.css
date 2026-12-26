@@ -4201,6 +4201,151 @@ button.wr-backlink:hover {
   box-shadow: var(--od-neu-inset-1);
 }
 
+.wr-todo-card {
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+}
+
+.wr-todo-count {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 20px;
+  height: 20px;
+  padding: 0 6px;
+  border-radius: 999px;
+  background: var(--od-neu-accent-soft);
+  color: var(--od-neu-accent-ink);
+  font-size: 10.5px;
+  font-weight: 700;
+  line-height: 1;
+}
+
+.wr-todo-hint {
+  margin: 0;
+  color: var(--od-neu-ink-3);
+  font-size: 10.5px;
+  line-height: 1.5;
+}
+
+.wr-todo-empty {
+  margin: 0;
+  padding: 12px 10px;
+  border-radius: 12px;
+  background: var(--od-neu-sunken);
+  box-shadow: var(--od-neu-inset-1);
+  color: var(--od-neu-ink-3);
+  font-size: 11px;
+  line-height: 1.5;
+  text-align: center;
+}
+
+.wr-todo-empty.is-error {
+  color: #a24e2c;
+}
+
+.wr-todo-list {
+  display: flex;
+  max-height: 264px;
+  flex-direction: column;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  overflow-y: auto;
+  list-style: none;
+}
+
+.wr-todo-item {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 9px 10px;
+  border-radius: 12px;
+  background: var(--od-neu-surface);
+  box-shadow: var(--od-neu-raise-1);
+}
+
+.wr-todo-item.is-overdue {
+  box-shadow:
+    var(--od-neu-raise-1),
+    inset 3px 0 0 #b03e1c;
+}
+
+.wr-todo-dot {
+  width: 7px;
+  height: 7px;
+  flex: 0 0 7px;
+  margin-top: 4px;
+  border-radius: 50%;
+  background: var(--od-neu-ink-3);
+  opacity: 0.55;
+}
+
+.wr-todo-dot.is-overdue {
+  background: #b03e1c;
+  opacity: 1;
+}
+
+.wr-todo-dot.is-today {
+  background: var(--od-neu-accent);
+  opacity: 1;
+}
+
+.wr-todo-dot.is-upcoming {
+  background: #8a7f6e;
+  opacity: 0.8;
+}
+
+.wr-todo-main {
+  display: flex;
+  min-width: 0;
+  flex: 1;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.wr-todo-title {
+  overflow: hidden;
+  color: var(--od-neu-ink);
+  font-size: 11.5px;
+  font-weight: 600;
+  line-height: 1.4;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.wr-todo-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  color: var(--od-neu-ink-3);
+  font-size: 9.5px;
+  line-height: 1.4;
+}
+
+.wr-todo-due {
+  flex: 0 0 auto;
+  padding-top: 1px;
+  color: var(--od-neu-ink-3);
+  font-size: 9.5px;
+  font-weight: 600;
+  line-height: 1.4;
+  white-space: nowrap;
+}
+
+.wr-todo-due.is-overdue {
+  color: #b03e1c;
+}
+
+.wr-todo-due.is-today {
+  color: var(--od-neu-accent-ink);
+}
+
+.wr-todo-due.is-undated {
+  font-weight: 500;
+}
+
 /* OD-PRJ-602 任务甘特状态条（语义与 OD-UI-717 前一致，色值集中在此） */
 .od-task-bar--pending-confirm {
   background: #c0855f; /* 待确认 */
