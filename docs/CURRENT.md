@@ -20,7 +20,7 @@
 ## 正在做的事
 
 - 设置 → 技能与插件新增 AnySearch Skill 状态区与一键安装（固定上游 v2.1.0，生成跨平台 Node `runtime.conf`，保留已有 `.env`）；随 0.2.105 发布，待 Windows 实机点击验证。
-- 0.2.105 的界面改动已在本地 0.2.104 构建中由用户查看确认；版本元数据已升到 0.2.105，待 CI 发布与 Windows 实机复测界面、待办任务模块和同步效果。
+- 0.2.105 已完成 GitHub Actions 发布：tag `v0.2.105` 指向 `599c7a1bfc`，产物为 macOS Universal DMG、Windows x64 NSIS 安装器与 `SHA256SUMS.txt`；待 Windows 实机复测界面、AnySearch 一键安装、待办任务模块和同步效果。
 - 知识库整理材料流程已修复并重装到 `/Applications/OmniDesk.app`，待真实窗口验证新队列弹窗与 raw 文件整理。
 - 知识库重复卡已清理（v4 三张软删除、v5 补 `date`），并加正文去重、待审核去重与链接解析保护；新构建已再次重装到 `/Applications/OmniDesk.app`。
 - 子 Agent 执行模型已统一为 `OpenKodo/deepseek-v4.1-flash-1214`（High），同步到 `~/.codex/config.toml` 与 `AGENTS.md`。
@@ -35,6 +35,7 @@
 
 ## 最近完成
 
+- 2026-12-29：0.2.105 已提交并推送（`14da879e00`，CI 运行器修正 `b13ad96d9e`、`599c7a1bfc`），GitHub Actions 运行 `52568648571` 的 meta/test/windows/macos/publish 全部通过，Release `v0.2.105` 已发布；Windows 实机安装、界面、AnySearch 安装入口与同步未复测。
 - 2026-12-29：按 `docs/brand-and-ui/design-rules.md` 完成桌面端全站 UI 去胶囊化与圆角收敛：圆角令牌统一为 2/4/8/12/16px，约 120 处 TSX 胶囊改用 6/8px 控件圆角，弹层/弹窗 16px、卡片 12px、输入框与提示条 8px，状态点/头像/开关等圆形元素保留；清理 `theme.css`、`reading.css`、`settings-panel.css`、`styles.css` 中残留的蓝紫渐变、重阴影与 13–22px 圆角。`npm run build`（含 `tsc --noEmit`）、`npm test` 176/176、`git diff --check` 通过；真实 Tauri 窗口目视效果未验证，设计灵感 MCP 本轮不可用。
 - 2026-12-26：设置 → 技能与插件新增 AnySearch Skill 状态与一键安装；后端从 `anysearch-ai/anysearch-skill` 的 v2.1.0 tag 下载白名单文件到 `~/.codex/skills/anysearch`（保留 `.env`），生成 Node.js `runtime.conf`；`skills/anysearch/SKILL.md` 补齐 `runtime.conf` 与 Windows PowerShell 调用说明，写作素材检索缺 CLI 的错误提示指向设置页安装入口。`cargo test --lib` 1504 passed；`npm run build`/`npm test`（176）与 `verify_hardening_2043.py`（138 cases）通过；真实下载安装到临时目录并运行 `doc` 通过。
 - 2026-12-20：完成同步层瘦身与本地碎片治理：Mac 服务端同步前移过滤（`reading` RSS、`artifacts` 非交付物、写作 `versions/`）并屏蔽 `~$*`/`.bak-*`/`.tmp-*`/`.sqlite-wal`/`.log`；双端新增 SHA-256 缓存；`.bak-*` 备份封顶 3 份，日志按 2MB×3 份轮转；启动期自动清理 24h 孤儿 `.tmp`、14 天 `engine-state` 终态与 30 天未收藏/未批注 RSS；设置页「存储与目录」新增按类空间清理面板。
