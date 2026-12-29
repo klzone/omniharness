@@ -10,6 +10,7 @@ import type {
   CandidateListing,
   CapabilityReceipt,
   CapabilityView,
+  AnySearchInstallReceipt,
   CategoryInitReceipt,
   CategorySettingsPayload,
   CleanupPreview,
@@ -1966,6 +1967,13 @@ async function collectModelEffortEvidence(input: {
     return invoke<{ ok: boolean; opened: string; note: string }>(
       "capability_open_skills",
     ).catch((e) => {
+      throw new Error(normalizeError(e));
+    });
+  },
+
+  /** 一键安装/重装本机 AnySearch Skill（固定上游版本，保留已有 .env）。 */
+  capabilityInstallAnysearch(): Promise<AnySearchInstallReceipt> {
+    return invoke<AnySearchInstallReceipt>("capability_install_anysearch").catch((e) => {
       throw new Error(normalizeError(e));
     });
   },

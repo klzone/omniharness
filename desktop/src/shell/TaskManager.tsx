@@ -815,7 +815,7 @@ export function TaskQuadrantBoard({
               onClick={() => setRange(option.key)}
               aria-pressed={range === option.key}
               className={
-                "rounded-full px-3 py-1.5 text-[11px] transition " +
+                "rounded-md px-3 py-1.5 text-[11px] transition " +
                 (range === option.key
                   ? "bg-[color:var(--od-neu-accent-soft)] font-medium text-[color:var(--od-neu-accent-ink)] shadow-[var(--od-neu-inset-1)]"
                   : NEU_TILE + " text-[color:var(--od-neu-ink-2)]")
@@ -1062,7 +1062,7 @@ export function TaskQuadrantBoard({
     return (
       <section aria-label="任务四象限" data-task-quadrant="" className="min-w-0">
         {error ? (
-          <p className="mb-2 rounded-2xl bg-error-container/70 px-3 py-2 text-[11px] text-on-error-container">
+          <p className="mb-2 rounded-md bg-error-container/70 px-3 py-2 text-[11px] text-on-error-container">
             读取四象限失败：{error}
           </p>
         ) : null}
@@ -1129,7 +1129,7 @@ export function TaskQuadrantBoard({
             placeholder="搜索任务"
             aria-label="搜索任务"
             className={
-              "h-8 w-[150px] rounded-full px-3 text-[11.5px] text-[color:var(--od-neu-ink)] placeholder:text-[color:var(--od-neu-ink-3)] focus:outline-none " +
+              "h-8 w-[150px] rounded-md px-3 text-[11.5px] text-[color:var(--od-neu-ink)] placeholder:text-[color:var(--od-neu-ink-3)] focus:outline-none " +
               NEU_INSET
             }
           />
@@ -1153,7 +1153,7 @@ export function TaskQuadrantBoard({
         <p
           role="status"
           className={
-            "relative mb-3 rounded-2xl px-4 py-2 text-[11.5px] leading-relaxed " +
+            "relative mb-3 rounded-md px-4 py-2 text-[11.5px] leading-relaxed " +
             (localNotice.kind === "err"
               ? "bg-error-container/70 text-on-error-container"
               : "bg-[color:var(--od-neu-sunken)] text-[color:var(--od-neu-ink-2)]")
@@ -1163,7 +1163,7 @@ export function TaskQuadrantBoard({
         </p>
       ) : null}
       {error ? (
-        <p className="relative mb-3 rounded-2xl bg-error-container/70 px-4 py-2 text-[11.5px] leading-relaxed text-on-error-container">
+        <p className="relative mb-3 rounded-md bg-error-container/70 px-4 py-2 text-[11.5px] leading-relaxed text-on-error-container">
           读取任务失败：{error}
         </p>
       ) : null}
@@ -1228,7 +1228,7 @@ export function TaskQuadrantBoard({
                 aria-label="关闭"
                 data-hover-hint="关闭"
                 onClick={() => setStatusModal(null)}
-                className={"ml-auto flex h-9 w-9 items-center justify-center rounded-full text-[color:var(--od-neu-ink-2)] " + NEU_TILE}
+                className={"ml-auto flex h-9 w-9 items-center justify-center rounded-[8px] text-[color:var(--od-neu-ink-2)] " + NEU_TILE}
               >
                 <Icon name="x" className="h-4 w-4" />
               </button>
@@ -1304,7 +1304,7 @@ export function TaskQuadrantBoard({
                 aria-label="关闭"
                 data-hover-hint="关闭"
                 onClick={() => setManageOpen(false)}
-                className={"ml-auto flex h-9 w-9 items-center justify-center rounded-full text-[color:var(--od-neu-ink-2)] " + NEU_TILE}
+                className={"ml-auto flex h-9 w-9 items-center justify-center rounded-[8px] text-[color:var(--od-neu-ink-2)] " + NEU_TILE}
               >
                 <Icon name="x" className="h-4 w-4" />
               </button>
@@ -1342,7 +1342,7 @@ export function TaskQuadrantBoard({
                 aria-label="关闭"
                 data-hover-hint="关闭"
                 onClick={() => setReviewSeed(null)}
-                className={"ml-auto flex h-9 w-9 items-center justify-center rounded-full text-[color:var(--od-neu-ink-2)] " + NEU_TILE}
+                className={"ml-auto flex h-9 w-9 items-center justify-center rounded-[8px] text-[color:var(--od-neu-ink-2)] " + NEU_TILE}
               >
                 <Icon name="x" className="h-4 w-4" />
               </button>
@@ -1370,7 +1370,7 @@ export function TaskQuadrantBoard({
             className="wr-dialog w-full max-w-[420px] p-6"
           >
             <div className="flex items-start gap-3 pb-4">
-              <span className="flex h-10 w-10 items-center justify-center rounded-[13px] bg-[color:var(--od-neu-accent)] text-white shadow-[var(--od-neu-raise-1)]">
+              <span className="flex h-10 w-10 items-center justify-center rounded-lg bg-[color:var(--od-neu-accent)] text-white shadow-[var(--od-neu-raise-1)]">
                 <Icon name="edit" className="h-4 w-4" />
               </span>
               <div className="min-w-0 flex-1">
@@ -1381,7 +1381,7 @@ export function TaskQuadrantBoard({
                 aria-label="关闭"
                 data-hover-hint="关闭"
                 onClick={() => setQuickTaskOpen(false)}
-                className={"flex h-9 w-9 items-center justify-center rounded-full text-[color:var(--od-neu-ink-2)] " + NEU_TILE}
+                className={"flex h-9 w-9 items-center justify-center rounded-[8px] text-[color:var(--od-neu-ink-2)] " + NEU_TILE}
               >
                 <Icon name="x" className="h-4 w-4" />
               </button>
@@ -1394,7 +1394,7 @@ export function TaskQuadrantBoard({
                 aria-label="任务标题"
                 autoFocus
                 className={
-                  "h-10 w-full rounded-2xl px-3.5 text-[12.5px] text-[color:var(--od-neu-ink)] placeholder:text-[color:var(--od-neu-ink-3)] focus:outline-none " +
+                  "h-10 w-full rounded-md px-3.5 text-[12.5px] text-[color:var(--od-neu-ink)] placeholder:text-[color:var(--od-neu-ink-3)] focus:outline-none " +
                   NEU_INSET
                 }
               />
@@ -1404,13 +1404,13 @@ export function TaskQuadrantBoard({
                   value={quickTaskDue}
                   onChange={(event) => setQuickTaskDue(event.target.value)}
                   aria-label="截止日期（可选）"
-                  className={"h-10 flex-1 rounded-2xl px-3.5 text-[12px] text-[color:var(--od-neu-ink)] " + NEU_INSET}
+                  className={"h-10 flex-1 rounded-md px-3.5 text-[12px] text-[color:var(--od-neu-ink)] " + NEU_INSET}
                 />
                 <select
                   value={quickTaskProject}
                   onChange={(event) => setQuickTaskProject(event.target.value)}
                   aria-label="挂接项目（可选）"
-                  className={"h-10 max-w-[160px] flex-1 rounded-2xl px-3 text-[12px] text-[color:var(--od-neu-ink)] " + NEU_INSET}
+                  className={"h-10 max-w-[160px] flex-1 rounded-md px-3 text-[12px] text-[color:var(--od-neu-ink)] " + NEU_INSET}
                 >
                   <option value="">不挂接项目</option>
                   {projects.map((project) => (
@@ -1425,7 +1425,7 @@ export function TaskQuadrantBoard({
               <button
                 type="button"
                 onClick={() => setQuickTaskOpen(false)}
-                className={"rounded-full px-4 py-2 text-[11.5px] text-[color:var(--od-neu-ink-2)] " + NEU_TILE}
+                className={"rounded-md px-4 py-2 text-[11.5px] text-[color:var(--od-neu-ink-2)] " + NEU_TILE}
               >
                 取消
               </button>
@@ -1433,7 +1433,7 @@ export function TaskQuadrantBoard({
                 type="button"
                 onClick={() => void createQuickTask()}
                 disabled={quickTaskBusy || !quickTaskTitle.trim()}
-                className="rounded-full bg-[color:var(--od-neu-accent)] px-5 py-2 text-[11.5px] font-medium text-white shadow-[var(--od-neu-raise-1)] disabled:opacity-50"
+                className="rounded-md bg-[color:var(--od-neu-accent)] px-5 py-2 text-[11.5px] font-medium text-white shadow-[var(--od-neu-raise-1)] disabled:opacity-50"
               >
                 {quickTaskBusy ? "创建中…" : "创建任务"}
               </button>
@@ -1479,7 +1479,7 @@ export function TaskQuadrantBoard({
             className="wr-dialog w-full max-w-[520px] p-6"
           >
             <div className="flex items-start gap-3 pb-4">
-              <span className="flex h-10 w-10 items-center justify-center rounded-[13px] bg-[color:var(--od-neu-accent)] text-white shadow-[var(--od-neu-raise-1)]">
+              <span className="flex h-10 w-10 items-center justify-center rounded-lg bg-[color:var(--od-neu-accent)] text-white shadow-[var(--od-neu-raise-1)]">
                 <Icon name="edit" className="h-4 w-4" />
               </span>
               <div className="min-w-0 flex-1">
@@ -1495,7 +1495,7 @@ export function TaskQuadrantBoard({
                 aria-label="关闭"
                 data-hover-hint="关闭"
                 onClick={() => setEditing(null)}
-                className={"flex h-9 w-9 items-center justify-center rounded-full text-[color:var(--od-neu-ink-2)] " + NEU_TILE}
+                className={"flex h-9 w-9 items-center justify-center rounded-[8px] text-[color:var(--od-neu-ink-2)] " + NEU_TILE}
               >
                 <Icon name="x" className="h-4 w-4" />
               </button>
@@ -1511,7 +1511,7 @@ export function TaskQuadrantBoard({
                       type="button"
                       onClick={() => setImportanceDraft(level)}
                       className={
-                        "rounded-full px-3.5 py-1.5 text-[11.5px] transition " +
+                        "rounded-md px-3.5 py-1.5 text-[11.5px] transition " +
                         (importanceDraft === level
                           ? "bg-[color:var(--od-neu-accent-soft)] font-medium text-[color:var(--od-neu-accent-ink)] shadow-[var(--od-neu-inset-1)]"
                           : NEU_TILE + " text-[color:var(--od-neu-ink-2)]")
@@ -1532,7 +1532,7 @@ export function TaskQuadrantBoard({
                       type="button"
                       onClick={() => setQuadrantDraft(choice)}
                       className={
-                        "rounded-full px-3.5 py-1.5 text-[11.5px] transition " +
+                        "rounded-md px-3.5 py-1.5 text-[11.5px] transition " +
                         (quadrantDraft === choice
                           ? "bg-[color:var(--od-neu-accent-soft)] font-medium text-[color:var(--od-neu-accent-ink)] shadow-[var(--od-neu-inset-1)]"
                           : NEU_TILE + " text-[color:var(--od-neu-ink-2)]")
@@ -1552,7 +1552,7 @@ export function TaskQuadrantBoard({
                     value={dueDraft}
                     onChange={(event) => setDueDraft(event.target.value)}
                     aria-label="截止日期"
-                    className={"h-9 rounded-full px-3 text-[11.5px] text-[color:var(--od-neu-ink)] " + NEU_INSET}
+                    className={"h-9 rounded-[4px] px-3 text-[11.5px] text-[color:var(--od-neu-ink)] " + NEU_INSET}
                   />
                   {(["target", "hard"] as TaskDueKind[]).map((kind) => (
                     <button
@@ -1560,7 +1560,7 @@ export function TaskQuadrantBoard({
                       type="button"
                       onClick={() => setDueKindDraft(kind)}
                       className={
-                        "rounded-full px-3.5 py-1.5 text-[11.5px] transition " +
+                        "rounded-md px-3.5 py-1.5 text-[11.5px] transition " +
                         (dueKindDraft === kind
                           ? "bg-[color:var(--od-neu-accent-soft)] font-medium text-[color:var(--od-neu-accent-ink)] shadow-[var(--od-neu-inset-1)]"
                           : NEU_TILE + " text-[color:var(--od-neu-ink-2)]")
@@ -1579,14 +1579,14 @@ export function TaskQuadrantBoard({
                   onChange={(event) => setReasonDraft(event.target.value)}
                   placeholder="调整重要性或截止日期时必填"
                   className={
-                    "h-10 w-full rounded-2xl px-3.5 text-[11.5px] text-[color:var(--od-neu-ink)] placeholder:text-[color:var(--od-neu-ink-3)] " +
+                    "h-10 w-full rounded-md px-3.5 text-[11.5px] text-[color:var(--od-neu-ink)] placeholder:text-[color:var(--od-neu-ink-3)] " +
                     NEU_INSET
                   }
                 />
               </label>
 
               {editorError ? (
-                <p className="rounded-xl bg-error-container/70 px-3 py-2 text-[11px] text-on-error-container">
+                <p className="rounded-md bg-error-container/70 px-3 py-2 text-[11px] text-on-error-container">
                   {editorError}
                 </p>
               ) : null}
@@ -1598,7 +1598,7 @@ export function TaskQuadrantBoard({
                   type="button"
                   onClick={requestComplete}
                   disabled={busy}
-                  className="rounded-full bg-[color:var(--od-neu-accent-soft)] px-4 py-2 text-[11.5px] font-medium text-[color:var(--od-neu-accent-ink)] disabled:opacity-50"
+                  className="rounded-md bg-[color:var(--od-neu-accent-soft)] px-4 py-2 text-[11.5px] font-medium text-[color:var(--od-neu-accent-ink)] disabled:opacity-50"
                   data-task-complete-entry=""
                 >
                   标记完成
@@ -1610,7 +1610,7 @@ export function TaskQuadrantBoard({
                 <button
                   type="button"
                   onClick={() => setEditing(null)}
-                  className={"rounded-full px-4 py-2 text-[11.5px] text-[color:var(--od-neu-ink-2)] " + NEU_TILE}
+                  className={"rounded-md px-4 py-2 text-[11.5px] text-[color:var(--od-neu-ink-2)] " + NEU_TILE}
                 >
                   取消
                 </button>
@@ -1618,7 +1618,7 @@ export function TaskQuadrantBoard({
                   type="button"
                   onClick={() => void saveEditor()}
                   disabled={busy}
-                  className="rounded-full bg-[color:var(--od-neu-accent)] px-5 py-2 text-[11.5px] font-medium text-white shadow-[var(--od-neu-raise-1)] disabled:opacity-50"
+                  className="rounded-md bg-[color:var(--od-neu-accent)] px-5 py-2 text-[11.5px] font-medium text-white shadow-[var(--od-neu-raise-1)] disabled:opacity-50"
                 >
                   {busy ? "保存中…" : "保存修改"}
                 </button>

@@ -84,7 +84,7 @@ function ChangeRow({ change }: { change: WritingParagraphChange }) {
     >
       <div className="flex items-center gap-1.5">
         <span className="mono text-[10px] text-outline">第 {change.paragraph_no} 段</span>
-        <span className={"rounded-full px-1.5 py-[1px] text-[9.5px] " + CHANGE_SKIN[change.kind]}>
+        <span className={"rounded-[4px] px-1.5 py-[1px] text-[9.5px] " + CHANGE_SKIN[change.kind]}>
           {change.kind}
         </span>
       </div>
@@ -306,9 +306,9 @@ export function WritingVersionPanel({
                 <div className="flex flex-wrap items-center gap-1.5">
                   <span className="mono text-[11px] font-semibold text-on-surface">v{version.version}</span>
                   {version.current ? (
-                    <span className="rounded-full bg-primary/10 px-1.5 py-[1px] text-[9.5px] text-primary">当前</span>
+                    <span className="rounded-[4px] bg-primary/10 px-1.5 py-[1px] text-[9.5px] text-primary">当前</span>
                   ) : null}
-                  <span className="rounded-full bg-outline-variant/25 px-1.5 py-[1px] text-[9.5px] text-outline">
+                  <span className="rounded-[4px] bg-outline-variant/25 px-1.5 py-[1px] text-[9.5px] text-outline">
                     {SCOPE_LABEL[version.scope]}
                   </span>
                   <span className="text-[10px] text-on-surface-variant">{SOURCE_LABEL[version.source]}</span>

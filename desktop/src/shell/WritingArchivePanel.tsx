@@ -224,7 +224,7 @@ export function WritingArchivePanel({
             {association.factcheck_counts.map((item) => (
               <span
                 key={item.conclusion}
-                className="rounded-full bg-[color:var(--od-neu-surface-high)] px-1.5 py-[1px] text-[9.5px] text-on-surface-variant"
+                className="rounded-[4px] bg-[color:var(--od-neu-surface-high)] px-1.5 py-[1px] text-[9.5px] text-on-surface-variant"
                 data-archive-factcheck-conclusion={item.conclusion}
               >
                 {item.conclusion} {item.count}

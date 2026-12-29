@@ -352,7 +352,7 @@ export function ArtifactExplorer({
                     onClick={r.archive.onOpen}
                     data-artifact-card=""
                     data-artifact-archive=""
-                    className="group text-left rounded-2xl border border-surface-variant/25 bg-surface-container-low/45 hover:bg-surface-container-low hover:border-primary/25 px-4 py-3.5 flex items-center gap-3.5 min-w-0 transition"
+                    className="group text-left rounded-lg border border-surface-variant/25 bg-surface-container-low/45 hover:bg-surface-container-low hover:border-primary/25 px-4 py-3.5 flex items-center gap-3.5 min-w-0 transition"
                     data-hover-hint={`${r.archive.week} ${r.archive.kindLabel}`}
                   >
                     {/* 序号块（OD-ARCH-099 S04）：48×48 方角、深一档底色，序号居中放大。 */}
@@ -367,7 +367,7 @@ export function ArtifactExplorer({
                         <span className="min-w-0 text-[13.5px] font-medium text-on-surface truncate">
                           {r.archive.week} {r.archive.kindLabel}
                         </span>
-                        <span className="shrink-0 px-1.5 py-[1px] rounded-full text-[12px] text-on-surface-variant bg-surface-container-high">
+                        <span className="shrink-0 px-1.5 py-[1px] rounded-[4px] text-[12px] text-on-surface-variant bg-surface-container-high">
                           归档
                         </span>
                       </span>
@@ -390,7 +390,7 @@ export function ArtifactExplorer({
                   onClick={r.onOpen}
                   data-artifact-card=""
                   className={
-                    "group text-left rounded-2xl border px-4 py-3.5 flex items-center gap-3.5 min-w-0 transition " +
+                    "group text-left rounded-lg border px-4 py-3.5 flex items-center gap-3.5 min-w-0 transition " +
                     (stale
                       ? "border-amber-500/20 bg-amber-500/5 hover:bg-amber-500/10"
                       : "border-transparent bg-surface-container-low/55 hover:bg-surface-container-low hover:border-surface-variant/30")
@@ -420,7 +420,7 @@ export function ArtifactExplorer({
                       <span>{dateText(r.modified_at)}</span>
                       {showTypeLabels ? (
                         <span
-                          className="px-1.5 py-[1px] rounded-full text-[12px] text-secondary bg-secondary/10"
+                          className="px-1.5 py-[1px] rounded-[4px] text-[12px] text-secondary bg-secondary/10"
                           data-artifact-type={typeLabel(r.artifact_type ?? m?.type ?? null)}
                         >
                           {typeLabel(r.artifact_type ?? m?.type ?? null)}
@@ -429,7 +429,7 @@ export function ArtifactExplorer({
                       {stale ? <span className="text-amber-700">· 90 天未动</span> : null}
                       {m?.error ? <span className="text-error">· 读取失败</span> : null}
                       {m && !m.tag ? (
-                        <span className="px-1.5 py-[1px] rounded-full bg-surface-container">无元数据</span>
+                        <span className="px-1.5 py-[1px] rounded-[4px] bg-surface-container">无元数据</span>
                       ) : null}
                     </span>
                   </span>
@@ -451,7 +451,7 @@ export function ArtifactExplorer({
               return (
                 <li key={r.key} className="flex items-center gap-3 py-2.5 first:pt-0 min-w-0">
                   {r.kind === "archive" ? (
-                    <span className="shrink-0 px-1.5 py-[1px] rounded-full text-[12px] text-on-surface-variant bg-surface-container-high">
+                    <span className="shrink-0 px-1.5 py-[1px] rounded-[4px] text-[12px] text-on-surface-variant bg-surface-container-high">
                       归档
                     </span>
                   ) : null}
@@ -470,7 +470,7 @@ export function ArtifactExplorer({
                   {r.kind === "artifact" ? (
                     <>
                       {showTypeLabels ? (
-                        <span className="shrink-0 px-1.5 py-[1px] rounded-full text-[12px] text-secondary bg-secondary/10">
+                        <span className="shrink-0 px-1.5 py-[1px] rounded-[4px] text-[12px] text-secondary bg-secondary/10">
                           {typeLabel(r.artifact_type ?? m?.type ?? null)}
                         </span>
                       ) : null}
@@ -488,7 +488,7 @@ export function ArtifactExplorer({
         {pageCount > 1 ? (
           <div className="flex items-center gap-2.5 pt-3.5">
             <button
-              className="text-[12px] px-2.5 py-1 rounded-full bg-surface-container disabled:opacity-40"
+              className="text-[12px] px-2.5 py-1 rounded-md bg-surface-container disabled:opacity-40"
               disabled={current === 0}
               onClick={() => setPage(current - 1)}
             >
@@ -498,7 +498,7 @@ export function ArtifactExplorer({
               第 {current + 1} / {pageCount} 页
             </span>
             <button
-              className="text-[12px] px-2.5 py-1 rounded-full bg-surface-container disabled:opacity-40"
+              className="text-[12px] px-2.5 py-1 rounded-md bg-surface-container disabled:opacity-40"
               disabled={current >= pageCount - 1}
               onClick={() => setPage(current + 1)}
             >

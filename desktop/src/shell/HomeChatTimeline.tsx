@@ -267,7 +267,7 @@ export function ArtifactLinks({
         <button
           key={link.path}
           type="button"
-          className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-surface-container text-primary text-[11px] hover:bg-surface-container-high transition-colors"
+          className="inline-flex items-center gap-1 px-2 py-0.5 rounded-[4px] bg-surface-container text-primary text-[11px] hover:bg-surface-container-high transition-colors"
           title={link.path}
           onClick={() => {
             setNote(null);

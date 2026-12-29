@@ -1,6 +1,6 @@
 ---
 name: anysearch
-description: OmniDesk 的联网检索薄包装。转发到本机已安装的 AnySearch CLI，用于规范、公开资料与新闻查询；不复制上游脚本，不读取或打印密钥。
+description: OmniDesk 的联网检索薄包装。转发到本机已安装的 AnySearch CLI，用于规范、公开资料与新闻查询；不读取或打印密钥。
 user-invocable: true
 ---
 
@@ -17,18 +17,25 @@ user-invocable: true
 
 ## 三、调用
 
-本 Skill 是薄包装，实体位于本机 Codex 技能目录，不在本仓库内。默认位置：
+本 Skill 是薄包装，实体由设置 → 技能与插件里的「一键安装 AnySearch Skill」装到本机技能目录。默认位置：
 
 ```
-ANYSEARCH_SKILL_DIR = $HOME/.codex/skills/anysearch
+~/.codex/skills/anysearch
 ```
 
-需要改位置时，由运行环境提供 `ANYSEARCH_SKILL_DIR`，指向含 `scripts/anysearch_cli.py` 的目录。
+安装器会生成 `runtime.conf`，里面给出当前平台可直接执行的 `Command`（指向本机 Node.js 与已安装的 CLI）。先读这个文件（也可用 `ANYSEARCH_SKILL_DIR` 指向的目录），把 `Command:` 那一行当作命令头，再追加子命令和参数：
 
 ```bash
-python3 "${ANYSEARCH_SKILL_DIR:-$HOME/.codex/skills/anysearch}/scripts/anysearch_cli.py" search "查询词" --max_results 5
-python3 "$ANYSEARCH_SKILL_DIR/scripts/anysearch_cli.py" extract "https://example.com/page"
+# runtime.conf 示例（macOS/Linux）
+Command: "/opt/homebrew/bin/node" "/Users/you/.codex/skills/anysearch/scripts/anysearch_cli.js"
+# 使用时：在命令头后追加参数
+... search "查询词" --max_results 5
+... extract "https://example.com/page"
 ```
+
+Windows 对话里用 PowerShell 执行同一条 `Command`（以 `& "...node.exe" "...anysearch_cli.js"` 开头），再追加相同参数。
+
+没有 `runtime.conf` 时，按平台回退：Windows 用 `node "%USERPROFILE%\.codex\skills\anysearch\scripts\anysearch_cli.js"`；macOS/Linux 用 `python3 "$HOME/.codex/skills/anysearch/scripts/anysearch_cli.py"` 或 `node "$HOME/.codex/skills/anysearch/scripts/anysearch_cli.js"`。
 
 参数以 CLI 实际返回为准；不要编造 `--format` 之类不存在的参数。参数报错时先跑该子命令的 `--help`。
 
@@ -46,10 +53,10 @@ python3 "$ANYSEARCH_SKILL_DIR/scripts/anysearch_cli.py" extract "https://example
 
 ## 六、不可用时
 
-OmniDesk 引擎环境默认没有本机 Codex 技能目录，也没有 `ANYSEARCH_SKILL_DIR` 变量——找不到 `scripts/anysearch_cli.py` 属于预期，不是故障。此时不要按参数报错指引反复重试，也不要搜索安装路径；直接改用可用的联网手段（web_fetch 直连权威来源等），并在结果里如实标注实际使用的渠道与来源限制。
+OmniDesk 引擎环境可能尚未安装本机 AnySearch Skill——找不到 `scripts/anysearch_cli.js` / `anysearch_cli.py` 时，不要反复重试，也不要搜索安装路径或自行下载安装；直接改用可用的联网手段（web_fetch 直连权威来源等），在结果里如实标注实际使用的渠道与来源限制，并提示用户到 设置 → 技能与插件 点击「一键安装 AnySearch Skill」。
 
 目录或 CLI 不存在时，明确回报「AnySearch 未安装或路径不可用」，不尝试安装、下载或改写上游技能包，也不凭空返回检索结果。
 
 ## 七、依赖
 
-脚本需要 Python 的 `requests`（证书链由 `certifi` 提供）。发布包已在 `runtime/python-vendor` 内置，宿主会把该目录加入 `PYTHONPATH`，无需用户 pip；只有开发态缺内置目录时才在引擎所用 Python 中安装。
+Node.js CLI 零外部依赖；Python CLI 需要 `requests`（证书链由 `certifi` 提供）。发布包已在 `runtime/python-vendor` 内置，宿主会把该目录加入 `PYTHONPATH`，无需用户 pip；只有开发态缺内置目录时才在引擎所用 Python 中安装。

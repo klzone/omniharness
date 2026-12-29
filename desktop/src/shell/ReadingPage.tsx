@@ -2796,7 +2796,7 @@ export function ReadingPage() {
                 >
                   <Icon name="note" className="h-3.5 w-3.5" />
                   {book.annotations.length > 0 ? (
-                    <span className="absolute -right-1 -top-1 min-w-[15px] rounded-full bg-primary px-1 text-center text-[9px] leading-[15px] text-on-primary">
+                    <span className="absolute -right-1 -top-1 min-w-[15px] rounded-[4px] bg-primary px-1 text-center text-[9px] leading-[15px] text-on-primary">
                       {book.annotations.length > 99 ? "99+" : book.annotations.length}
                     </span>
                   ) : null}

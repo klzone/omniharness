@@ -210,7 +210,7 @@ export function NotificationCenter({ onNavigate }: { onNavigate: (scene: Scene) 
       <button
         type="button"
         onClick={() => setOpen((value) => !value)}
-        className="neu-icon-btn relative w-8 h-8 rounded-full text-on-surface-variant hover:text-on-surface flex items-center justify-center"
+        className="neu-icon-btn relative w-8 h-8 rounded-[8px] text-on-surface-variant hover:text-on-surface flex items-center justify-center"
         data-hover-hint={count > 0 ? `通知与待办：${count} 项` : "通知与待办"}
         aria-label={count > 0 ? `通知与待办，${count} 项需要处理` : "通知与待办"}
         aria-expanded={open}
@@ -219,7 +219,7 @@ export function NotificationCenter({ onNavigate }: { onNavigate: (scene: Scene) 
         <Icon name="bell" className="w-[19px] h-[19px]" />
         {count > 0 ? (
           <span
-            className="absolute -right-0.5 -top-0.5 min-w-[15px] rounded-full bg-primary px-1 text-center text-[9px] leading-[15px] text-on-primary"
+            className="absolute -right-0.5 -top-0.5 min-w-[15px] rounded-[4px] bg-primary px-1 text-center text-[9px] leading-[15px] text-on-primary"
             data-testid="topnav-notification-count"
           >
             {count > 99 ? "99+" : count}
@@ -253,7 +253,7 @@ export function NotificationCenter({ onNavigate }: { onNavigate: (scene: Scene) 
                     if (item.kind === "habits") openHabitWorkspace();
                     else onNavigate(item.scene);
                   }}
-                  className="flex w-full items-start gap-2 rounded-xl px-2 py-2 text-left hover:bg-surface-container-low"
+                  className="flex w-full items-start gap-2 rounded-md px-2 py-2 text-left hover:bg-surface-container-low"
                   data-testid="topnav-notification-item"
                   data-kind={item.kind}
                 >

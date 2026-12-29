@@ -283,10 +283,10 @@ export function KnowledgeGovernance({
               if (manual[0]) setSelectedKey(manual[0].id);
               manualQueueRef.current?.scrollIntoView({ behavior: "smooth", block: "nearest" });
             }}
-            className="flex items-center gap-2.5 rounded-xl bg-[color:var(--od-neu-surface)] px-3 py-2.5 text-left shadow-[var(--od-neu-raise-1)] transition-colors hover:bg-[color:var(--od-neu-sunken)]/70"
+            className="flex items-center gap-2.5 rounded-lg bg-[color:var(--od-neu-surface)] px-3 py-2.5 text-left shadow-[var(--od-neu-raise-1)] transition-colors hover:bg-[color:var(--od-neu-sunken)]/70"
             data-testid="governance-count-manual-card"
           >
-            <span className="flex h-7 min-w-7 items-center justify-center rounded-full bg-amber-100 px-2 mono text-[11px] font-semibold text-amber-800" data-testid="governance-count-manual">
+            <span className="flex h-7 min-w-7 items-center justify-center rounded-[6px] bg-amber-100 px-2 mono text-[11px] font-semibold text-amber-800" data-testid="governance-count-manual">
               {manual.length}
             </span>
             <span className="min-w-0">
@@ -300,7 +300,7 @@ export function KnowledgeGovernance({
               setViewableOpen(true);
               viewableRef.current?.scrollIntoView({ behavior: "smooth", block: "nearest" });
             }}
-            className="flex items-center gap-2.5 rounded-xl bg-[color:var(--od-neu-surface)] px-3 py-2.5 text-left shadow-[var(--od-neu-raise-1)] transition-colors hover:bg-[color:var(--od-neu-sunken)]/70"
+            className="flex items-center gap-2.5 rounded-lg bg-[color:var(--od-neu-surface)] px-3 py-2.5 text-left shadow-[var(--od-neu-raise-1)] transition-colors hover:bg-[color:var(--od-neu-sunken)]/70"
             data-testid="governance-count-viewable-card"
           >
             <span className="mono text-[13px] text-[color:var(--od-neu-ink-3)]" data-testid="governance-count-viewable">
@@ -317,7 +317,7 @@ export function KnowledgeGovernance({
               setAutoOpen(true);
               autoRef.current?.scrollIntoView({ behavior: "smooth", block: "nearest" });
             }}
-            className="flex items-center gap-2.5 rounded-xl bg-[color:var(--od-neu-surface)] px-3 py-2.5 text-left shadow-[var(--od-neu-raise-1)] transition-colors hover:bg-[color:var(--od-neu-sunken)]/70"
+            className="flex items-center gap-2.5 rounded-lg bg-[color:var(--od-neu-surface)] px-3 py-2.5 text-left shadow-[var(--od-neu-raise-1)] transition-colors hover:bg-[color:var(--od-neu-sunken)]/70"
             data-testid="governance-count-auto-card"
           >
             <span className="mono text-[13px] text-[color:var(--od-neu-ink-3)]" data-testid="governance-count-auto">
@@ -332,7 +332,7 @@ export function KnowledgeGovernance({
       </header>
 
       {batchCandidates.length > 0 ? (
-        <div className="mt-2 flex flex-wrap items-center gap-2 rounded-xl bg-[color:var(--od-neu-surface)] px-3 py-2 shadow-[var(--od-neu-raise-1)]" data-testid="governance-batch-bar">
+        <div className="mt-2 flex flex-wrap items-center gap-2 rounded-lg bg-[color:var(--od-neu-surface)] px-3 py-2 shadow-[var(--od-neu-raise-1)]" data-testid="governance-batch-bar">
           <span className="text-[10.5px] text-[color:var(--od-neu-ink-2)]">
             已选非严重整合项 <span className="mono text-primary">{batchSelected.length}</span> / {batchCandidates.length}
           </span>
@@ -359,7 +359,7 @@ export function KnowledgeGovernance({
       ) : null}
 
       <div className="mt-2.5 grid gap-2.5 lg:h-[min(62vh,560px)] lg:grid-cols-[minmax(280px,360px)_minmax(0,1fr)]">
-        <aside ref={manualQueueRef} className="flex min-h-0 flex-col overflow-hidden rounded-[20px] bg-[color:var(--od-neu-surface)] shadow-[var(--od-neu-raise-1)]" data-testid="governance-manual-queue">
+        <aside ref={manualQueueRef} className="flex min-h-0 flex-col overflow-hidden rounded-lg bg-[color:var(--od-neu-surface)] shadow-[var(--od-neu-raise-1)]" data-testid="governance-manual-queue">
           <div className="flex items-baseline gap-2 border-b border-[color:var(--od-neu-line)] px-3.5 py-2.5">
             <h3 className="text-[12px] font-semibold text-[color:var(--od-neu-ink)]">必须人工</h3>
             <span className="mono text-[9.5px] text-[color:var(--od-neu-ink-3)]">严重 → 冲突 → 失败 → 常规</span>
@@ -436,7 +436,7 @@ export function KnowledgeGovernance({
           )}
         </aside>
 
-        <div ref={detailRef} className="flex min-h-0 flex-col overflow-hidden rounded-[20px] bg-[color:var(--od-neu-surface)] shadow-[var(--od-neu-raise-1)]" data-testid="governance-detail">
+        <div ref={detailRef} className="flex min-h-0 flex-col overflow-hidden rounded-lg bg-[color:var(--od-neu-surface)] shadow-[var(--od-neu-raise-1)]" data-testid="governance-detail">
           {selected ? (
             <>
               <div className="flex-none border-b border-[color:var(--od-neu-line)] px-4 py-3">
@@ -473,7 +473,7 @@ export function KnowledgeGovernance({
                     {operations.length === 0 ? (
                       <p className="text-[11px] text-[color:var(--od-neu-ink-3)]">审核摘要里没有可展示的操作。</p>
                     ) : (
-                      <div className="overflow-x-auto rounded-xl bg-[color:var(--od-neu-sunken)] p-1.5">
+                      <div className="overflow-x-auto rounded-lg bg-[color:var(--od-neu-sunken)] p-1.5">
                         <table className="w-full min-w-[680px] border-collapse text-left" data-testid="governance-op-table">
                           <thead>
                             <tr className="mono text-[9px] text-[color:var(--od-neu-ink-3)]">
@@ -537,7 +537,7 @@ export function KnowledgeGovernance({
                       <p className="mb-2 text-[11px] text-error">解析失败：{selectedReview.parse_error}</p>
                     ) : null}
                     {selectedReview.rejected_cards.length > 0 || selectedReview.warnings.length > 0 ? (
-                      <div className="mb-3 rounded-xl bg-amber-50 px-3 py-2 text-[10.5px] leading-relaxed text-amber-900">
+                      <div className="mb-3 rounded-md bg-amber-50 px-3 py-2 text-[10.5px] leading-relaxed text-amber-900">
                         {selectedReview.rejected_cards.length > 0 ? (
                           <p>已跳过 {selectedReview.rejected_cards.length} 张未通过宿主校验的卡片（不落盘）。</p>
                         ) : null}
@@ -550,7 +550,7 @@ export function KnowledgeGovernance({
                       </div>
                     ) : null}
                     {selectedReview.cards.map((card) => (
-                      <div key={card.relative_path} className="mb-3 rounded-xl bg-white/85 px-3.5 py-3 shadow-[0_8px_20px_-18px_rgba(15,23,42,0.35)]">
+                      <div key={card.relative_path} className="mb-3 rounded-lg bg-white/85 px-3.5 py-3 shadow-[0_8px_20px_-18px_rgba(15,23,42,0.35)]">
                         <p className="text-[12px] font-semibold text-[color:var(--od-neu-ink)]">{card.title}</p>
                         <p className="mono text-[9.5px] text-[color:var(--od-neu-ink-3)] break-all">{card.relative_path}</p>
                         <pre className="mt-1.5 max-h-56 overflow-y-auto whitespace-pre-wrap break-words mono text-[10.5px] leading-relaxed text-[color:var(--od-neu-ink-2)]">
@@ -572,12 +572,12 @@ export function KnowledgeGovernance({
                 {selectedConflict ? (
                   <div className="space-y-2" data-testid="governance-conflict-detail">
                     {selectedConflict.left ? (
-                      <div className="rounded-xl border-l-2 border-primary/60 bg-white/85 px-3 py-2.5 text-[11px] text-[color:var(--od-neu-ink-2)] break-all">
+                      <div className="rounded-lg border-l-2 border-primary/60 bg-white/85 px-3 py-2.5 text-[11px] text-[color:var(--od-neu-ink-2)] break-all">
                         来源 A：{selectedConflict.left}
                       </div>
                     ) : null}
                     {selectedConflict.right ? (
-                      <div className="rounded-xl border-l-2 border-error/50 bg-white/85 px-3 py-2.5 text-[11px] text-[color:var(--od-neu-ink-2)] break-all">
+                      <div className="rounded-lg border-l-2 border-error/50 bg-white/85 px-3 py-2.5 text-[11px] text-[color:var(--od-neu-ink-2)] break-all">
                         来源 B：{selectedConflict.right}
                       </div>
                     ) : null}
@@ -601,7 +601,7 @@ export function KnowledgeGovernance({
                       {batchDetailOpen ? "收起批次" : "查看批次"}
                     </button>
                     {batchDetailOpen && selectedFailureBatch ? (
-                      <div className="overflow-x-auto rounded-xl bg-[color:var(--od-neu-sunken)] p-1.5" data-testid="governance-batch-detail">
+                      <div className="overflow-x-auto rounded-lg bg-[color:var(--od-neu-sunken)] p-1.5" data-testid="governance-batch-detail">
                         <table className="w-full min-w-[520px] border-collapse text-left">
                           <thead>
                             <tr className="mono text-[9px] text-[color:var(--od-neu-ink-3)]">
@@ -718,7 +718,7 @@ export function KnowledgeGovernance({
         </div>
       </div>
 
-      <section ref={viewableRef} className="mt-2.5 rounded-[20px] bg-[color:var(--od-neu-surface)] shadow-[var(--od-neu-raise-1)]" data-testid="governance-viewable">
+      <section ref={viewableRef} className="mt-2.5 rounded-lg bg-[color:var(--od-neu-surface)] shadow-[var(--od-neu-raise-1)]" data-testid="governance-viewable">
         <button
           type="button"
           className="flex w-full items-center gap-2 px-3.5 py-2.5 text-left"
@@ -774,7 +774,7 @@ export function KnowledgeGovernance({
         ) : null}
       </section>
 
-      <section ref={autoRef} className="mt-2 rounded-[20px] bg-[color:var(--od-neu-surface)] shadow-[var(--od-neu-raise-1)]" data-testid="governance-auto">
+      <section ref={autoRef} className="mt-2 rounded-lg bg-[color:var(--od-neu-surface)] shadow-[var(--od-neu-raise-1)]" data-testid="governance-auto">
         <button
           type="button"
           className="flex w-full items-center gap-2 px-3.5 py-2.5 text-left"

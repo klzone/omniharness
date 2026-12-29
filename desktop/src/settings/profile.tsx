@@ -1,6 +1,8 @@
 // 设置子页：技能与插件（从原 profile.tsx 精简，只保留场景 Skill 绑定、自定义 Skill 目录与插件开关；
 // 场景声明 YAML 与 Profile 资产巡检已下沉至「高级与诊断」页）。
 
+import { useState } from "react";
+import { openExternalUrl, shell } from "../api";
 import {
   sceneLabel,
   BINDING_SCENES,
@@ -13,6 +15,36 @@ import {
 import type { SettingsPageState } from "./pagesProps";
 
 export function ProfilePage({ s }: { s: SettingsPageState }) {
+  const [anysearchBusy, setAnysearchBusy] = useState(false);
+  const [anysearchNote, setAnysearchNote] = useState<string | null>(null);
+  const [anysearchError, setAnysearchError] = useState<string | null>(null);
+
+  async function installAnysearch() {
+    setAnysearchBusy(true);
+    setAnysearchNote(null);
+    setAnysearchError(null);
+    try {
+      const receipt = await shell.capabilityInstallAnysearch();
+      setAnysearchNote(receipt.note);
+      await refreshCaps();
+    } catch (e) {
+      setAnysearchError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setAnysearchBusy(false);
+    }
+  }
+
+  async function openAnysearchReleases() {
+    try {
+      await openExternalUrl(
+        caps?.anysearch.releases_url ??
+          "https://github.com/anysearch-ai/anysearch-skill/releases",
+      );
+    } catch (e) {
+      setAnysearchError(e instanceof Error ? e.message : String(e));
+    }
+  }
+
   const {
     declStandard,
     rules,
@@ -186,6 +218,60 @@ export function ProfilePage({ s }: { s: SettingsPageState }) {
         <p className="hint">
           Skill 可直接编辑，插件开关修改后<strong>重启应用</strong>生效。
         </p>
+        <div className="status-card" data-testid="anysearch-install">
+          <div className="status-row">
+            <span className="k">AnySearch 联网检索</span>
+            <span className="v" data-testid="anysearch-status">
+              {caps
+                ? caps.anysearch.installed
+                  ? `已安装${caps.anysearch.version ? ` · v${caps.anysearch.version}` : ""}`
+                  : "未安装"
+                : capsError
+                  ? "读取失败"
+                  : "读取中…"}
+            </span>
+          </div>
+          {caps?.anysearch.installed && caps.anysearch.path ? (
+            <div className="status-row">
+              <span className="k">安装位置</span>
+              <span className="v mono">{caps.anysearch.path}</span>
+            </div>
+          ) : null}
+          <div className="actions">
+            <button
+              type="button"
+              className="primary"
+              onClick={() => void installAnysearch()}
+              disabled={anysearchBusy}
+              data-testid="anysearch-install-button"
+              data-hover-hint="从 GitHub 固定版本 v2.1.0 下载 AnySearch Skill 到本机技能目录，保留已有 .env"
+            >
+              {anysearchBusy
+                ? "安装中…"
+                : caps?.anysearch.installed
+                  ? "重新安装"
+                  : "一键安装 AnySearch Skill"}
+            </button>
+            <button
+              type="button"
+              className="ghost"
+              onClick={() => void openAnysearchReleases()}
+              data-testid="anysearch-releases-link"
+            >
+              打开项目页
+            </button>
+          </div>
+          {anysearchError ? (
+            <div className="alert" role="alert" data-testid="anysearch-error">
+              {anysearchError}
+            </div>
+          ) : null}
+          {anysearchNote ? (
+            <p className="hint" role="status" data-testid="anysearch-note">
+              {anysearchNote}
+            </p>
+          ) : null}
+        </div>
         {capsError ? <div className="alert">能力清单：{capsError}</div> : null}
         {capsNote ? <p className="hint">{capsNote}</p> : null}
         {caps?.notes.length ? <div className="alert">{caps.notes.join("；")}</div> : null}

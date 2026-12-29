@@ -25,9 +25,9 @@ type StatusFilter = "all" | "草稿" | "已确认";
 type ReviewTarget = { period: PeriodReviewPeriod; start: string; end: string };
 
 const CARD =
-  "bg-white/80 border border-white/90 rounded-[20px] shadow-[0_16px_40px_-12px_rgba(15,23,42,0.04)]";
+  "bg-white/80 border border-white/90 rounded-lg shadow-[0_16px_40px_-12px_rgba(15,23,42,0.04)]";
 const FIELD =
-  "rounded-full border border-outline-variant/50 bg-white px-3 py-1.5 text-[11.5px] text-on-surface-variant focus:outline-none focus:ring-1 focus:ring-primary/30";
+  "rounded-md border border-outline-variant/50 bg-white px-3 py-1.5 text-[11.5px] text-on-surface-variant focus:outline-none focus:ring-1 focus:ring-primary/30";
 
 const PERIOD_FILTERS: Array<{ key: PeriodFilter; label: string }> = [
   { key: "all", label: "全部" },

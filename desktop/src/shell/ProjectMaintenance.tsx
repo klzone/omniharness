@@ -37,7 +37,7 @@ function ProjectStatusChip({ status }: { status: string }) {
         ? "bg-[color:var(--od-neu-sunken)] text-[color:var(--od-neu-ink-3)]"
         : "bg-[color:var(--od-neu-accent-soft)] text-[color:var(--od-neu-accent-ink)]";
   return (
-    <span className={"shrink-0 rounded-full px-2 py-0.5 text-[10px] " + tone} data-project-status={status}>
+    <span className={"shrink-0 rounded-[4px] px-2 py-0.5 text-[10px] " + tone} data-project-status={status}>
       {status}
     </span>
   );
@@ -381,7 +381,7 @@ export function ProjectMaintenance({
   }
 
   return (
-    <aside aria-label="项目维护" data-project-maintenance="" className={"rounded-[18px] px-5 py-4 " + NEU_CARD}>
+    <aside aria-label="项目维护" data-project-maintenance="" className={"rounded-lg px-5 py-4 " + NEU_CARD}>
       <div className="flex items-center gap-2 border-b border-[color:var(--od-neu-line-strong)] pb-3">
         <span className="pj-panel-ic" aria-hidden="true">
           <Icon name="folder" className="h-3.5 w-3.5" />
@@ -394,7 +394,7 @@ export function ProjectMaintenance({
             setNewProjectOpen(true);
             setProjectError(null);
           }}
-          className={"flex items-center gap-1 rounded-full px-2.5 py-1 text-[10.5px] text-[color:var(--od-neu-ink-2)] " + NEU_TILE}
+          className={"flex items-center gap-1 rounded-[6px] px-2.5 py-1 text-[10.5px] text-[color:var(--od-neu-ink-2)] " + NEU_TILE}
           data-project-new=""
           aria-label="新建项目"
           data-hover-hint="新建项目"
@@ -405,7 +405,7 @@ export function ProjectMaintenance({
 
       {loading ? <p className="pt-3 text-[11px] text-[color:var(--od-neu-ink-3)]">正在读取项目…</p> : null}
       {error ? (
-        <p className="mt-3 rounded-xl bg-error-container/70 px-3 py-2 text-[11px] text-on-error-container">
+        <p className="mt-3 rounded-md bg-error-container/70 px-3 py-2 text-[11px] text-on-error-container">
           读取项目失败：{error}
         </p>
       ) : null}
@@ -413,7 +413,7 @@ export function ProjectMaintenance({
         <p
           role="status"
           className={
-            "mt-3 rounded-xl px-3 py-2 text-[11px] leading-relaxed " +
+            "mt-3 rounded-md px-3 py-2 text-[11px] leading-relaxed " +
             (notice.kind === "err"
               ? "bg-error-container/70 text-on-error-container"
               : "bg-[color:var(--od-neu-sunken)] text-[color:var(--od-neu-ink-2)]")
@@ -488,7 +488,7 @@ export function ProjectMaintenance({
 
           {selectedProject ? (
             <div
-              className={"flex min-w-0 items-center gap-2 rounded-xl px-3 py-2.5 " + NEU_INSET}
+              className={"flex min-w-0 items-center gap-2 rounded-md px-3 py-2.5 " + NEU_INSET}
               data-project-summary={selectedProject.project_id}
             >
               <ProjectStatusChip status={selectedProject.status} />
@@ -501,7 +501,7 @@ export function ProjectMaintenance({
               <button
                 type="button"
                 onClick={() => openEditProject(selectedProject)}
-                className={"flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-[color:var(--od-neu-ink-2)] " + NEU_TILE}
+                className={"flex h-7 w-7 shrink-0 items-center justify-center rounded-[8px] text-[color:var(--od-neu-ink-2)] " + NEU_TILE}
                 data-project-edit=""
                 aria-label={"编辑项目 " + selectedProject.name}
                 data-hover-hint="编辑项目"
@@ -514,7 +514,7 @@ export function ProjectMaintenance({
                   setAddTaskOpen(true);
                   setAddTaskError(null);
                 }}
-                className={"flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-[color:var(--od-neu-ink-2)] " + NEU_TILE}
+                className={"flex h-7 w-7 shrink-0 items-center justify-center rounded-[8px] text-[color:var(--od-neu-ink-2)] " + NEU_TILE}
                 data-project-add-task=""
                 aria-label={"添加任务到 " + selectedProject.name}
                 data-hover-hint="添加任务"
@@ -528,7 +528,7 @@ export function ProjectMaintenance({
 
       {overviewLoading ? <p className="pt-3 text-[11px] text-[color:var(--od-neu-ink-3)]">正在读取项目任务…</p> : null}
       {overviewError ? (
-        <p className="mt-3 rounded-xl bg-error-container/70 px-3 py-2 text-[11px] text-on-error-container">
+        <p className="mt-3 rounded-md bg-error-container/70 px-3 py-2 text-[11px] text-on-error-container">
           读取项目任务失败：{overviewError}
         </p>
       ) : null}
@@ -574,7 +574,7 @@ export function ProjectMaintenance({
                         label: projectId ? projectNameOf(projectId) : "",
                       });
                     }}
-                    className={"h-8 max-w-[92px] rounded-full px-2 text-[10px] text-[color:var(--od-neu-ink-2)] " + NEU_INSET}
+                    className={"h-8 max-w-[92px] rounded-md px-2 text-[10px] text-[color:var(--od-neu-ink-2)] " + NEU_INSET}
                   >
                     <option value="">（未挂接）</option>
                     {projects.map((project) => (
@@ -588,7 +588,7 @@ export function ProjectMaintenance({
                     aria-label={"删除任务 " + row.title}
                     data-hover-hint="删除任务"
                     onClick={() => setPending({ kind: "delete", taskId: row.id, title: row.title })}
-                    className={"flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-[color:var(--od-neu-ink-3)] " + NEU_TILE}
+                    className={"flex h-8 w-8 shrink-0 items-center justify-center rounded-[8px] text-[color:var(--od-neu-ink-3)] " + NEU_TILE}
                   >
                     <Icon name="trash" className="h-3.5 w-3.5" />
                   </button>
@@ -602,7 +602,7 @@ export function ProjectMaintenance({
                 type="button"
                 disabled={page <= 1}
                 onClick={() => setPage((value) => Math.max(1, value - 1))}
-                className={"rounded-full px-2.5 py-1 text-[10.5px] text-[color:var(--od-neu-ink-2)] disabled:opacity-40 " + NEU_TILE}
+                className={"rounded-md px-2.5 py-1 text-[10.5px] text-[color:var(--od-neu-ink-2)] disabled:opacity-40 " + NEU_TILE}
                 data-project-page-prev=""
               >
                 上一页
@@ -611,7 +611,7 @@ export function ProjectMaintenance({
                 type="button"
                 disabled={page >= totalPages}
                 onClick={() => setPage((value) => Math.min(totalPages, value + 1))}
-                className={"rounded-full px-2.5 py-1 text-[10.5px] text-[color:var(--od-neu-ink-2)] disabled:opacity-40 " + NEU_TILE}
+                className={"rounded-md px-2.5 py-1 text-[10.5px] text-[color:var(--od-neu-ink-2)] disabled:opacity-40 " + NEU_TILE}
                 data-project-page-next=""
               >
                 下一页
@@ -639,7 +639,7 @@ export function ProjectMaintenance({
                   value={projectName}
                   onChange={(event) => setProjectName(event.target.value)}
                   placeholder="项目名称"
-                  className={"h-9 w-full rounded-full px-3 text-[11.5px] text-[color:var(--od-neu-ink)] " + NEU_INSET}
+                  className={"h-9 w-full rounded-md px-3 text-[11.5px] text-[color:var(--od-neu-ink)] " + NEU_INSET}
                   data-project-name=""
                 />
               </label>
@@ -650,7 +650,7 @@ export function ProjectMaintenance({
                   onChange={(event) => setProjectGoal(event.target.value)}
                   placeholder="这个项目要达成什么（可选）"
                   rows={3}
-                  className={"w-full resize-none rounded-xl px-3 py-2 text-[11.5px] text-[color:var(--od-neu-ink)] " + NEU_INSET}
+                  className={"w-full resize-none rounded-md px-3 py-2 text-[11.5px] text-[color:var(--od-neu-ink)] " + NEU_INSET}
                 />
               </label>
               <div className="grid grid-cols-2 gap-3">
@@ -660,7 +660,7 @@ export function ProjectMaintenance({
                     type="date"
                     value={projectStart}
                     onChange={(event) => setProjectStart(event.target.value)}
-                    className={"h-9 w-full rounded-full px-3 text-[11.5px] text-[color:var(--od-neu-ink)] " + NEU_INSET}
+                    className={"h-9 w-full rounded-md px-3 text-[11.5px] text-[color:var(--od-neu-ink)] " + NEU_INSET}
                   />
                 </label>
                 <label className="block">
@@ -669,7 +669,7 @@ export function ProjectMaintenance({
                     type="date"
                     value={projectEnd}
                     onChange={(event) => setProjectEnd(event.target.value)}
-                    className={"h-9 w-full rounded-full px-3 text-[11.5px] text-[color:var(--od-neu-ink)] " + NEU_INSET}
+                    className={"h-9 w-full rounded-md px-3 text-[11.5px] text-[color:var(--od-neu-ink)] " + NEU_INSET}
                   />
                 </label>
               </div>
@@ -678,7 +678,7 @@ export function ProjectMaintenance({
                 <select
                   value={projectStatus}
                   onChange={(event) => setProjectStatus(event.target.value as ProjectStatus)}
-                  className={"h-9 w-full rounded-full px-3 text-[11.5px] text-[color:var(--od-neu-ink)] " + NEU_INSET}
+                  className={"h-9 w-full rounded-md px-3 text-[11.5px] text-[color:var(--od-neu-ink)] " + NEU_INSET}
                 >
                   {STATUSES.map((status) => (
                     <option key={status} value={status}>
@@ -688,14 +688,14 @@ export function ProjectMaintenance({
                 </select>
               </label>
               {projectError ? (
-                <p className="rounded-xl bg-error-container/70 px-3 py-2 text-[11px] text-on-error-container">{projectError}</p>
+                <p className="rounded-md bg-error-container/70 px-3 py-2 text-[11px] text-on-error-container">{projectError}</p>
               ) : null}
             </div>
             <div className="mt-4 flex justify-end gap-2">
               <button
                 type="button"
                 onClick={() => setNewProjectOpen(false)}
-                className={"rounded-full px-4 py-2 text-[11.5px] text-[color:var(--od-neu-ink-2)] " + NEU_TILE}
+                className={"rounded-md px-4 py-2 text-[11.5px] text-[color:var(--od-neu-ink-2)] " + NEU_TILE}
               >
                 取消
               </button>
@@ -703,7 +703,7 @@ export function ProjectMaintenance({
                 type="button"
                 disabled={busy}
                 onClick={() => void createProject()}
-                className="rounded-full bg-[color:var(--od-neu-accent)] px-5 py-2 text-[11.5px] font-medium text-white shadow-[var(--od-neu-raise-1)] disabled:opacity-50"
+                className="rounded-md bg-[color:var(--od-neu-accent)] px-5 py-2 text-[11.5px] font-medium text-white shadow-[var(--od-neu-raise-1)] disabled:opacity-50"
               >
                 {busy ? "创建中…" : "创建项目"}
               </button>
@@ -729,7 +729,7 @@ export function ProjectMaintenance({
                 <input
                   value={editName}
                   onChange={(event) => setEditName(event.target.value)}
-                  className={"h-9 w-full rounded-full px-3 text-[11.5px] text-[color:var(--od-neu-ink)] " + NEU_INSET}
+                  className={"h-9 w-full rounded-md px-3 text-[11.5px] text-[color:var(--od-neu-ink)] " + NEU_INSET}
                   data-project-edit-name=""
                 />
               </label>
@@ -739,7 +739,7 @@ export function ProjectMaintenance({
                   value={editGoal}
                   onChange={(event) => setEditGoal(event.target.value)}
                   rows={3}
-                  className={"w-full resize-none rounded-xl px-3 py-2 text-[11.5px] text-[color:var(--od-neu-ink)] " + NEU_INSET}
+                  className={"w-full resize-none rounded-md px-3 py-2 text-[11.5px] text-[color:var(--od-neu-ink)] " + NEU_INSET}
                 />
               </label>
               <div className="grid grid-cols-2 gap-3">
@@ -749,7 +749,7 @@ export function ProjectMaintenance({
                     type="date"
                     value={editStart}
                     onChange={(event) => setEditStart(event.target.value)}
-                    className={"h-9 w-full rounded-full px-3 text-[11.5px] text-[color:var(--od-neu-ink)] " + NEU_INSET}
+                    className={"h-9 w-full rounded-md px-3 text-[11.5px] text-[color:var(--od-neu-ink)] " + NEU_INSET}
                   />
                 </label>
                 <label className="block">
@@ -758,7 +758,7 @@ export function ProjectMaintenance({
                     type="date"
                     value={editEnd}
                     onChange={(event) => setEditEnd(event.target.value)}
-                    className={"h-9 w-full rounded-full px-3 text-[11.5px] text-[color:var(--od-neu-ink)] " + NEU_INSET}
+                    className={"h-9 w-full rounded-md px-3 text-[11.5px] text-[color:var(--od-neu-ink)] " + NEU_INSET}
                   />
                 </label>
               </div>
@@ -767,7 +767,7 @@ export function ProjectMaintenance({
                 <select
                   value={editStatus}
                   onChange={(event) => setEditStatus(event.target.value as ProjectStatus)}
-                  className={"h-9 w-full rounded-full px-3 text-[11.5px] text-[color:var(--od-neu-ink)] " + NEU_INSET}
+                  className={"h-9 w-full rounded-md px-3 text-[11.5px] text-[color:var(--od-neu-ink)] " + NEU_INSET}
                 >
                   {STATUSES.map((status) => (
                     <option key={status} value={status}>
@@ -777,14 +777,14 @@ export function ProjectMaintenance({
                 </select>
               </label>
               {editError ? (
-                <p className="rounded-xl bg-error-container/70 px-3 py-2 text-[11px] text-on-error-container">{editError}</p>
+                <p className="rounded-md bg-error-container/70 px-3 py-2 text-[11px] text-on-error-container">{editError}</p>
               ) : null}
             </div>
             <div className="mt-4 flex justify-end gap-2">
               <button
                 type="button"
                 onClick={() => setEditProjectOpen(false)}
-                className={"rounded-full px-4 py-2 text-[11.5px] text-[color:var(--od-neu-ink-2)] " + NEU_TILE}
+                className={"rounded-md px-4 py-2 text-[11.5px] text-[color:var(--od-neu-ink-2)] " + NEU_TILE}
               >
                 取消
               </button>
@@ -792,7 +792,7 @@ export function ProjectMaintenance({
                 type="button"
                 disabled={busy}
                 onClick={() => void saveProject()}
-                className="rounded-full bg-[color:var(--od-neu-accent)] px-5 py-2 text-[11.5px] font-medium text-white shadow-[var(--od-neu-raise-1)] disabled:opacity-50"
+                className="rounded-md bg-[color:var(--od-neu-accent)] px-5 py-2 text-[11.5px] font-medium text-white shadow-[var(--od-neu-raise-1)] disabled:opacity-50"
                 data-project-edit-save=""
               >
                 {busy ? "保存中…" : "保存修改"}
@@ -820,7 +820,7 @@ export function ProjectMaintenance({
                   type="button"
                   onClick={() => setAddMode(mode)}
                   className={
-                    "rounded-full px-3 py-1.5 text-[11px] " +
+                    "rounded-md px-3 py-1.5 text-[11px] " +
                     (addMode === mode
                       ? "bg-[color:var(--od-neu-accent-soft)] font-medium text-[color:var(--od-neu-accent-ink)]"
                       : NEU_TILE + " text-[color:var(--od-neu-ink-2)]")
@@ -839,7 +839,7 @@ export function ProjectMaintenance({
                     value={existingTaskId}
                     onChange={(event) => setExistingTaskId(event.target.value)}
                     aria-label="选择现有任务"
-                    className={"h-9 w-full rounded-full px-3 text-[11.5px] text-[color:var(--od-neu-ink)] " + NEU_INSET}
+                    className={"h-9 w-full rounded-md px-3 text-[11.5px] text-[color:var(--od-neu-ink)] " + NEU_INSET}
                     data-project-existing-task=""
                   >
                     <option value="">选择任务</option>
@@ -856,7 +856,7 @@ export function ProjectMaintenance({
                     value={newTaskTitle}
                     onChange={(event) => setNewTaskTitle(event.target.value)}
                     placeholder="任务标题"
-                    className={"h-9 w-full rounded-full px-3 text-[11.5px] text-[color:var(--od-neu-ink)] " + NEU_INSET}
+                    className={"h-9 w-full rounded-md px-3 text-[11.5px] text-[color:var(--od-neu-ink)] " + NEU_INSET}
                     data-project-task-title=""
                   />
                   <input
@@ -864,19 +864,19 @@ export function ProjectMaintenance({
                     value={newTaskDue}
                     onChange={(event) => setNewTaskDue(event.target.value)}
                     aria-label="任务截止日期"
-                    className={"h-9 w-full rounded-full px-3 text-[11.5px] text-[color:var(--od-neu-ink)] " + NEU_INSET}
+                    className={"h-9 w-full rounded-md px-3 text-[11.5px] text-[color:var(--od-neu-ink)] " + NEU_INSET}
                   />
                 </>
               )}
               {addTaskError ? (
-                <p className="rounded-xl bg-error-container/70 px-3 py-2 text-[11px] text-on-error-container">{addTaskError}</p>
+                <p className="rounded-md bg-error-container/70 px-3 py-2 text-[11px] text-on-error-container">{addTaskError}</p>
               ) : null}
             </div>
             <div className="mt-4 flex justify-end gap-2">
               <button
                 type="button"
                 onClick={() => setAddTaskOpen(false)}
-                className={"rounded-full px-4 py-2 text-[11.5px] text-[color:var(--od-neu-ink-2)] " + NEU_TILE}
+                className={"rounded-md px-4 py-2 text-[11.5px] text-[color:var(--od-neu-ink-2)] " + NEU_TILE}
               >
                 取消
               </button>
@@ -884,7 +884,7 @@ export function ProjectMaintenance({
                 type="button"
                 disabled={busy}
                 onClick={() => void addTask()}
-                className="rounded-full bg-[color:var(--od-neu-accent)] px-5 py-2 text-[11.5px] font-medium text-white shadow-[var(--od-neu-raise-1)] disabled:opacity-50"
+                className="rounded-md bg-[color:var(--od-neu-accent)] px-5 py-2 text-[11.5px] font-medium text-white shadow-[var(--od-neu-raise-1)] disabled:opacity-50"
               >
                 {busy ? "提交中…" : addMode === "existing" ? "挂接任务" : "创建并挂接"}
               </button>

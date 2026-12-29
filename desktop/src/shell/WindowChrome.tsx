@@ -86,7 +86,7 @@ function Glyph({ children }: { children: ReactNode }) {
 export function WindowControls() {
   const maximized = useMaximized();
   const base =
-    "neu-window-btn w-7 h-7 rounded-full flex items-center justify-center text-on-surface-variant";
+    "neu-window-btn w-7 h-7 rounded-[8px] flex items-center justify-center text-on-surface-variant";
 
   return (
     <div

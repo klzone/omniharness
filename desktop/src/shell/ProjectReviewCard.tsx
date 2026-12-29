@@ -331,7 +331,7 @@ export function ProjectReviewCard({
 
   return (
     <>
-    <aside aria-label="项目复盘" data-project-review-card="" className={"rounded-[18px] px-5 py-4 " + CARD}>
+    <aside aria-label="项目复盘" data-project-review-card="" className={"rounded-lg px-5 py-4 " + CARD}>
       <div className="flex items-center gap-2 border-b border-[color:var(--od-neu-line-strong)] pb-3">
         <span className="pj-panel-ic" aria-hidden="true">
           <Icon name="book" className="h-3.5 w-3.5" />
@@ -342,7 +342,7 @@ export function ProjectReviewCard({
             <button
               type="button"
               onClick={() => setReviewOpen(true)}
-              className={"rounded-full px-2.5 py-1 text-[10px] text-[color:var(--od-neu-ink-2)] " + TILE}
+              className={"rounded-[6px] px-2.5 py-1 text-[10px] text-[color:var(--od-neu-ink-2)] " + TILE}
               data-project-review-open=""
             >
               查看
@@ -350,7 +350,7 @@ export function ProjectReviewCard({
           ) : null}
           {review?.status ? (
             <span
-              className="rounded-full bg-[color:var(--od-neu-accent-soft)] px-2 py-0.5 text-[10px] text-[color:var(--od-neu-accent-ink)]"
+              className="rounded-[4px] bg-[color:var(--od-neu-accent-soft)] px-2 py-0.5 text-[10px] text-[color:var(--od-neu-accent-ink)]"
               data-project-review-status={review.status}
             >
               {review.status}
@@ -361,7 +361,7 @@ export function ProjectReviewCard({
 
       {loading ? <p className="pt-3 text-[11px] text-[color:var(--od-neu-ink-3)]">正在读取项目…</p> : null}
       {error ? (
-        <p className="mt-3 rounded-xl bg-error-container/70 px-3 py-2 text-[11px] text-on-error-container">
+        <p className="mt-3 rounded-md bg-error-container/70 px-3 py-2 text-[11px] text-on-error-container">
           读取项目失败：{error}
         </p>
       ) : null}
@@ -439,7 +439,7 @@ export function ProjectReviewCard({
             ) : null}
           </div>
           {!selected ? (
-            <p className="rounded-xl bg-[color:var(--od-neu-sunken)] px-3 py-2 text-[10.5px] leading-relaxed text-[color:var(--od-neu-ink-2)]">
+            <p className="rounded-md bg-[color:var(--od-neu-sunken)] px-3 py-2 text-[10.5px] leading-relaxed text-[color:var(--od-neu-ink-2)]">
               未挂接项目的任务请先在下方「项目」区挂接，再生成复盘。
             </p>
           ) : null}
@@ -461,13 +461,13 @@ export function ProjectReviewCard({
 
       {reviewLoading ? <p className="pt-3 text-[11px] text-[color:var(--od-neu-ink-3)]">正在读取项目复盘…</p> : null}
       {reviewError ? (
-        <p className="mt-3 rounded-xl bg-error-container/70 px-3 py-2 text-[11px] text-on-error-container">
+        <p className="mt-3 rounded-md bg-error-container/70 px-3 py-2 text-[11px] text-on-error-container">
           读取项目复盘失败：{reviewError}
         </p>
       ) : null}
 
       {stage ? (
-        <p className="mt-3 rounded-xl bg-[color:var(--od-neu-sunken)] px-3 py-2 text-[11px] leading-relaxed text-[color:var(--od-neu-ink-2)]" role="status">
+        <p className="mt-3 rounded-md bg-[color:var(--od-neu-sunken)] px-3 py-2 text-[11px] leading-relaxed text-[color:var(--od-neu-ink-2)]" role="status">
           {stage}
         </p>
       ) : null}
@@ -475,7 +475,7 @@ export function ProjectReviewCard({
         <p
           role="status"
           className={
-            "mt-3 rounded-xl px-3 py-2 text-[11px] leading-relaxed " +
+            "mt-3 rounded-md px-3 py-2 text-[11px] leading-relaxed " +
             (notice.kind === "err"
               ? "bg-error-container/70 text-on-error-container"
               : "bg-[color:var(--od-neu-sunken)] text-[color:var(--od-neu-ink-2)]")
@@ -490,7 +490,7 @@ export function ProjectReviewCard({
           type="button"
           disabled={!selected || busy || confirmed}
           onClick={() => void generateReview()}
-          className="inline-flex items-center gap-1.5 rounded-full bg-[color:var(--od-neu-accent)] px-4 py-1.5 text-[11px] font-medium text-white shadow-[var(--od-neu-raise-1)] disabled:opacity-40"
+          className="inline-flex items-center gap-1.5 rounded-md bg-[color:var(--od-neu-accent)] px-4 py-1.5 text-[11px] font-medium text-white shadow-[var(--od-neu-raise-1)] disabled:opacity-40"
           data-project-review-generate=""
         >
           <Icon name="spark" className="h-3 w-3" />
@@ -534,7 +534,7 @@ export function ProjectReviewCard({
             </div>
             {review?.status ? (
               <span
-                className="rounded-full bg-[color:var(--od-neu-accent-soft)] px-2.5 py-0.5 text-[10px] text-[color:var(--od-neu-accent-ink)]"
+                className="rounded-[4px] bg-[color:var(--od-neu-accent-soft)] px-2.5 py-0.5 text-[10px] text-[color:var(--od-neu-accent-ink)]"
                 data-project-review-dialog-status={review.status}
               >
                 {review.status}
@@ -545,7 +545,7 @@ export function ProjectReviewCard({
               aria-label="关闭"
               data-hover-hint="关闭"
               onClick={() => setReviewOpen(false)}
-              className={"flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-[color:var(--od-neu-ink-3)] " + TILE}
+              className={"flex h-8 w-8 shrink-0 items-center justify-center rounded-[8px] text-[color:var(--od-neu-ink-3)] " + TILE}
               data-project-review-close=""
             >
               <Icon name="x" className="h-3.5 w-3.5" />
@@ -555,7 +555,7 @@ export function ProjectReviewCard({
             {reviewLoading ? (
               <p className="text-[11px] text-[color:var(--od-neu-ink-3)]">正在读取项目复盘…</p>
             ) : reviewError ? (
-              <p className="rounded-xl bg-error-container/70 px-3 py-2 text-[11px] text-on-error-container">
+              <p className="rounded-md bg-error-container/70 px-3 py-2 text-[11px] text-on-error-container">
                 读取项目复盘失败：{reviewError}
               </p>
             ) : review?.exists ? (
@@ -569,7 +569,7 @@ export function ProjectReviewCard({
               <p
                 role="status"
                 className={
-                  "mt-4 rounded-xl px-3 py-2 text-[11px] leading-relaxed " +
+                  "mt-4 rounded-md px-3 py-2 text-[11px] leading-relaxed " +
                   (notice.kind === "err"
                     ? "bg-error-container/70 text-on-error-container"
                     : "bg-[color:var(--od-neu-sunken)] text-[color:var(--od-neu-ink-2)]")
@@ -586,7 +586,7 @@ export function ProjectReviewCard({
                   type="button"
                   disabled={busy}
                   onClick={() => void confirmReview()}
-                  className={"rounded-full px-4 py-1.5 text-[11px] text-[color:var(--od-neu-accent-ink)] " + TILE}
+                  className={"rounded-md px-4 py-1.5 text-[11px] text-[color:var(--od-neu-accent-ink)] " + TILE}
                   data-project-review-confirm=""
                 >
                   确认归档
@@ -596,7 +596,7 @@ export function ProjectReviewCard({
                 type="button"
                 disabled={busy}
                 onClick={() => void stageKnowledge()}
-                className={"rounded-full px-4 py-1.5 text-[11px] text-[color:var(--od-neu-ink-2)] " + TILE}
+                className={"rounded-md px-4 py-1.5 text-[11px] text-[color:var(--od-neu-ink-2)] " + TILE}
                 data-project-review-knowledge=""
               >
                 提炼知识卡

@@ -126,6 +126,8 @@ pub struct CapabilityView {
     pub market_installed: bool,
     pub market_enabled: bool,
     pub market_version: Option<String>,
+    /// 本机 AnySearch Skill（`~/.codex/skills/anysearch` 等）的安装状态。
+    pub anysearch: crate::anysearch_skill::AnySearchStatus,
     /// 只读区域读取过程中的问题（例如某个 SKILL.md 读不了），不影响插件区。
     pub notes: Vec<String>,
 }
@@ -591,6 +593,7 @@ pub fn load_with_scope(
     } else {
         None
     };
+    let anysearch = crate::anysearch_skill::status();
     let market_enabled = enabled.iter().any(|n| n == MARKET_PACKAGE);
     Ok(CapabilityView {
         profile_dir: dir.display().to_string(),
@@ -607,6 +610,7 @@ pub fn load_with_scope(
         market_installed,
         market_enabled,
         market_version,
+        anysearch,
         notes,
     })
 }

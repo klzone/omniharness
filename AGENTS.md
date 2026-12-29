@@ -86,6 +86,7 @@
 
 ## 界面工作
 
+- 通用界面设计检查基线见 [docs/brand-and-ui/design-rules.md](docs/brand-and-ui/design-rules.md)。
 - 涉及界面的实现，动工前先用 screenshots-design-inspiration MCP 搜索 2–3 个同类产品布局，并在任务记录里写 2 句以内的借鉴要点。MCP 不可用时如实说明。
 - 避免不必要的次要标签和描述性文字，让布局本身来传达信息。
 

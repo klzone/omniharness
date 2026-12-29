@@ -107,7 +107,7 @@ function EmptyState({
   busy?: boolean;
 }) {
   return (
-    <div className="flex min-h-[180px] flex-col items-center justify-center rounded-xl bg-[color:var(--od-neu-sunken)] px-4 py-8 text-center shadow-[var(--od-neu-inset-1)]">
+    <div className="flex min-h-[180px] flex-col items-center justify-center rounded-lg bg-[color:var(--od-neu-sunken)] px-4 py-8 text-center shadow-[var(--od-neu-inset-1)]">
       <p className="text-[12.5px] font-medium text-[color:var(--od-neu-ink)]">{title}</p>
       <p className="mt-1 max-w-[340px] text-[11px] leading-relaxed text-[color:var(--od-neu-ink-3)]">
         {detail}
@@ -398,7 +398,7 @@ export function KnowledgeExplorer({
       data-testid="knowledge-explorer"
     >
       <aside className="min-h-0 flex flex-col gap-2.5">
-        <section className="rounded-2xl border border-white/90 bg-white/80 p-3 flex min-h-[240px] flex-col xl:flex-1 xl:min-h-0">
+        <section className="rounded-lg border border-white/90 bg-white/80 p-3 flex min-h-[240px] flex-col xl:flex-1 xl:min-h-0">
           <div className="flex items-center gap-1.5">
             <input
               className="min-w-0 flex-1 rounded-md border border-outline-variant/50 bg-white px-2.5 py-1.5 text-[12.5px]"
@@ -571,7 +571,7 @@ export function KnowledgeExplorer({
         </section>
 
         {rawFileList.length + attachments.length > 0 ? (
-          <details className="flex-none rounded-2xl border border-white/90 bg-white/80 p-3">
+          <details className="flex-none rounded-lg border border-white/90 bg-white/80 p-3">
             <summary className="cursor-pointer text-[12px] font-semibold text-on-surface">
               原始资料（raw/ 与附件）{" "}
               <span className="mono text-[10px] text-outline">{rawFileList.length + attachments.length}</span>
@@ -612,7 +612,7 @@ export function KnowledgeExplorer({
       <section className="mx-auto flex min-h-0 w-full max-w-[920px] flex-col gap-2 overflow-y-auto">
         {selectedPath ? (
           <div
-            className="rounded-[20px] border border-white/90 bg-white/85 p-5 shadow-[0_16px_40px_-18px_rgba(15,23,42,0.06)]"
+            className="rounded-lg border border-white/90 bg-white/85 p-5 shadow-[0_16px_40px_-18px_rgba(15,23,42,0.06)]"
             data-testid="explorer-selection-summary"
           >
             <div className="flex flex-wrap items-start justify-between gap-3 border-b border-surface-variant/20 pb-3">
@@ -651,7 +651,7 @@ export function KnowledgeExplorer({
             ) : null}
 
             {selectedSummary ? (
-              <div className="mt-3 rounded-xl bg-surface-container-low px-3.5 py-2.5 text-[12px] leading-relaxed text-on-surface-variant">
+              <div className="mt-3 rounded-lg bg-surface-container-low px-3.5 py-2.5 text-[12px] leading-relaxed text-on-surface-variant">
                 {selectedSummary}
               </div>
             ) : null}
@@ -675,7 +675,7 @@ export function KnowledgeExplorer({
             ) : null}
           </div>
         ) : (
-          <div className="flex min-h-[260px] flex-col items-center justify-center rounded-[20px] border border-white/90 bg-white/80 p-6 text-center shadow-[0_16px_40px_-18px_rgba(15,23,42,0.06)]">
+          <div className="flex min-h-[260px] flex-col items-center justify-center rounded-lg border border-white/90 bg-white/80 p-6 text-center shadow-[0_16px_40px_-18px_rgba(15,23,42,0.06)]">
             <p className="text-[13.5px] font-semibold text-on-surface">从左侧选择卡片查阅</p>
             <p className="mt-1.5 max-w-md text-[11.5px] leading-relaxed text-on-surface-variant">
               日常只需点右上角「+ 贴文字/链接」或「上传文件」把材料塞进来，交给 AI 整理分类；你在首页对话和文案写作时，AI 会自动从这里调阅相关卡片。

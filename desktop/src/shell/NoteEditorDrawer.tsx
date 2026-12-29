@@ -156,7 +156,7 @@ export function NoteEditorDrawer({
             </div>
             {dirty ? (
               <span
-                className="flex-none rounded-full bg-amber-100 px-2 py-0.5 text-[9.5px] text-amber-800"
+                className="flex-none rounded-[4px] bg-amber-100 px-2 py-0.5 text-[9.5px] text-amber-800"
                 role="status"
                 aria-label="未保存草稿"
                 data-testid="vault-unsaved"
@@ -225,7 +225,7 @@ export function NoteEditorDrawer({
             <p className="p-2 text-[11.5px] text-outline">正在读取笔记…</p>
           ) : noteError ? (
             <div
-              className="rounded-xl bg-error-container/50 px-3 py-2.5"
+              className="rounded-md bg-error-container/50 px-3 py-2.5"
               role="alert"
               data-testid="note-editor-drawer-error"
             >
@@ -242,7 +242,7 @@ export function NoteEditorDrawer({
             <div className="space-y-3">
               {historyOpen && historyAvailable ? (
                 <section
-                  className="rounded-xl border border-surface-variant/30 bg-white/70 p-2.5"
+                  className="rounded-lg border border-surface-variant/30 bg-white/70 p-2.5"
                   data-testid="vault-history-panel"
                 >
                   <div className="flex items-center gap-2">
@@ -303,7 +303,7 @@ export function NoteEditorDrawer({
               {mode === "edit" ? (
                 <textarea
                   ref={editorRef}
-                  className="w-full min-h-[320px] resize-none rounded-xl border border-outline-variant/40 bg-surface-container-lowest px-3 py-2.5 mono text-[11.5px] leading-relaxed outline-none focus:border-primary"
+                  className="w-full min-h-[320px] resize-none rounded-md border border-outline-variant/40 bg-surface-container-lowest px-3 py-2.5 mono text-[11.5px] leading-relaxed outline-none focus:border-primary"
                   value={draft}
                   onChange={(event) => onDraftChange(event.target.value)}
                   spellCheck={false}
@@ -334,7 +334,7 @@ export function NoteEditorDrawer({
               )}
 
               <section
-                className="rounded-xl border border-surface-variant/30 bg-white/70 p-2.5"
+                className="rounded-lg border border-surface-variant/30 bg-white/70 p-2.5"
                 data-testid="note-drawer-relations"
               >
                 <div className="flex items-baseline gap-2 border-b border-surface-variant/20 pb-2">

@@ -1056,7 +1056,7 @@ export function KnowledgeVaultPage({
                 <Icon name={item.icon} className="h-3.5 w-3.5" />
                 {item.label}
                 {item.id === "governance" && governanceWork.manual.length > 0 ? (
-                  <span className="rounded-full bg-amber-100 px-1.5 mono text-[9px] text-amber-800">
+                  <span className="rounded-[4px] bg-amber-100 px-1.5 mono text-[9px] text-amber-800">
                     {governanceWork.manual.length}
                   </span>
                 ) : null}
@@ -1076,7 +1076,7 @@ export function KnowledgeVaultPage({
         ) : null}
         {quickDropOpen ? (
           <div
-            className="mt-2 rounded-xl bg-surface-container-low p-3 text-[11.5px] space-y-2 ring-1 ring-outline-variant/40"
+            className="mt-2 rounded-lg bg-surface-container-low p-3 text-[11.5px] space-y-2 ring-1 ring-outline-variant/40"
             data-testid="vault-quick-drop-box"
           >
             <input
@@ -1162,7 +1162,7 @@ export function KnowledgeVaultPage({
           </p>
         ) : null}
         {rawUploadReport ? (
-          <div className="mt-2 rounded-xl bg-surface-container-low px-3 py-2 text-[10.5px] leading-relaxed text-on-surface-variant" data-testid="raw-upload-report">
+          <div className="mt-2 rounded-md bg-surface-container-low px-3 py-2 text-[10.5px] leading-relaxed text-on-surface-variant" data-testid="raw-upload-report">
             <p>
               raw 准入：新增 {rawUploadReport.admitted.length} 份；拒绝 {rawUploadReport.rejected.length} 份；索引
               {rawUploadReport.index_updated ? "已更新" : "未更新"}。
@@ -1212,7 +1212,7 @@ export function KnowledgeVaultPage({
           aria-label="未设置知识库目录：去设置选择目录"
           data-testid="vault-unset-hint"
         >
-          <div className="max-w-lg rounded-2xl bg-white/85 border border-white/90 px-6 py-8 text-center shadow-[0_8px_28px_-12px_rgba(15,23,42,0.12)]">
+          <div className="max-w-lg rounded-lg bg-white/85 border border-white/90 px-6 py-8 text-center shadow-[0_8px_28px_-12px_rgba(15,23,42,0.12)]">
             <p className="text-[14px] font-semibold text-on-surface">还没有选择知识库目录</p>
             <p className="mt-2 text-[12px] leading-relaxed text-on-surface-variant">
               绑定一个本地 Markdown 目录（兼容 Obsidian），用于投递材料、文章与总结，由 AI 自动整理归类并在对话和写作时按需调阅。
@@ -1227,7 +1227,7 @@ export function KnowledgeVaultPage({
         </section>
       ) : status?.configured && status.error ? (
         <section className="flex-1 min-h-0 flex items-center justify-center">
-          <div className="max-w-lg rounded-2xl bg-white/85 border border-white/90 px-6 py-8 text-center shadow-[0_8px_28px_-12px_rgba(15,23,42,0.12)]">
+          <div className="max-w-lg rounded-lg bg-white/85 border border-white/90 px-6 py-8 text-center shadow-[0_8px_28px_-12px_rgba(15,23,42,0.12)]">
             <p className="text-[14px] font-semibold text-on-surface">知识库目录不可用</p>
             <p className="mt-2 text-[12px] leading-relaxed text-error">{status.error}</p>
             <p className="mt-2 text-[11.5px] text-on-surface-variant">
@@ -1241,7 +1241,7 @@ export function KnowledgeVaultPage({
       ) : status?.configured ? (
         graphOpen ? (
           <section className="flex-1 min-h-0 flex flex-col gap-2" data-testid="knowledge-graph-view">
-            <div className="flex items-center gap-2 rounded-xl bg-white/75 px-3 py-2">
+            <div className="flex items-center gap-2 rounded-md bg-white/75 px-3 py-2">
               <p className="text-[11.5px] text-on-surface-variant">知识关联索引图 · 只读</p>
               <button
                 type="button"
@@ -1269,7 +1269,7 @@ export function KnowledgeVaultPage({
           </section>
         ) : hubPage === "governance" ? (
           <div className="flex-1 min-h-0 flex flex-col gap-2.5 overflow-y-auto">
-            <div className="flex flex-wrap items-center gap-2 rounded-xl bg-surface-container-low/80 px-3.5 py-2.5 text-[11px] text-on-surface-variant ring-1 ring-outline-variant/30">
+            <div className="flex flex-wrap items-center gap-2 rounded-md bg-surface-container-low/80 px-3.5 py-2.5 text-[11px] text-on-surface-variant ring-1 ring-outline-variant/30">
               <span className="text-outline">本地仓库（兼容 Obsidian）</span>
               <span className="mono break-all text-on-surface">
                 {status?.root ?? "未设置"}
@@ -1328,7 +1328,7 @@ export function KnowledgeVaultPage({
               onNavigateKnowledge={() => onNavigate?.("knowledge")}
               onLocateKnowledge={locateFromGovernance}
             />
-            <details className="rounded-xl bg-surface-container-low/60 px-3.5 py-2.5 ring-1 ring-outline-variant/30">
+            <details className="rounded-lg bg-surface-container-low/60 px-3.5 py-2.5 ring-1 ring-outline-variant/30">
               <summary className="cursor-pointer text-[11.5px] font-medium text-on-surface-variant">
                 知识库全景统计与质量体检（低频折叠）
               </summary>

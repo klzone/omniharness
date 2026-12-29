@@ -233,7 +233,7 @@ export function QuestionCard({
             type="button"
             disabled={!canSubmit || submitting}
             onClick={submit}
-            className="px-3 py-1 rounded-full bg-primary text-on-primary text-[11.5px] font-medium disabled:opacity-50"
+            className="px-3 py-1 rounded-md bg-primary text-on-primary text-[11.5px] font-medium disabled:opacity-50"
             data-testid="question-submit"
           >
             {submitting ? "正在提交…" : "提交回答"}
@@ -242,7 +242,7 @@ export function QuestionCard({
             type="button"
             disabled={cancelRequested}
             onClick={() => onCancelTask(request.omniTaskId)}
-            className="px-3 py-1 rounded-full bg-surface-container-high text-on-surface text-[11.5px] font-medium disabled:opacity-50"
+            className="px-3 py-1 rounded-md bg-surface-container-high text-on-surface text-[11.5px] font-medium disabled:opacity-50"
             data-testid="question-cancel-task"
           >
             {cancelRequested ? "取消请求已发送" : cancelLabel}
@@ -285,7 +285,7 @@ export function QuestionCard({
               type="button"
               disabled={!canSubmit}
               onClick={submit}
-              className="px-3 py-1 rounded-full bg-primary text-on-primary text-[11.5px] font-medium disabled:opacity-50"
+              className="px-3 py-1 rounded-md bg-primary text-on-primary text-[11.5px] font-medium disabled:opacity-50"
               data-testid="question-retry"
             >
               重试提交
@@ -295,7 +295,7 @@ export function QuestionCard({
               type="button"
               disabled={cancelRequested}
               onClick={() => onCancelTask(request.omniTaskId)}
-              className="px-3 py-1 rounded-full bg-surface-container-high text-on-surface text-[11.5px] font-medium disabled:opacity-50"
+              className="px-3 py-1 rounded-md bg-surface-container-high text-on-surface text-[11.5px] font-medium disabled:opacity-50"
               data-testid="question-cancel-task"
             >
               {cancelRequested ? "取消请求已发送" : cancelLabel}

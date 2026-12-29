@@ -2966,7 +2966,7 @@ export function HomeChat({
           {admission === "blocked" ? (
             <button
               onClick={() => onNavigate("settings")}
-              className="shrink-0 inline-flex items-center px-2 py-0.5 rounded-full bg-surface-container text-primary text-[10.5px] hover:bg-surface-container-high transition-colors"
+              className="shrink-0 inline-flex items-center px-2 py-0.5 rounded-[4px] bg-surface-container text-primary text-[10.5px] hover:bg-surface-container-high transition-colors"
             >
               去设置
             </button>
@@ -2984,7 +2984,7 @@ export function HomeChat({
           </span>
           <button
             onClick={() => onNavigate("settings")}
-            className="shrink-0 inline-flex items-center px-2 py-0.5 rounded-full bg-surface-container text-primary text-[10.5px] hover:bg-surface-container-high transition-colors"
+            className="shrink-0 inline-flex items-center px-2 py-0.5 rounded-[4px] bg-surface-container text-primary text-[10.5px] hover:bg-surface-container-high transition-colors"
           >
             去设置
           </button>

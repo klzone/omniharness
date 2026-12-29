@@ -66,7 +66,7 @@ export function HabitHomeNotice() {
 
   return (
     <section
-      className="mb-2 flex items-center gap-2.5 rounded-2xl bg-[color:var(--od-neu-surface)] px-4 py-2.5 shadow-[var(--od-neu-raise-1)]"
+      className="mb-2 flex items-center gap-2.5 rounded-lg bg-[color:var(--od-neu-surface)] px-4 py-2.5 shadow-[var(--od-neu-raise-1)]"
       data-habit-home-notice=""
     >
       <Icon name="spark" className="h-4 w-4 shrink-0 text-[var(--od-neu-accent-ink)]" />

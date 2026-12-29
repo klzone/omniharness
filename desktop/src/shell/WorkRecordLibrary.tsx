@@ -94,11 +94,11 @@ const FIELD_LABEL: Record<string, string> = {
   body: "正文",
 };
 
-const CARD = "bg-[color:var(--od-neu-surface)] rounded-[20px] shadow-[var(--od-neu-raise-2)]";
+const CARD = "bg-[color:var(--od-neu-surface)] rounded-lg shadow-[var(--od-neu-raise-2)]";
 const FIELD =
-  "rounded-full bg-[color:var(--od-neu-sunken)] shadow-[var(--od-neu-inset-1)] px-3 py-1.5 text-[11.5px] text-[color:var(--od-neu-ink)] outline-none focus-visible:outline-2 focus-visible:outline-[color:var(--od-neu-focus)]";
+  "rounded-md bg-[color:var(--od-neu-sunken)] shadow-[var(--od-neu-inset-1)] px-3 py-1.5 text-[11.5px] text-[color:var(--od-neu-ink)] outline-none focus-visible:outline-2 focus-visible:outline-[color:var(--od-neu-focus)]";
 const FIELD_BLOCK =
-  "w-full rounded-xl bg-[color:var(--od-neu-sunken)] shadow-[var(--od-neu-inset-1)] px-3 py-2 text-[12.5px] text-[color:var(--od-neu-ink)] outline-none focus-visible:outline-2 focus-visible:outline-[color:var(--od-neu-focus)]";
+  "w-full rounded-md bg-[color:var(--od-neu-sunken)] shadow-[var(--od-neu-inset-1)] px-3 py-2 text-[12.5px] text-[color:var(--od-neu-ink)] outline-none focus-visible:outline-2 focus-visible:outline-[color:var(--od-neu-focus)]";
 
 const sleep = (ms: number) => new Promise((resolve) => window.setTimeout(resolve, ms));
 
@@ -1075,7 +1075,7 @@ export function WorkRecordLibrary({
                     onClick={() => setQuickDate(opt.date)}
                     data-quick-date-pill={opt.label}
                     className={
-                      "rounded-full px-2.5 py-1 text-[11.5px] transition-colors " +
+                      "rounded-[6px] px-2.5 py-1 text-[11.5px] transition-colors " +
                       (quickDate === opt.date
                         ? "bg-primary/15 font-medium text-primary"
                         : "bg-surface-container text-on-surface-variant hover:text-on-surface")
@@ -1103,7 +1103,7 @@ export function WorkRecordLibrary({
                 <button
                   onClick={() => void saveQuick()}
                   disabled={busy || !quickText.trim()}
-                  className="ml-auto rounded-full bg-primary px-4 py-1.5 text-[11.5px] font-medium text-on-primary disabled:opacity-40"
+                  className="ml-auto rounded-md bg-primary px-4 py-1.5 text-[11.5px] font-medium text-on-primary disabled:opacity-40"
                 >
                   记录
                 </button>
@@ -1128,7 +1128,7 @@ export function WorkRecordLibrary({
                   type="button"
                   onClick={() => focusComposerForDate(day.date)}
                   className={
-                    "inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 transition-colors " +
+                    "inline-flex items-center gap-1.5 rounded-[6px] px-2.5 py-1 transition-colors " +
                     (count === 0
                       ? "bg-surface-container/70 text-outline hover:text-primary"
                       : "bg-surface-container text-on-surface-variant hover:text-primary")
@@ -1182,7 +1182,7 @@ export function WorkRecordLibrary({
                             <button
                               type="button"
                               onClick={() => focusComposerForDate(group.date)}
-                              className="ml-auto rounded-full px-2 py-0.5 text-[11px] text-outline hover:bg-surface-container hover:text-primary"
+                              className="ml-auto rounded-[4px] px-2 py-0.5 text-[11px] text-outline hover:bg-surface-container hover:text-primary"
                             >
                               + 补记
                             </button>
@@ -1494,7 +1494,7 @@ export function WorkRecordLibrary({
                       onClick={() => setForm({ ...form, category })}
                       data-category-chip={category}
                       className={
-                        "rounded-full px-2.5 py-1 text-[10.5px] transition-colors " +
+                        "rounded-[6px] px-2.5 py-1 text-[10.5px] transition-colors " +
                         (form.category === category
                           ? "bg-primary-fixed/70 text-primary"
                           : "bg-surface-container text-on-surface-variant hover:bg-surface-container-high")
@@ -1605,7 +1605,7 @@ export function WorkRecordLibrary({
                 <div className="mt-3 pt-3 border-t border-surface-variant/25 flex-1 min-h-0 overflow-y-auto">
                   {selected.raw_input?.trim() ? (
                     <details
-                      className="mb-3 rounded-xl border border-outline-variant/35 bg-surface-container/35"
+                      className="mb-3 rounded-lg border border-outline-variant/35 bg-surface-container/35"
                       data-raw-input=""
                     >
                       <summary className="flex cursor-pointer select-none list-none items-center gap-2 px-3 py-2 text-[11.5px] text-on-surface-variant">
@@ -1865,7 +1865,7 @@ export function WorkRecordLibrary({
                       <button
                         onClick={() => void removeSelected()}
                         disabled={busy}
-                        className="rounded-full bg-error px-3 py-1.5 text-[11px] font-medium text-on-error disabled:opacity-40"
+                        className="rounded-md bg-error px-3 py-1.5 text-[11px] font-medium text-on-error disabled:opacity-40"
                       >
                         确认删除
                       </button>
@@ -1879,7 +1879,7 @@ export function WorkRecordLibrary({
                   ) : (
                     <button
                       onClick={() => setConfirmDelete(true)}
-                      className="ml-auto rounded-full px-3 py-1.5 text-[11px] font-medium text-outline hover:text-error hover:bg-error/5"
+                      className="ml-auto rounded-md px-3 py-1.5 text-[11px] font-medium text-outline hover:text-error hover:bg-error/5"
                     >
                       删除
                     </button>

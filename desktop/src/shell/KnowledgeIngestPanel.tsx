@@ -405,7 +405,7 @@ export function KnowledgeIngestPanel({
                     type="button"
                     disabled={batchApproving || busy}
                     onClick={() => void approveAllPending()}
-                    className="shrink-0 rounded-full bg-primary px-2.5 py-0.5 text-[10.5px] text-on-primary disabled:opacity-50"
+                    className="shrink-0 rounded-md bg-primary px-2.5 py-0.5 text-[10.5px] text-on-primary disabled:opacity-50"
                     data-testid="ingest-approve-all-pending"
                   >
                     {batchApproving ? "入库中…" : `一键全部入库（${pendingReviewBatches.length} 批）`}
@@ -555,7 +555,7 @@ export function KnowledgeIngestPanel({
                   type="button"
                   data-testid="knowledge-ingest-close-review"
                   onClick={() => setOpen(false)}
-                  className="px-3 py-1 rounded-full bg-primary text-on-primary text-[11.5px]"
+                  className="px-3 py-1 rounded-[6px] bg-primary text-on-primary text-[11.5px]"
                 >
                   {autoCommittedCount > 0 ? "完成关闭" : "关闭并去审核"}
                 </button>
@@ -568,7 +568,7 @@ export function KnowledgeIngestPanel({
                         stopRef.current = true;
                         setMessage("正在停止整理…");
                       }}
-                      className="px-3 py-1 rounded-full bg-error/15 text-error text-[11.5px]"
+                      className="px-3 py-1 rounded-[6px] bg-error/15 text-error text-[11.5px]"
                     >
                       停止
                     </button>
@@ -577,7 +577,7 @@ export function KnowledgeIngestPanel({
                     type="button"
                     onClick={() => void prepare()}
                     disabled={busy}
-                    className="px-3 py-1 rounded-full bg-surface-container text-on-surface text-[11.5px] disabled:opacity-50"
+                    className="px-3 py-1 rounded-md bg-surface-container text-on-surface text-[11.5px] disabled:opacity-50"
                   >
                     {phase === "preparing" ? "扫描中…" : "重新扫描"}
                   </button>
@@ -586,7 +586,7 @@ export function KnowledgeIngestPanel({
                       type="button"
                       onClick={() => void run(false)}
                       disabled={!prepared || prepared.files.length === 0 || busy || phase !== "idle"}
-                      className="px-3 py-1 rounded-full bg-surface-container text-on-surface text-[11.5px] disabled:opacity-50"
+                      className="px-3 py-1 rounded-md bg-surface-container text-on-surface text-[11.5px] disabled:opacity-50"
                     >
                       只整理本批（{selectedFiles.length} 份）
                     </button>
@@ -595,7 +595,7 @@ export function KnowledgeIngestPanel({
                     type="button"
                     onClick={() => void run(autoApprove)}
                     disabled={!prepared || prepared.files.length === 0 || busy || phase !== "idle"}
-                    className="px-3 py-1 rounded-full bg-primary text-on-primary text-[11.5px] disabled:opacity-50"
+                    className="px-3 py-1 rounded-md bg-primary text-on-primary text-[11.5px] disabled:opacity-50"
                     data-testid="knowledge-ingest-run-all"
                   >
                     {phase === "running" || phase === "applying"
@@ -654,7 +654,7 @@ export function KnowledgeIngestPanel({
                     void sync();
                   }}
                   disabled={syncing}
-                  className="px-3 py-1 rounded-full bg-surface-container text-on-surface text-[11.5px] disabled:opacity-50"
+                  className="px-3 py-1 rounded-md bg-surface-container text-on-surface text-[11.5px] disabled:opacity-50"
                 >
                   {syncing ? "正在同步…" : confirmAll ? "确认全部入库" : "全部入库"}
                 </button>

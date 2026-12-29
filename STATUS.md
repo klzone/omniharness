@@ -1,5 +1,21 @@
 # 执行状态
 
+## 全站 UI 去胶囊化与圆角收敛（2026-12-29）
+
+- **用户需求（file fact）：** 用 `docs/brand-and-ui/design-rules.md` 的 25 条规则微调 OmniDesk 全部 UI，重点去掉到处可见的胶囊和圆角边。
+- **改动（file fact）：** `theme.css` 圆角令牌改为 2/4/8/12/16px（`--radius-md: 8px`、`--radius-lg: 12px`、`--radius-xl/2xl: 16px`），新增 `--od-r-*` 阶梯，减弱新拟物阴影高光与旧蓝紫令牌；清理 `theme.css`、`reading.css`、`settings-panel.css`、`styles.css` 中残留的蓝紫渐变、冷色分类底、白渐变卡片与 13–22px 大圆角，图标按钮由 50% 收为 6–8px，弹窗保持 16px、卡片 12px、输入框/提示条 8px，圆点、头像、开关滑块、知识图谱节点与进度条保留圆形。TSX 约 120 处 `rounded-full` 改为 `rounded-md` / `rounded-[6px]` / `rounded-[4px]`，剩余 `rounded-2xl` 仅用于弹窗、浮层、消息气泡与大容器。
+- **界面参考：** `screenshots-design-inspiration` MCP 本轮不可用，未检索同类产品；依据 `minimal-neu-design-spec.md`、`neumorphism-guideline.md` 与 `docs/brand-and-ui/design-rules.md` 执行。
+- **验证（script，实际执行）：** `cd desktop && npx tsc --noEmit && npm run build` 通过；`npm test` → 176 passed / 0 failed；`git diff --check` 通过；编译产物确认 `--radius-md:8px`、`--radius-lg:12px`、`--radius-xl:16px`、`--radius-2xl:16px` 生效；全仓 CSS 扫描剩余 ≥13px 圆角仅为 16px 弹窗/纸面/抽屉，TSX 剩余大圆角仅为 16px 弹窗/浮层/消息气泡/容器，旧蓝紫十六进制已清零。
+- **实机反馈：** 用户已在本地 0.2.104 Tauri 构建窗口查看并确认整体效果；未逐页截图、未在 Windows 实机检查界面，并在 Windows 紧凑窗口与同步页实机复核颜色、字体渲染与换行。
+
+## AnySearch Skill 设置页一键安装（2026-12-26）
+
+- **用户需求（file fact）：** 设置页「能力管理」（现导航名「技能与插件」）增加 AnySearch Skill 安装命令或链接，新安装 Windows 时一键安装后即可像 Mac 一样联网检索。
+- **改动（file fact）：** 新增 `desktop/src-tauri/src/anysearch_skill.rs` 与命令 `capability_install_anysearch`；固定上游 tag `v2.1.0`，经 `net_guard` 公网校验逐文件下载白名单（SKILL.md、README、.env.example、runtime.conf.example、4 个 CLI 脚本、generate.py 与 shared 两文件）到已有或默认 `~/.codex/skills/anysearch`，全部下载后才原子写盘，保留已有 `.env`，并生成指向随包 Node.js CLI 的跨平台 `runtime.conf`（Windows 使用 `& "node" "cli.js"`）。`CapabilityView` 增加 `anysearch` 安装状态；`ProfilePage` 新增状态区、一键安装/重装、项目页链接与错误/成功回执；`skills/anysearch/SKILL.md` 补充 `runtime.conf` 与 Windows PowerShell 调用说明；写作素材检索缺 CLI 文案指向设置页。
+- **界面参考（screenshots-design-inspiration，MCP 只读检索）：** 检索 Shopify、Catalant、TypeWhisper 的插件/集成设置布局。借鉴：安装状态压缩进单行状态卡片，主操作只留「安装/重装」，项目页作为次级 ghost 链接，避免堆叠说明文字。
+- **验证（script，实际执行）：** `cargo test --lib --offline -- --test-threads=1` → 1504 passed / 0 failed / 3 ignored；`cargo test --lib --offline anysearch_skill::tests::live_download_verifies_release_shape -- --ignored --test-threads=1` → 1 passed（真实从 GitHub 下载 11 个文件到临时目录，生成 runtime.conf，并用 Node CLI 执行 `doc` 成功）；`npm run build` 通过；`npm test` 176/176；`verify_hardening_2043.py` → 138 cases / 0 failures（命令基线已含新命令）。
+- **未验证：** 未在真实 Tauri 窗口点击安装按钮与目视新卡片布局；未在 Windows 实机验证 PowerShell 执行 runtime.conf 命令、真实模型通过 `tool-pwsh` 调用 AnySearch CLI 与匿名检索结果；未构建/发布新安装包。
+
 ## 0.2.102：同步提速（批量打包 + 瘦身范围）与首次对齐 UI 修复（2026-12-20）
 
 - **用户现场（file fact）：** Windows 0.2.101 首次对齐 8 分钟仅完成 20 个文件，进度总数 5362。Mac 网关日志首批 20 个 `work` 文件（16 个任务 md、4 个写作文件）合计约 60KB，说明瓶颈在逐文件 HTTPS 往返与超时重试；Mac 当前可同步清单 3680 个文件中，`reading` 占 3305 个，其中 1086 篇 RSS 文章各占 3 个 JSON（`books/rss-*`、`meta/rss-*`、`rss/articles/*`，共 3258 个）；其余 `work` 256、`library` 44、`artifacts` 75、非 RSS 阅读 46。`artifacts` 75 个里 43 个为脚本、字体、CSV/JSON 中间文件与源码包，按最终文件过滤后仅 32 个。另修复用户反馈的首次对齐长路径被挤成竖排、页面被撑长的问题。

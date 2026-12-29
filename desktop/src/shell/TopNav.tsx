@@ -319,7 +319,7 @@ function DateFlip({ now }: { now: Date }) {
         </span>
         {todayHardDue > 0 ? (
           <span
-            className="neu-inset-pill inline-flex items-center justify-center min-w-[16px] h-4 px-1 rounded-full bg-error text-on-error font-label-caps text-[9px] font-semibold"
+            className="neu-inset-pill inline-flex items-center justify-center min-w-[16px] h-4 px-1 rounded-[4px] bg-error text-on-error font-label-caps text-[9px] font-semibold"
             data-hover-hint={`今天有 ${todayHardDue} 个截止任务`}
             data-testid="topnav-date-due-badge"
           >
@@ -344,7 +344,7 @@ function DateFlip({ now }: { now: Date }) {
               </span>
             </div>
             <span
-              className="neu-inset-pill inline-flex items-center px-1.5 py-0.5 rounded-full text-outline font-label-caps text-[9px]"
+              className="neu-inset-pill inline-flex items-center px-1.5 py-0.5 rounded-[4px] text-outline font-label-caps text-[9px]"
               data-hover-hint="来自本机任务、日程与工作记录，读取失败时只显示时间骨架"
             >
               本机数据
@@ -777,7 +777,7 @@ function ProfileBadge({ onProfileChanged }: { onProfileChanged?: () => void }) {
                   type="button"
                   onClick={() => setPending(null)}
                   disabled={saving}
-                  className="px-3 py-1 rounded-full text-[11.5px] text-on-surface-variant hover:bg-surface-container disabled:opacity-50"
+                  className="px-3 py-1 rounded-md text-[11.5px] text-on-surface-variant hover:bg-surface-container disabled:opacity-50"
                 >
                   取消
                 </button>
@@ -786,7 +786,7 @@ function ProfileBadge({ onProfileChanged }: { onProfileChanged?: () => void }) {
                   onClick={confirm}
                   disabled={saving}
                   data-testid="topnav-profile-confirm"
-                  className="px-3 py-1 rounded-full bg-primary text-on-primary text-[11.5px] font-medium disabled:opacity-50"
+                  className="px-3 py-1 rounded-md bg-primary text-on-primary text-[11.5px] font-medium disabled:opacity-50"
                 >
                   {saving ? "切换中…" : "确认"}
                 </button>
@@ -944,7 +944,7 @@ function ProfileBadge({ onProfileChanged }: { onProfileChanged?: () => void }) {
                           setError(null);
                         }}
                         disabled={saving}
-                        className="px-2.5 py-1 rounded-full text-[11px] text-on-surface-variant hover:bg-surface-container disabled:opacity-50"
+                        className="px-2.5 py-1 rounded-md text-[11px] text-on-surface-variant hover:bg-surface-container disabled:opacity-50"
                       >
                         取消
                       </button>
@@ -953,7 +953,7 @@ function ProfileBadge({ onProfileChanged }: { onProfileChanged?: () => void }) {
                         onClick={createProfile}
                         disabled={saving}
                         data-testid="topnav-profile-create-submit"
-                        className="px-2.5 py-1 rounded-full bg-primary text-on-primary text-[11px] font-medium disabled:opacity-50"
+                        className="px-2.5 py-1 rounded-md bg-primary text-on-primary text-[11px] font-medium disabled:opacity-50"
                       >
                         {saving ? "创建中…" : "创建"}
                       </button>
@@ -1109,7 +1109,7 @@ export function TopNav({
   return (
     <header className="w-full pt-4 px-6 sm:px-10 z-40 flex-shrink-0" data-tauri-drag-region>
       <nav
-        className="neu-nav w-full max-w-7xl mx-auto flex items-center justify-between rounded-[18px] px-5 py-2 gap-4"
+        className="neu-nav w-full max-w-7xl mx-auto flex items-center justify-between rounded-xl px-5 py-2 gap-4"
         data-tauri-drag-region
       >
         {/* 品牌（固定软件名） + Profile 徽标 + 本地 IPC 状态 */}
@@ -1295,7 +1295,7 @@ export function TopNav({
                               <span className="truncate text-[12.5px] font-medium text-on-surface">
                                 {vaultHitTitle(hit)}
                               </span>
-                              <span className="shrink-0 rounded-full bg-surface-container-high px-1.5 py-px text-[9.5px] text-on-surface-variant">
+                              <span className="shrink-0 rounded-[4px] bg-surface-container-high px-1.5 py-px text-[9.5px] text-on-surface-variant">
                                 {vaultHitSource(hit.relative_path)}
                               </span>
                             </span>
@@ -1355,7 +1355,7 @@ export function TopNav({
 
           <button
             onClick={onOpenSettings}
-            className="neu-icon-btn w-8 h-8 rounded-full text-on-surface-variant hover:text-on-surface flex items-center justify-center"
+            className="neu-icon-btn w-8 h-8 rounded-[8px] text-on-surface-variant hover:text-on-surface flex items-center justify-center"
             data-hover-hint="系统偏好设置"
             aria-label="系统偏好设置"
           >
@@ -1365,7 +1365,7 @@ export function TopNav({
           <button
             type="button"
             onClick={openHabitWorkspace}
-            className="neu-icon-btn w-8 h-8 rounded-full text-on-surface-variant hover:text-on-surface flex items-center justify-center"
+            className="neu-icon-btn w-8 h-8 rounded-[8px] text-on-surface-variant hover:text-on-surface flex items-center justify-center"
             data-hover-hint="习惯候选与生效卡"
             aria-label="习惯"
             data-testid="topnav-habits"

@@ -12,6 +12,7 @@
 pub mod action_gate;
 pub mod admission;
 pub mod app_paths;
+pub mod anysearch_skill;
 pub mod capabilities;
 pub mod diagnostics;
 pub mod dsh_settings;
@@ -631,6 +632,7 @@ pub fn run() {
             commands::profiles::capability_view,
             commands::profiles::capability_set_plugin,
             commands::profiles::capability_open_skills,
+            commands::profiles::capability_install_anysearch,
             commands::settings::category_settings_load,
             commands::settings::category_update,
             commands::settings::category_add,

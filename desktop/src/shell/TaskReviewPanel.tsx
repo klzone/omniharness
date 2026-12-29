@@ -6,11 +6,11 @@ import type { TaskCandidate, WorkRecord, WorkTask } from "../types";
 
 type Notice = { kind: "ok" | "err"; text: string };
 
-const CARD = "bg-white/80 border border-white/90 rounded-[20px] shadow-[0_16px_40px_-12px_rgba(15,23,42,0.04)]";
+const CARD = "bg-white/80 border border-white/90 rounded-lg shadow-[0_16px_40px_-12px_rgba(15,23,42,0.04)]";
 const FIELD =
-  "rounded-full border border-outline-variant/50 bg-white px-3 py-1.5 text-[11.5px] text-on-surface-variant focus:outline-none focus:ring-1 focus:ring-primary/30";
+  "rounded-md border border-outline-variant/50 bg-white px-3 py-1.5 text-[11.5px] text-on-surface-variant focus:outline-none focus:ring-1 focus:ring-primary/30";
 const FIELD_BLOCK =
-  "w-full rounded-xl border border-outline-variant/50 bg-white px-3 py-2 text-[12.5px] text-on-surface focus:outline-none focus:ring-1 focus:ring-primary/30";
+  "w-full rounded-md border border-outline-variant/50 bg-white px-3 py-2 text-[12.5px] text-on-surface focus:outline-none focus:ring-1 focus:ring-primary/30";
 
 function errText(e: unknown): string {
   return e instanceof Error ? e.message : String(e);
@@ -275,7 +275,7 @@ export function TaskReviewPanel({
           role="status"
           data-review-notice={notice.kind}
           className={
-            "max-w-7xl mx-auto md:-translate-x-8 mb-3 rounded-2xl px-4 py-2 text-[11.5px] leading-relaxed " +
+            "max-w-7xl mx-auto md:-translate-x-8 mb-3 rounded-md px-4 py-2 text-[11.5px] leading-relaxed " +
             (notice.kind === "err"
               ? "bg-error-container/70 text-on-error-container ring-1 ring-error/30"
               : "bg-surface-container text-on-surface-variant ring-1 ring-outline-variant/40")
@@ -311,7 +311,7 @@ export function TaskReviewPanel({
               onClick={() => void confirmBatch()}
               disabled={selectedIds.length === 0 || Boolean(busy)}
               data-candidate-batch=""
-              className="ml-auto rounded-full bg-primary px-3 py-1.5 text-[11px] font-medium text-on-primary disabled:opacity-40"
+              className="ml-auto rounded-md bg-primary px-3 py-1.5 text-[11px] font-medium text-on-primary disabled:opacity-40"
             >
               {busy === "batch" ? "采纳中…" : "采纳选中 " + selectedIds.length}
             </button>
@@ -334,7 +334,7 @@ export function TaskReviewPanel({
                       key={item.id}
                       data-candidate-row={item.id}
                       className={
-                        "flex items-center gap-2 rounded-xl px-2 py-1.5 " +
+                        "flex items-center gap-2 rounded-md px-2 py-1.5 " +
                         (active ? "bg-primary-fixed/60" : "hover:bg-surface-container/60")
                       }
                     >
@@ -357,7 +357,7 @@ export function TaskReviewPanel({
                         </span>
                       </button>
                       <span
-                        className="shrink-0 rounded-full bg-surface-container px-2 py-0.5 mono text-[10px] text-on-surface-variant"
+                        className="shrink-0 rounded-[4px] bg-surface-container px-2 py-0.5 mono text-[10px] text-on-surface-variant"
                         data-candidate-confidence={item.id}
                       >
                         {confidenceText(item.confidence)}
@@ -383,7 +383,7 @@ export function TaskReviewPanel({
                 <h2 className="min-w-0 flex-1 text-[18px] font-semibold leading-snug tracking-tight text-on-surface">
                   {selected.title}
                 </h2>
-                <span className="shrink-0 rounded-full bg-primary/10 px-2.5 py-0.5 text-[11px] font-medium text-primary">
+                <span className="shrink-0 rounded-[4px] bg-primary/10 px-2.5 py-0.5 text-[11px] font-medium text-primary">
                   {confidenceText(selected.confidence)}
                 </span>
               </div>
@@ -408,7 +408,7 @@ export function TaskReviewPanel({
                 <h3 className="text-[12px] font-semibold text-on-surface">原文证据</h3>
                 {sourceRecord ? (
                   <div
-                    className="mt-1.5 max-h-[26vh] overflow-y-auto rounded-xl bg-surface-container/50 px-3 py-2"
+                    className="mt-1.5 max-h-[26vh] overflow-y-auto rounded-lg bg-surface-container/50 px-3 py-2"
                     data-candidate-evidence=""
                   >
                     <EvidenceBody record={sourceRecord} quote={selected.source_quote} />
@@ -419,7 +419,7 @@ export function TaskReviewPanel({
               </section>
 
               {selected.uncertainty ? (
-                <p className="mt-2.5 rounded-xl bg-error/5 px-3 py-2 text-[11.5px] leading-relaxed text-on-error-container">
+                <p className="mt-2.5 rounded-md bg-error/5 px-3 py-2 text-[11.5px] leading-relaxed text-on-error-container">
                   不确定原因：{selected.uncertainty}
                 </p>
               ) : null}
@@ -444,7 +444,7 @@ export function TaskReviewPanel({
                 <section
                   aria-label="关联建议"
                   data-candidate-match=""
-                  className="mt-2.5 rounded-xl bg-primary-fixed/30 px-3 py-2.5"
+                  className="mt-2.5 rounded-md bg-primary-fixed/30 px-3 py-2.5"
                 >
                   <div className="flex items-center gap-2">
                     <p className="min-w-0 flex-1 text-[11.5px] text-on-surface">
@@ -538,7 +538,7 @@ export function TaskReviewPanel({
                       onClick={() => void linkSingle()}
                       disabled={Boolean(busy) || !matchUsable}
                       data-candidate-link=""
-                      className="rounded-full bg-primary px-4 py-1.5 text-[11px] font-medium text-on-primary disabled:opacity-40"
+                      className="rounded-md bg-primary px-4 py-1.5 text-[11px] font-medium text-on-primary disabled:opacity-40"
                     >
                       {busy === "link" ? "追加中…" : "采纳关联"}
                     </button>
@@ -546,7 +546,7 @@ export function TaskReviewPanel({
                       type="button"
                       onClick={() => void confirmSingle()}
                       disabled={Boolean(busy) || !sourceRecord}
-                      className="rounded-full border border-outline-variant/60 bg-white/75 px-3 py-1.5 text-[11px] font-medium text-on-surface-variant disabled:opacity-40"
+                      className="rounded-md border border-outline-variant/60 bg-white/75 px-3 py-1.5 text-[11px] font-medium text-on-surface-variant disabled:opacity-40"
                     >
                       作为新任务采纳
                     </button>
@@ -555,7 +555,7 @@ export function TaskReviewPanel({
                       onClick={() => void dismissMatch()}
                       disabled={Boolean(busy)}
                       data-candidate-dismiss=""
-                      className="rounded-full px-3 py-1.5 text-[11px] text-outline hover:text-primary disabled:opacity-40"
+                      className="rounded-md px-3 py-1.5 text-[11px] text-outline hover:text-primary disabled:opacity-40"
                     >
                       {busy === "dismiss" ? "处理中…" : "拒绝关联"}
                     </button>
@@ -563,7 +563,7 @@ export function TaskReviewPanel({
                       type="button"
                       onClick={() => void rejectSingle()}
                       disabled={Boolean(busy)}
-                      className="rounded-full px-3 py-1.5 text-[11px] font-medium text-outline hover:text-error hover:bg-error/5 disabled:opacity-40"
+                      className="rounded-md px-3 py-1.5 text-[11px] font-medium text-outline hover:text-error hover:bg-error/5 disabled:opacity-40"
                     >
                       拒绝候选
                     </button>
@@ -574,7 +574,7 @@ export function TaskReviewPanel({
                       type="button"
                       onClick={() => void confirmSingle()}
                       disabled={Boolean(busy) || !sourceRecord}
-                      className="rounded-full bg-primary px-4 py-1.5 text-[11px] font-medium text-on-primary disabled:opacity-40"
+                      className="rounded-md bg-primary px-4 py-1.5 text-[11px] font-medium text-on-primary disabled:opacity-40"
                     >
                       {busy === "confirm" ? "采纳中…" : "采纳为任务"}
                     </button>
@@ -582,7 +582,7 @@ export function TaskReviewPanel({
                       type="button"
                       onClick={() => void rejectSingle()}
                       disabled={Boolean(busy)}
-                      className="rounded-full px-3 py-1.5 text-[11px] font-medium text-outline hover:text-error hover:bg-error/5 disabled:opacity-40"
+                      className="rounded-md px-3 py-1.5 text-[11px] font-medium text-outline hover:text-error hover:bg-error/5 disabled:opacity-40"
                     >
                       拒绝
                     </button>

@@ -38,7 +38,7 @@
   background: var(--od-neu-surface);
   /* OD-ARCH-027 Step 2：去掉卡片级 backdrop-filter（每个面板一层，合成成本高、收益低）。 */
   border: 0;
-  border-radius: 16px;
+  border-radius: 12px;
   padding: 1.35rem 1.5rem;
   box-shadow:
     var(--od-neu-raise-2),
@@ -71,7 +71,7 @@
   color: var(--color-on-surface-variant);
   background: var(--od-neu-sunken);
   box-shadow: var(--od-neu-inset-1);
-  border-radius: 9999px;
+  border-radius: 6px;
   padding: 2px 9px;
 }
 
@@ -124,7 +124,7 @@
 
 .settings-surface .tab {
   padding: 0.4rem 0.9rem;
-  border-radius: 10px;
+  border-radius: 8px;
   border: 0;
   background: var(--od-neu-surface);
   box-shadow: var(--od-neu-raise-1);
@@ -174,7 +174,7 @@
   font-weight: 600;
   line-height: 1;
   padding: 0.55rem 1rem;
-  border-radius: 9999px;
+  border-radius: 8px;
   border: 1px solid transparent;
   cursor: pointer;
   transition:
@@ -235,7 +235,7 @@
   color: var(--color-on-surface);
   background: var(--od-neu-sunken);
   border: 1px solid var(--od-neu-line-dark);
-  border-radius: 0.75rem;
+  border-radius: 8px;
   box-shadow: var(--od-neu-inset-1);
   padding: 0.6rem 0.75rem;
   outline: none;
@@ -265,7 +265,7 @@
   color: var(--color-on-surface);
   background: var(--od-neu-sunken);
   border: 1px solid var(--od-neu-line-dark);
-  border-radius: 0.75rem;
+  border-radius: 8px;
   padding: 0.6rem 0.75rem;
   outline: none;
   resize: vertical;
@@ -344,7 +344,7 @@
   margin: 0.6rem 0 0;
   padding: 0.6rem 0.75rem;
   border: 1px solid var(--od-neu-line-dark);
-  border-radius: 0.7rem;
+  border-radius: 8px;
   background: var(--od-neu-sunken);
   font-size: 13px;
   line-height: 1.6;
@@ -365,7 +365,7 @@
 .settings-surface pre.text {
   margin: 0.4rem 0 0;
   padding: 0.85rem;
-  border-radius: 0.7rem;
+  border-radius: 8px;
   border: 1px solid var(--od-neu-line-dark);
   background: var(--od-neu-surface);
   color: var(--color-on-surface);
@@ -403,7 +403,7 @@
   gap: 0.3rem;
   margin: 0.6rem 0 0;
   padding: 0.85rem 1rem;
-  border-radius: 0.85rem;
+  border-radius: 12px;
   background: var(--od-neu-sunken);
   border: 1px solid var(--od-neu-surface);
 }
@@ -451,7 +451,7 @@
   gap: 0.15rem 0.75rem;
   align-items: center;
   padding: 0.6rem 0.75rem;
-  border-radius: 0.7rem;
+  border-radius: 8px;
   background: var(--od-neu-sunken);
   border: 1px solid var(--od-neu-line-dark);
   box-shadow: var(--od-neu-inset-1);
@@ -532,7 +532,7 @@
   color: var(--color-on-surface);
   background: var(--od-neu-sunken);
   border: 1px solid var(--od-neu-line-dark);
-  border-radius: 0.75rem;
+  border-radius: 8px;
   box-shadow: var(--od-neu-inset-1);
   padding: 0.6rem 0.75rem;
   outline: none;
@@ -712,7 +712,7 @@
   padding: 0.75rem;
   background: var(--od-neu-surface);
   border: 1px solid var(--od-neu-line-dark);
-  border-radius: 0.875rem;
+  border-radius: 12px;
   box-shadow: var(--od-neu-raise-1);
 }
 
@@ -735,7 +735,7 @@
   width: 100%;
   padding: 0.5rem 0.625rem;
   border: 1px solid transparent;
-  border-radius: 0.625rem;
+  border-radius: 8px;
   background: transparent;
   text-align: left;
   cursor: pointer;
@@ -773,7 +773,7 @@
   gap: 0.25rem;
   padding: 0.5rem;
   border: 1px solid var(--od-neu-line-dark);
-  border-radius: 0.625rem;
+  border-radius: 8px;
   background: var(--od-neu-surface);
 }
 
@@ -1058,7 +1058,7 @@
   flex-direction: column;
   gap: 1rem;
   background: var(--od-neu-surface-high);
-  border-radius: 16px;
+  border-radius: 12px;
   padding: 1.1rem 0.85rem;
   box-shadow:
     var(--od-neu-raise-2),
@@ -1100,7 +1100,7 @@
   width: 100%;
   padding: 0.55rem 0.65rem;
   border: 0;
-  border-radius: 10px;
+  border-radius: 8px;
   background: transparent;
   color: var(--color-on-surface);
   text-align: left;
@@ -1243,7 +1243,7 @@
   flex-direction: column;
   gap: 0.5rem;
   padding: 0.75rem 0.9rem;
-  border-radius: 0.8rem;
+  border-radius: 12px;
   background: var(--od-neu-sunken);
   border: 1px solid var(--od-neu-surface);
 }
@@ -1281,7 +1281,7 @@
 
 .settings-surface .sync-count {
   padding: 0.15rem 0.5rem;
-  border-radius: 999px;
+  border-radius: 6px;
   background: var(--od-neu-surface);
   font-size: 11px;
   line-height: 1.5;

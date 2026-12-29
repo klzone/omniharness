@@ -214,7 +214,7 @@ export function KnowledgeLinkPanel({
     <section
       aria-label="关联知识"
       data-knowledge-links=""
-      className="mt-3 max-h-[45vh] overflow-y-auto rounded-xl border border-outline-variant/35 bg-surface-container-low/45 px-3 py-2.5"
+      className="mt-3 max-h-[45vh] overflow-y-auto rounded-lg border border-outline-variant/35 bg-surface-container-low/45 px-3 py-2.5"
     >
       <div className="flex items-center gap-2">
         <h3 className="text-[12px] font-semibold text-on-surface">关联知识</h3>
@@ -226,7 +226,7 @@ export function KnowledgeLinkPanel({
           onClick={() => void suggest()}
           disabled={busy !== null}
           data-knowledge-suggest=""
-          className="ml-auto rounded-full bg-surface-container px-2.5 py-1 text-[10.5px] font-medium text-on-surface-variant hover:bg-surface-container-high disabled:opacity-40"
+          className="ml-auto rounded-md bg-surface-container px-2.5 py-1 text-[10.5px] font-medium text-on-surface-variant hover:bg-surface-container-high disabled:opacity-40"
         >
           {busy === "suggest" ? "匹配中…" : "匹配知识库（本地）"}
         </button>
@@ -257,7 +257,7 @@ export function KnowledgeLinkPanel({
                 <span className="min-w-0 flex-1">
                   <span className="flex flex-wrap items-center gap-1.5">
                     <span
-                      className="rounded-full bg-primary-fixed/70 px-1.5 py-0.5 text-[9px] font-medium text-on-primary-fixed-variant"
+                      className="rounded-[4px] bg-primary-fixed/70 px-1.5 py-0.5 text-[9px] font-medium text-on-primary-fixed-variant"
                       data-link-source="user"
                     >
                       用户确认
@@ -313,7 +313,7 @@ export function KnowledgeLinkPanel({
                 >
                   <div className="flex flex-wrap items-center gap-1.5">
                     <span
-                      className="rounded-full bg-surface-container px-1.5 py-0.5 text-[9px] font-medium text-on-surface-variant"
+                      className="rounded-[4px] bg-surface-container px-1.5 py-0.5 text-[9px] font-medium text-on-surface-variant"
                       data-link-source="ai"
                     >
                       本地匹配
@@ -355,7 +355,7 @@ export function KnowledgeLinkPanel({
                       type="button"
                       onClick={() => void confirm(candidate)}
                       disabled={busy !== null}
-                      className="shrink-0 rounded-full bg-primary px-2.5 py-1 text-[10px] font-medium text-on-primary disabled:opacity-40"
+                      className="shrink-0 rounded-md bg-primary px-2.5 py-1 text-[10px] font-medium text-on-primary disabled:opacity-40"
                       data-knowledge-confirm={candidate.id}
                     >
                       {busy === candidate.id ? "确认中…" : "确认"}

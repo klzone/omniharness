@@ -205,7 +205,7 @@ export function HomeChatMessages(props: HomeChatMessagesProps) {
                                 type="button"
                                 disabled={approvalBusy === a.approvalId}
                                 onClick={() => void respondApproval(m.taskId as string, a.approvalId, false)}
-                                className="px-3 py-1 rounded-full bg-surface-container-high text-on-surface text-[11.5px] font-medium disabled:opacity-50"
+                                className="px-3 py-1 rounded-md bg-surface-container-high text-on-surface text-[11.5px] font-medium disabled:opacity-50"
                               >
                                 拒绝
                               </button>
@@ -293,7 +293,7 @@ export function HomeChatMessages(props: HomeChatMessagesProps) {
                             requestKnowledgeFocus(citation.relative_path);
                             onNavigate("knowledge");
                           }}
-                          className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-surface-container text-primary text-[11px] hover:bg-surface-container-high transition-colors"
+                          className="inline-flex items-center gap-1 px-2 py-0.5 rounded-[4px] bg-surface-container text-primary text-[11px] hover:bg-surface-container-high transition-colors"
                           title={citation.relative_path}
                         >
                           <Icon name="note" className="w-[12px] h-[12px]" />
@@ -317,7 +317,7 @@ export function HomeChatMessages(props: HomeChatMessagesProps) {
                       <button
                         type="button"
                         onClick={cancel}
-                        className="shrink-0 rounded-full bg-surface-container px-2.5 py-1 text-[10.5px] font-medium text-primary hover:bg-surface-container-high"
+                        className="shrink-0 rounded-[6px] bg-surface-container px-2.5 py-1 text-[10.5px] font-medium text-primary hover:bg-surface-container-high"
                         data-testid="chat-stop-stuck-task"
                       >
                         停止本轮
@@ -332,7 +332,7 @@ export function HomeChatMessages(props: HomeChatMessagesProps) {
                         {m.retryable && m.taskId ? (
                           <button
                             onClick={() => m.taskId && retryQuery(m.taskId)}
-                            className="inline-flex items-center space-x-1 px-2 py-0.5 rounded-full bg-surface-container text-primary font-label-caps text-[10px] hover:bg-surface-container-high transition-colors"
+                            className="inline-flex items-center space-x-1 px-2 py-0.5 rounded-[4px] bg-surface-container text-primary font-label-caps text-[10px] hover:bg-surface-container-high transition-colors"
                           >
                             <span>重新查询</span>
                           </button>
@@ -418,7 +418,7 @@ export function HomeChatMessages(props: HomeChatMessagesProps) {
             onClick={scrollToLatest}
             aria-label="跳到最新对话"
             data-testid="chat-jump-latest"
-            className="neu-icon-btn absolute bottom-3 left-1/2 -translate-x-1/2 z-30 w-9 h-9 rounded-full text-primary flex items-center justify-center"
+            className="neu-icon-btn absolute bottom-3 left-1/2 -translate-x-1/2 z-30 w-9 h-9 rounded-[8px] text-primary flex items-center justify-center"
           >
             <Icon name="chevron-down" className="w-4 h-4" />
           </button>

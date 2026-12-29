@@ -144,7 +144,7 @@ export function HomeChatComposer(props: HomeChatComposerProps) {
             data-hover-hint={`添加文件（最多 ${ATTACHMENT_MAX_FILES} 个）：也可以直接拖进来，或输入 @ 引用成果目录/库根`}
             aria-label="添加文件"
             data-testid="attachment-pick"
-            className="w-7 h-7 rounded-full plate-soft-inset text-on-surface-variant hover:text-primary flex items-center justify-center flex-shrink-0 transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
+            className="w-7 h-7 rounded-[8px] plate-soft-inset text-on-surface-variant hover:text-primary flex items-center justify-center flex-shrink-0 transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
           >
             <Icon name="plus" className="w-[15px] h-[15px]" />
           </button>

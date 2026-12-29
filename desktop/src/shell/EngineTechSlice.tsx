@@ -134,13 +134,13 @@ export function EngineTechSlice({
     >
       <div
         className={
-          "mx-auto max-w-6xl bg-surface-container-lowest rounded-2xl overflow-hidden " +
+          "mx-auto max-w-6xl bg-surface-container-lowest rounded-lg overflow-hidden " +
           (embedded ? "border border-surface-container" : "shadow-2xl border border-white/80")
         }
       >
         <header className="flex items-center justify-between px-5 py-3.5 border-b border-surface-container">
           <div className="flex items-center space-x-2.5">
-            <div className="w-7 h-7 rounded-full bg-primary/10 text-primary flex items-center justify-center">
+            <div className="w-7 h-7 rounded-[8px] bg-primary/10 text-primary flex items-center justify-center">
               <Icon name="terminal" className="w-4 h-4" />
             </div>
             <h2 className="font-headline-md text-[15px] font-semibold text-on-surface">
@@ -161,14 +161,14 @@ export function EngineTechSlice({
             <button
               onClick={() => void refresh()}
               disabled={busy}
-              className="px-3 py-1.5 rounded-full bg-surface-container text-on-surface-variant font-label-caps text-[11px] hover:bg-surface-container-high transition-colors disabled:opacity-50"
+              className="px-3 py-1.5 rounded-md bg-surface-container text-on-surface-variant font-label-caps text-[11px] hover:bg-surface-container-high transition-colors disabled:opacity-50"
             >
               {busy ? "刷新中…" : "刷新"}
             </button>
             {onClose && !embedded ? (
               <button
                 onClick={onClose}
-                className="px-3 py-1.5 rounded-full bg-surface-container text-on-surface-variant font-label-caps text-[11px] hover:bg-surface-container-high transition-colors"
+                className="px-3 py-1.5 rounded-md bg-surface-container text-on-surface-variant font-label-caps text-[11px] hover:bg-surface-container-high transition-colors"
               >
                 关闭
               </button>
@@ -181,7 +181,7 @@ export function EngineTechSlice({
             <h3 className="font-label-caps text-[11px] text-outline mb-2">准入</h3>
             <div
               className={
-                "rounded-xl px-3 py-2 text-[12px] leading-relaxed " +
+                "rounded-md px-3 py-2 text-[12px] leading-relaxed " +
                 (facts?.allowed
                   ? "bg-surface-container-low text-on-surface"
                   : "bg-error-container text-on-error-container")
@@ -254,7 +254,7 @@ export function EngineTechSlice({
               事件流 <span className="text-outline-variant">{events.length} 条</span>
             </h3>
             <div
-              className="h-[24rem] overflow-y-auto rounded-xl bg-inverse-surface/95 p-3 space-y-2"
+              className="h-[24rem] overflow-y-auto rounded-lg bg-inverse-surface/95 p-3 space-y-2"
               ref={scrollRef}
             >
               {events.length === 0 ? (

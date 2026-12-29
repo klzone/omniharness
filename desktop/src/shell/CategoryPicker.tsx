@@ -191,7 +191,7 @@ export function CategoryPicker({
         aria-label={`本次对话归到哪一类，当前：${currentLabel}`}
         data-testid="scene-category-picker"
         data-tag={value}
-        className="inline-flex items-center gap-1 px-2 py-1.5 rounded-full plate-soft-inset text-on-surface-variant font-label-caps text-[11.5px] transition-colors disabled:opacity-60"
+        className="inline-flex items-center gap-1 px-2 py-1.5 rounded-md plate-soft-inset text-on-surface-variant font-label-caps text-[11.5px] transition-colors disabled:opacity-60"
         data-hover-hint="归类只改这段对话的组织方式，不改模型与路由；可选分类在设置页维护"
       >
         <span

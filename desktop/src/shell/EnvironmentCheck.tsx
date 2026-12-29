@@ -22,7 +22,7 @@ export function EnvironmentCheck({
       className="flex-1 min-h-0 overflow-y-auto px-6 md:pl-28 md:pr-12 pb-8 flex items-start justify-center"
       data-testid="environment-check"
     >
-      <div className="w-full max-w-2xl mt-6 rounded-2xl bg-surface-container-high px-6 py-5 ring-1 ring-outline-variant/50">
+      <div className="w-full max-w-2xl mt-6 rounded-lg bg-surface-container-high px-6 py-5 ring-1 ring-outline-variant/50">
         <p className="text-[15px] font-semibold text-on-surface">运行环境未就绪</p>
         <p className="mt-1.5 text-[12px] leading-relaxed text-on-surface-variant">
           OmniDesk 的对话、联网检索与场景依赖本机的运行组件。装好下面缺的组件后点「重新检测」，
@@ -87,7 +87,7 @@ function DependencyRow({ item }: { item: EnvironmentDependency }) {
           : "版本过低"
         : "未找到";
   return (
-    <div className="rounded-xl bg-surface px-4 py-3 ring-1 ring-outline-variant/40">
+    <div className="rounded-lg bg-surface px-4 py-3 ring-1 ring-outline-variant/40">
       <div className="flex items-center gap-2">
         <span
           aria-hidden

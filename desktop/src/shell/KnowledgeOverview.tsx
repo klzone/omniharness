@@ -200,7 +200,7 @@ function EmptyPanel({
   onAction?: () => void;
 }) {
   return (
-    <div className="flex min-h-[180px] flex-col items-center justify-center rounded-xl bg-[color:var(--od-neu-sunken)] px-4 py-8 text-center shadow-[var(--od-neu-inset-1)]">
+    <div className="flex min-h-[180px] flex-col items-center justify-center rounded-lg bg-[color:var(--od-neu-sunken)] px-4 py-8 text-center shadow-[var(--od-neu-inset-1)]">
       <p className="text-[12.5px] font-medium text-[color:var(--od-neu-ink)]">{title}</p>
       <p className="mt-1 max-w-[320px] text-[11px] leading-relaxed text-[color:var(--od-neu-ink-3)]">{detail}</p>
       {actionLabel && onAction ? (
@@ -418,7 +418,7 @@ export function KnowledgeOverview({
     <section className="flex-1 min-h-0 overflow-y-auto pb-2" data-testid="knowledge-overview">
       <div className="flex flex-wrap items-center gap-2.5 border-b border-[color:var(--od-neu-line)] pb-3">
         <h2 className="text-[18px] font-semibold tracking-tight text-[color:var(--od-neu-ink)]">全景</h2>
-        <span className={`rounded-full px-2.5 py-1 mono text-[9.5px] ${indexToneClass}`}>{indexState.text}</span>
+        <span className={`rounded-[6px] px-2.5 py-1 mono text-[9.5px] ${indexToneClass}`}>{indexState.text}</span>
         {scan?.stats.truncated ? (
           <span className="mono text-[9.5px] text-amber-700">扫描达到上限，结果不完整</span>
         ) : null}
@@ -464,7 +464,7 @@ export function KnowledgeOverview({
       ) : null}
 
       <div className="mt-3 grid grid-cols-1 gap-3 lg:grid-cols-[minmax(0,1fr)_minmax(300px,360px)]">
-        <section className="min-w-0 overflow-hidden rounded-[22px] pj-panel" data-testid="overview-topic-tree">
+        <section className="min-w-0 overflow-hidden rounded-lg pj-panel" data-testid="overview-topic-tree">
           <div className="pj-panel-head">
             <div className="pj-panel-ic bg-[color:var(--od-neu-accent-soft)] text-[color:var(--od-neu-accent-ink)]">
               <Icon name="folder" className="h-4 w-4" />
@@ -521,7 +521,7 @@ export function KnowledgeOverview({
         </section>
 
         <aside className="flex min-w-0 flex-col gap-3">
-          <section className="rounded-[20px] pj-panel" data-testid="overview-status-summary">
+          <section className="rounded-lg pj-panel" data-testid="overview-status-summary">
             <div className="pj-panel-head">
               <div className="pj-panel-ic bg-[color:var(--od-neu-sunken)] text-[color:var(--od-neu-ink-2)]">
                 <Icon name="checklist" className="h-4 w-4" />
@@ -533,7 +533,7 @@ export function KnowledgeOverview({
                 <button
                   key={card.id}
                   type="button"
-                  className="rounded-xl bg-[color:var(--od-neu-sunken)] px-3 py-2.5 text-left shadow-[var(--od-neu-inset-1)] hover:bg-[color:var(--od-neu-surface-high)]"
+                  className="rounded-md bg-[color:var(--od-neu-sunken)] px-3 py-2.5 text-left shadow-[var(--od-neu-inset-1)] hover:bg-[color:var(--od-neu-surface-high)]"
                   onClick={card.action}
                   aria-label={`${card.label} ${card.value}；${card.actionLabel}`}
                   data-testid={`overview-status-${card.id}`}
@@ -551,7 +551,7 @@ export function KnowledgeOverview({
             ) : null}
           </section>
 
-          <section className="rounded-[20px] pj-panel" data-testid="overview-signals">
+          <section className="rounded-lg pj-panel" data-testid="overview-signals">
             <div className="pj-panel-head">
               <div className="pj-panel-ic bg-[color:var(--od-neu-sunken)] text-[color:var(--od-neu-ink-2)]">
                 <Icon name="radar" className="h-4 w-4" />
@@ -592,7 +592,7 @@ export function KnowledgeOverview({
             ) : null}
           </section>
 
-          <section className="rounded-[20px] pj-panel" data-testid="overview-recent-updates">
+          <section className="rounded-lg pj-panel" data-testid="overview-recent-updates">
             <div className="pj-panel-head">
               <div className="pj-panel-ic bg-[color:var(--od-neu-sunken)] text-[color:var(--od-neu-ink-2)]">
                 <Icon name="history" className="h-4 w-4" />
@@ -624,7 +624,7 @@ export function KnowledgeOverview({
             )}
           </section>
 
-          <section className="rounded-[20px] pj-panel" data-testid="overview-manual">
+          <section className="rounded-lg pj-panel" data-testid="overview-manual">
             <div className="pj-panel-head">
               <div className="pj-panel-ic bg-[color:var(--od-neu-sunken)] text-[color:var(--od-neu-ink-2)]">
                 <Icon name="shield-check" className="h-4 w-4" />

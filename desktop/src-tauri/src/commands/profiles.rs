@@ -1655,3 +1655,12 @@ pub(crate) fn capability_open_skills(state: State<'_, SharedHost>) -> Result<ser
     }))
 }
 
+/// 一键安装或重装本机 AnySearch Skill（固定上游版本，保留已有 .env）。
+#[tauri::command]
+pub(crate) async fn capability_install_anysearch(
+) -> Result<crate::anysearch_skill::AnySearchInstallReceipt, String> {
+    tauri::async_runtime::spawn_blocking(crate::anysearch_skill::install)
+        .await
+        .map_err(|e| format!("AnySearch 安装任务异常：{e}"))?
+}
+

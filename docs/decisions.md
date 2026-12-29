@@ -1588,3 +1588,13 @@
 
 **复审触发：** 用户需要在多端阅读同一篇 RSS 文章或同步订阅清单时，可改为仅同步订阅清单/已读元数据；若打包响应在慢链路上仍超时，再评估按大小分片或流式下载。
 
+
+### D-120（2026-12-26）：设置页提供 AnySearch Skill 一键安装
+
+**决策：** 用户明确要求在设置页「技能与插件」增加 AnySearch Skill 安装入口。新增宿主命令 `capability_install_anysearch`，从公开上游 `anysearch-ai/anysearch-skill` 的固定 tag `v2.1.0` 下载白名单运行文件到 `~/.codex/skills/anysearch`（已有安装则更新该目录，保留 `.env`），不打包 CLI、不在安装阶段执行下载内容；安装后写入指向 `platform::resolve_node()` 的跨平台 `runtime.conf`，并把 Skill 文本改为优先按 `runtime.conf` 调用（Windows 用 PowerShell）。
+
+**理由：** 专业 Profile 仍保持精简工具面（`web_search` 关闭），Mac 的联网检索依赖本机 AnySearch CLI，Windows 新装没有该 CLI；把安装变成界面可发现的单步操作，避免手工下载、找 Python 依赖与改 PATH。上游 Node CLI 零依赖且 OmniDesk 已要求 Node.js 24.9+，因此优先用它生成运行时配置；写作素材检索仍沿用既有 Python CLI 定位与内置 `python-vendor`。
+
+**影响：** 仅对 AnySearch Skill 放开下载安装；DSH 插件安装/插件市场冻结（D-030）不变。下载失败时页面保留项目页链接并显示原因；真实 Windows PowerShell/模型调用与匿名检索额度需实机复测。
+
+**复审触发：** 上游发布新版本或下载域名不可达；Windows 实机 PowerShell 调用失败；匿名额度不足或用户需要配置 `ANYSEARCH_API_KEY`；用户要求改为打包 CLI 或恢复原生 `web_search`。

@@ -202,7 +202,23 @@ export interface CapabilityView {
   market_installed: boolean;
   market_enabled: boolean;
   market_version: string | null;
+  /** 本机 AnySearch Skill 的安装状态（设置 → 技能与插件 显示与一键安装）。 */
+  anysearch: AnySearchStatus;
   notes: string[];
+}
+
+export interface AnySearchStatus {
+  installed: boolean;
+  version: string | null;
+  path: string | null;
+  releases_url: string;
+}
+
+export interface AnySearchInstallReceipt {
+  ok: boolean;
+  version: string;
+  path: string;
+  note: string;
 }
 
 export interface CapabilityReceipt {

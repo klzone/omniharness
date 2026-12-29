@@ -322,7 +322,7 @@ export function KnowledgeGraphView({
         className="flex-1 min-h-0 flex items-center justify-center"
         data-testid="vault-graph-no-index"
       >
-        <div className="max-w-md rounded-2xl bg-white/85 border border-white/90 px-6 py-8 text-center">
+        <div className="max-w-md rounded-lg bg-white/85 border border-white/90 px-6 py-8 text-center">
           <p className="text-[13px] font-semibold text-on-surface">还没有关系索引</p>
           <p
             className="mt-2 text-[11.5px] leading-relaxed text-on-surface-variant"
@@ -361,7 +361,7 @@ export function KnowledgeGraphView({
   return (
     <div className="flex-1 min-h-0 grid grid-cols-1 xl:grid-cols-[minmax(232px,272px)_minmax(0,1fr)] gap-2.5" data-testid="vault-graph">
       <aside className="min-h-0 flex flex-col gap-2.5 overflow-y-auto">
-        <section className="rounded-2xl bg-white/80 border border-white/90 p-3">
+        <section className="rounded-lg bg-white/80 border border-white/90 p-3">
           <div className="flex items-baseline gap-2 pb-2 border-b border-surface-variant/20">
             <h2 className="text-[12.5px] font-semibold text-on-surface">图谱筛选</h2>
             <span
@@ -562,7 +562,7 @@ export function KnowledgeGraphView({
           </button>
         </section>
 
-        <section className="rounded-2xl bg-white/80 border border-white/90 p-3">
+        <section className="rounded-lg bg-white/80 border border-white/90 p-3">
           <div className="flex items-baseline gap-2 pb-2 border-b border-surface-variant/20">
             <h2 className="text-[12.5px] font-semibold text-on-surface">链接健康</h2>
             <span className="mono text-[10px] text-outline">
@@ -599,7 +599,7 @@ export function KnowledgeGraphView({
         </section>
       </aside>
 
-      <section className="min-h-0 flex flex-col rounded-2xl bg-white/85 border border-white/90 overflow-hidden">
+      <section className="min-h-0 flex flex-col rounded-lg bg-white/85 border border-white/90 overflow-hidden">
         <div className="flex-none flex flex-wrap items-center gap-2 px-3 py-2 border-b border-surface-variant/20">
           <h2 className="text-[12.5px] font-semibold text-on-surface">关系图谱</h2>
           <span className="mono text-[9.5px] text-outline">拖动节点 · 滚轮缩放 · 点击打开</span>

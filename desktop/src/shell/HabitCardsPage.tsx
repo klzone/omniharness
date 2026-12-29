@@ -160,7 +160,7 @@ export function HabitCardsPage({ onClose }: { onClose: () => void }) {
 
         <div className="min-h-0 flex-1 overflow-y-auto px-5 py-4">
           {error ? (
-            <p className="mb-3 rounded-xl bg-error-container/50 px-3 py-2 text-[11px] leading-relaxed text-on-error-container">
+            <p className="mb-3 rounded-md bg-error-container/50 px-3 py-2 text-[11px] leading-relaxed text-on-error-container">
               {error}
             </p>
           ) : null}
@@ -193,12 +193,12 @@ export function HabitCardsPage({ onClose }: { onClose: () => void }) {
                           {curatorFlags.has(card.id) ? (
                             <div className="mt-1 flex flex-wrap gap-1" data-habit-curator-flags="">
                               {curatorFlags.get(card.id)?.review_due ? (
-                                <span className="rounded-full bg-surface-container px-1.5 py-0.5 text-[10px] text-on-surface-variant">
+                                <span className="rounded-[4px] bg-surface-container px-1.5 py-0.5 text-[10px] text-on-surface-variant">
                                   可复核
                                 </span>
                               ) : null}
                               {curatorFlags.get(card.id)?.conflict ? (
-                                <span className="rounded-full bg-error-container/60 px-1.5 py-0.5 text-[10px] text-on-error-container">
+                                <span className="rounded-[4px] bg-error-container/60 px-1.5 py-0.5 text-[10px] text-on-error-container">
                                   冲突
                                 </span>
                               ) : null}

@@ -900,7 +900,7 @@ export function WritingResearchPanel({
   return (
     <div className="wd-assist-panel wd-research-panel" data-writing-research-panel="">
       {/* ===== 第一区：本稿已选来源（NotebookLM 风格 Sources 清单 + 上传/链接/贴笔记） ===== */}
-      <div className="rounded-xl border border-outline-variant/45 bg-surface-container-low/50 p-2.5">
+      <div className="rounded-lg border border-outline-variant/45 bg-surface-container-low/50 p-2.5">
         <div className="flex flex-wrap items-center gap-1.5">
           <strong className="text-[12.5px] text-on-surface">
             本稿来源（{adoptedList.length}）
@@ -1084,8 +1084,8 @@ export function WritingResearchPanel({
             }}
             className={
               searchChannel === key
-                ? "rounded-full bg-primary/12 px-2.5 py-0.5 text-[11px] font-medium text-primary"
-                : "rounded-full px-2.5 py-0.5 text-[11px] text-outline hover:bg-surface-container-high/60"
+                ? "rounded-[6px] bg-primary/12 px-2.5 py-0.5 text-[11px] font-medium text-primary"
+                : "rounded-[6px] px-2.5 py-0.5 text-[11px] text-outline hover:bg-surface-container-high/60"
             }
           >
             {label}

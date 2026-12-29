@@ -377,7 +377,7 @@ export default function App() {
       {declError ? (
         <div
           role="status"
-          className="mx-auto mt-2 max-w-4xl rounded-2xl bg-error-container/70 px-4 py-2.5 text-[11.5px] leading-relaxed text-on-error-container ring-1 ring-error/30"
+          className="mx-auto mt-2 max-w-4xl rounded-md bg-error-container/70 px-4 py-2.5 text-[11.5px] leading-relaxed text-on-error-container ring-1 ring-error/30"
           data-hover-hint={declError}
         >
           Profile 声明未能加载，当前使用内置默认入口。原因：{declError}
@@ -387,7 +387,7 @@ export default function App() {
       {declDrift ? (
         <div
           role="status"
-          className="mx-auto mt-2 max-w-4xl rounded-2xl bg-surface-container-high px-4 py-2.5 text-[11.5px] leading-relaxed text-on-surface-variant ring-1 ring-outline-variant/50"
+          className="mx-auto mt-2 max-w-4xl rounded-md bg-surface-container-high px-4 py-2.5 text-[11.5px] leading-relaxed text-on-surface-variant ring-1 ring-outline-variant/50"
           data-hover-hint={decl?.path}
         >
           {declDrift === "missing"
@@ -397,7 +397,7 @@ export default function App() {
       ) : null}
 
       {firstRun && scene !== "settings" ? (
-        <div className="mx-auto mt-3 max-w-4xl w-[calc(100%-3rem)] rounded-xl bg-surface px-4 py-3 shadow-sm">
+        <div className="mx-auto mt-3 max-w-4xl w-[calc(100%-3rem)] rounded-md bg-surface px-4 py-3 shadow-sm">
           <p className="text-[12.5px] font-medium text-on-surface">模型端点未配置</p>
           <p className="mt-1 text-[11.5px] leading-relaxed text-on-surface-variant">
             到设置里填服务商地址、协议与密钥，点「测试连接」确认能通。保存后即可在工作记录、
