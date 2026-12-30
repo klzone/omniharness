@@ -364,7 +364,7 @@ impl EngineBridge {
         )
     }
 
-    /// 模型目录（OD-ARCH-048）：只有 web-api 通道能从 DSH `session/modelCatalog` 直读；
+    /// 模型目录（OD-ARCH-048）：只有 web-api 通道能从 DSH `models/catalog` 直读；
     /// ACP 通道由引擎返回 `unsupported`，上层据此回退到 Profile 候选列表。
     pub fn list_models(&mut self, refresh: bool) -> Result<serde_json::Value, serde_json::Value> {
         self.rpc(

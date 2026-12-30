@@ -34,6 +34,7 @@ import json
 import os
 import queue
 import socket
+import stat
 import struct
 import subprocess
 import sys
@@ -618,6 +619,31 @@ class WebApiAdapter(TaskCoreBase):
             return head + "token=<redacted>" + (("&" + rest[1]) if len(rest) > 1 else "")
         return text
 
+    @staticmethod
+    def _ensure_credentials_permissions(env: Mapping[str, str]) -> None:
+        """Ensure .credentials.yaml is 0600 before DSH >=0.4.0 starts (hard gate)."""
+        if os.name != "posix":
+            return
+        home = env.get("DSH_HOME")
+        if not home:
+            return
+        cred = Path(home) / ".credentials.yaml"
+        try:
+            st = cred.lstat()
+        except FileNotFoundError:
+            return
+        if not stat.S_ISREG(st.st_mode):
+            return
+        if stat.S_IMODE(st.st_mode) & 0o077:
+            try:
+                os.chmod(cred, 0o600)
+            except OSError as exc:
+                raise EngineError(
+                    EngineErrorCode.ENGINE_UNAVAILABLE,
+                    "failed to restrict .credentials.yaml permissions to 0600",
+                    detail={"error": str(exc)},
+                ) from exc
+
     def _ensure_started(self) -> None:
         with self._spawn_lock:
             if self._cookie and self._root:
@@ -625,6 +651,7 @@ class WebApiAdapter(TaskCoreBase):
             if self._startup_error is not None:
                 raise self._startup_error
             env = dict(self._env) if self._env is not None else dict(os.environ)
+            self._ensure_credentials_permissions(env)
             try:
                 proc = subprocess.Popen(
                     self._command,
@@ -949,6 +976,9 @@ class WebApiAdapter(TaskCoreBase):
         elif "fork-unavailable" in low:
             # 切点在源会话里不存在（或源会话没有完整轮次）：是参数问题，不是引擎掉线。
             mapped = EngineErrorCode.INVALID_ARGUMENT
+        elif "provider-credentials-unavailable" in low or "provider-models-unavailable" in low:
+            # DSH 0.4.0 models/catalog：供应商凭证/模型不可用按参数与配置问题呈现，不误判为引擎掉线。
+            mapped = EngineErrorCode.INVALID_ARGUMENT
         elif "model-unavailable" in low:
             # session/selectModel 等模型选择失败（OD-ARCH-176 线上回归）：是本轮
             # 模型/档位组合不被接受，不是引擎掉线，按任务失败呈现真实原因。
@@ -970,16 +1000,16 @@ class WebApiAdapter(TaskCoreBase):
 
     # -- 4.1 initialize -----------------------------------------------------
     def model_catalog(self, *, refresh: bool = False) -> Mapping[str, Any]:
-        """归一化 session/modelCatalog。凭证不在此接口出现。"""
+        """归一化 models/catalog。凭证不在此接口出现。"""
         with self._lock:
             cached = self._catalog
         if cached is not None and not refresh:
             return cached
-        value = self._rpc("session/modelCatalog", {}, self._init_timeout)
+        value = self._rpc("models/catalog", {}, self._init_timeout)
         if not isinstance(value, Mapping):
             raise EngineError(
                 EngineErrorCode.EVENT_PARSE_ERROR,
-                "session/modelCatalog returned a non-object value",
+                "models/catalog returned a non-object value",
                 detail={"channel": "web-api"},
             )
         groups: list[dict[str, Any]] = []

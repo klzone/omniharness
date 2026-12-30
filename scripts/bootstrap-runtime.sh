@@ -10,7 +10,7 @@
 #   2. 版本来自 runtime/RUNTIME.lock，而不是「最新版」，保证可复现。
 #   3. 绝不触碰 ~/.dsh、~/.agents 或系统 Desktop 安装。
 #   4. 已安装且版本一致时直接跳过，不重复下载。
-#   5. 需要网络与 node（>=24.9）；不满足时明确报错，不做任何降级猜测。
+#   5. 需要网络与 node（^24.22.3 || >=26.13.1）；不满足时明确报错，不做任何降级猜测。
 #
 # 用法:
 #   scripts/bootstrap-runtime.sh            # 安装/校验锁定版本底座
@@ -40,8 +40,9 @@ while [ $# -gt 0 ]; do
 done
 
 [ -f "$LOCK_FILE" ] || die "缺少锁定文件：$LOCK_FILE"
-command -v node >/dev/null 2>&1 || die "未找到 node（需要 >=24.9）。"
+command -v node >/dev/null 2>&1 || die "未找到 node（需要 ^24.22.3 || >=26.13.1）。"
 command -v npm  >/dev/null 2>&1 || die "未找到 npm。"
+node -e 'const [M,m,p]=process.versions.node.split(".").map(Number);process.exit((M===24&&(m>22||(m===22&&p>=3)))||(M===26&&(m>13||(m===13&&p>=1)))||M>26?0:1)' >/dev/null 2>&1 || die "Node 版本不满足 ^24.22.3 || >=26.13.1（当前 $(node -v 2>/dev/null)）。"
 
 # 从 RUNTIME.lock 读取版本（只取 runtime: 段的 version:）
 LOCK_VERSION="$(awk '/^runtime:/{f=1;next} /^[a-z]/{if(f)f=0} f && /^[[:space:]]+version:/{gsub(/["'"'"' ]/,"",$2); print $2; exit}' "$LOCK_FILE")"

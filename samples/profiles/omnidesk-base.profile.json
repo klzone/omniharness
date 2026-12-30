@@ -2,7 +2,7 @@
   "name": "dsh-profile-omnidesk-base",
   "private": true,
   "dependencies": {
-    "dsh-free-search": "0.9.5"
+    "dsh-free-search": "1.7.9"
   },
   "dsh": {
     "profile": {

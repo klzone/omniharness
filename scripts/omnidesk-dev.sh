@@ -205,7 +205,7 @@ CLI_PREFIX=()
 # 入口 1：Desktop 自带的打包 CLI 本体。bin.js 位于 asar 归档内，因此必须用真实
 # 执行来确认（--version 返回成功即视为可用），而不是用文件存在性判断。
 entry0_version=''
-# 入口 0（首选）：仓库内按锁定版本安装的底座。node 引擎与官方一致（>=24.9），
+# 入口 0（首选）：仓库内按锁定版本安装的底座。node 引擎与官方一致（^24.22.3 || >=26.13.1），
 # 因此不做 node 主版本门槛，只以「能否真实执行 --version」为准。
 if [ -z "$CLI_KIND" ] && [ -f "$OMNIDESK_CLI_ENTRY_0" ] && command -v node >/dev/null 2>&1; then
   set +e
@@ -235,10 +235,9 @@ if [ -z "$CLI_KIND" ] && [ -x "$OMNIDESK_ELECTRON_BIN" ] && [ -f "$OMNIDESK_ASAR
   fi
 fi
 
-# 入口 2：从 asar 提取出的 CLI 树，需要系统 node >= 24（与官方 engines 一致）。
+# 入口 2：从 asar 提取出的 CLI 树，需要系统 node ^24.22.3 || >=26.13.1（与官方 engines 一致）。
 if [ -z "$CLI_KIND" ] && [ -f "$OMNIDESK_CLI_ENTRY_2" ] && command -v node >/dev/null 2>&1; then
-  node_major="$(node -p 'process.versions.node.split(".")[0]' 2>/dev/null || echo 0)"
-  if [ "${node_major:-0}" -ge 24 ] 2>/dev/null; then
+  if node -e 'const [M,m,p]=process.versions.node.split(".").map(Number);process.exit((M===24&&(m>22||(m===22&&p>=3)))||(M===26&&(m>13||(m===13&&p>=1)))||M>26?0:1)' >/dev/null 2>&1; then
     set +e
     ext_version="$(node "$OMNIDESK_CLI_ENTRY_2" --version 2>/dev/null)"
     ext_rc=$?

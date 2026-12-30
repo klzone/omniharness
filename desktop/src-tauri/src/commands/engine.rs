@@ -665,7 +665,7 @@ pub(crate) fn engine_fork_session(
     )
 }
 
-/// 模型目录（OD-ARCH-048）：web-api 通道直读 DSH `session/modelCatalog`。
+/// 模型目录（OD-ARCH-048）：web-api 通道直读 DSH `models/catalog`。
 ///
 /// 只返回 provider/模型名/思考等级这类**非机密**目录信息；不读、不转发凭证。
 /// ACP 通道不支持该能力时，引擎返回 `unsupported`，前端据此回退到 Profile 候选。
