@@ -202,7 +202,7 @@ pub fn environment_report() -> EnvironmentReport {
             // DSH 0.4.0 声明 engines.node ^24.22.3 || >=26.13.1，这里同步。
             let ok = version
                 .as_deref()
-                .and_then(node_version_supported)
+                .map(node_version_supported)
                 .unwrap_or(false);
             DependencyStatus {
                 name: "node",

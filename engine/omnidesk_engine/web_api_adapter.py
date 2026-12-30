@@ -632,7 +632,14 @@ class WebApiAdapter(TaskCoreBase):
             st = cred.lstat()
         except FileNotFoundError:
             return
+        except OSError as exc:
+            raise EngineError(
+                EngineErrorCode.ENGINE_UNAVAILABLE,
+                "failed to stat .credentials.yaml before startup",
+                detail={"error": str(exc)},
+            ) from exc
         if not stat.S_ISREG(st.st_mode):
+            # Deliberately do not follow symlinks (anti-privilege-escalation); DSH 0.4.0 hard gate handles rejection.
             return
         if stat.S_IMODE(st.st_mode) & 0o077:
             try:
