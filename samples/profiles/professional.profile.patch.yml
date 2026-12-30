@@ -49,6 +49,7 @@
               readImage: false
               write: true
               edit: true
+              applyPatch: false
               # OD-ARCH-173 S3：read 输出上限与 pi 基准对齐（2000 行 / 50KB / 单行 2000 字符）。
               readLimit: 2000
               readMaxLineLength: 2000
@@ -91,9 +92,7 @@
           # OD-ARCH-154：professional-core 启用 PTC 呈现，让模型以 run_code 一次往返
           # 批量编排工具；PTC 运行时由 dsh-base 全局挂载，这里只声明呈现方式。
           - id: tool-presentation
-            name: '@deepseek-ai/dsh-agent-tool-presentation'
-            config:
-              mode: ptc
+            name: '@deepseek-ai/dsh-tool-registry-ptc'
           - id: present
             name: '@deepseek-ai/dsh-tool-present'
 
@@ -133,6 +132,7 @@
               readImage: false
               write: true
               edit: true
+              applyPatch: false
               # OD-ARCH-173 S3：read 输出上限与 pi 基准对齐（2000 行 / 50KB / 单行 2000 字符）。
               readLimit: 2000
               readMaxLineLength: 2000
@@ -293,18 +293,6 @@
               thresholdChars: 8192
               headChars: 4096
               tailChars: 1024
-      - id: delegation
-        name: cordis:group
-        group: true
-        isolate:
-          workflowEngine: true
-        config:
-          - id: workflow-ptc
-            name: '@deepseek-ai/dsh-workflow-ptc'
-            config:
-              provider: spawn
-          - id: tool-workflow
-            name: '@deepseek-ai/dsh-tool-workflow'
       - id: tool-ask-user
         name: '@deepseek-ai/dsh-tool-ask-user'
       - id: tool-todo
@@ -432,4 +420,72 @@
 - id: preset-minimal
   disabled: true
 - id: preset-cordis
+  disabled: true
+
+# DSH 0.4.0-rc.2 prune alignment: disable upstream entries whose packages are pruned.
+- id: subagent
+  disabled: true
+- id: agent-team
+  disabled: true
+- id: tool-agent-team
+  disabled: true
+- id: subagent-spawn-in-process
+  disabled: true
+- id: subagent-fork-in-process
+  disabled: true
+- id: ui-file-actions
+  disabled: true
+- id: ui-context-menu
+  disabled: true
+- id: schedule
+  disabled: true
+- id: ui-account-notifications
+  disabled: true
+- id: mcp-manager
+  disabled: true
+- id: mcp-account
+  disabled: true
+- id: ui-responsive
+  disabled: true
+- id: ui-react
+  disabled: true
+- id: ui-slots
+  disabled: true
+- id: ui-primitives
+  disabled: true
+- id: ui-dockkit
+  disabled: true
+- id: ui-session-status
+  disabled: true
+- id: office-kit
+  disabled: true
+- id: skill-office
+  disabled: true
+- id: ui-code-viewer
+  disabled: true
+- id: ui-device-info
+  disabled: true
+- id: ui-connector-account
+  disabled: true
+- id: ui-file-drag
+  disabled: true
+- id: action-cards
+  disabled: true
+- id: client-ui-action-cards
+  disabled: true
+- id: creation-recommendations
+  disabled: true
+- id: client-ui-creation-recommendations
+  disabled: true
+- id: plugin-recommendations
+  disabled: true
+- id: client-ui-plugin-recommendations
+  disabled: true
+- id: ui-directory-picker-browse
+  disabled: true
+- id: ui-agent-team
+  disabled: true
+- id: ui-session-panel
+  disabled: true
+- id: deepseek-chat-import
   disabled: true

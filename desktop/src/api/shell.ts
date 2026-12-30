@@ -1696,7 +1696,7 @@ async function collectModelEffortEvidence(input: {
   /**
    * 模型目录（OD-ARCH-048）。
    *
-   * web-api 通道直读 DSH `session/modelCatalog`；ACP 通道不支持时返回
+   * web-api 通道直读 DSH `models/catalog`；ACP 通道不支持时返回
    * `available: false` 并带上真实原因，界面回退到 Profile 候选列表。
    *
    * 不读、不转发任何凭证：目录只有 provider/模型标识/思考等级。

@@ -580,7 +580,7 @@ class EngineService:
     def m_list_models(self, req_id: Any, params: Mapping[str, Any]) -> None:
         """模型目录（OD-ARCH-048）。
 
-        只有 web-api 通道能从 DSH 的 session/modelCatalog 直读真实目录；
+        只有 web-api 通道能从 DSH 的 models/catalog 直读真实目录；
         ACP 通道没有该能力，明确返回 unsupported，绝不编造候选。
         """
         adapter = self._require_adapter(req_id)

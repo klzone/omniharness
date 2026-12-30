@@ -6,51 +6,32 @@
     "": {
       "name": "dsh-profile-omnidesk-base",
       "dependencies": {
-        "dsh-free-search": "0.9.5"
+        "dsh-free-search": "1.7.9"
       }
-    },
-    "node_modules/@deepseek-ai/cosmokit": {
-      "version": "1.9.0",
-      "resolved": "https://registry.npmjs.org/@deepseek-ai/cosmokit/-/cosmokit-1.9.0.tgz",
-      "integrity": "sha512-5O1S53mZiJyZYcvxxD0Qv1EY7qFPSxbGyD8CbVK6gw7W9FvcXZj2YIX1ZkOqyQQ3Xt2rFkZDHJv0+V3Zmmp8CA==",
-      "license": "MIT"
-    },
-    "node_modules/@deepseek-ai/schemastery": {
-      "version": "3.19.0",
-      "resolved": "https://registry.npmjs.org/@deepseek-ai/schemastery/-/schemastery-3.19.0.tgz",
-      "integrity": "sha512-bDXoYQa7ghAhmdYD5VPlzKxEzJV/aKkz5l4V5h1u06z8GAPN1ROewSjvR9WiXhpa52E9fng8lpH5QdCRIQgnyQ==",
-      "license": "MIT",
-      "dependencies": {
-        "@deepseek-ai/cosmokit": "~1.9.0",
-        "@standard-schema/spec": "^1.1.0"
-      }
-    },
-    "node_modules/@standard-schema/spec": {
-      "version": "1.1.0",
-      "resolved": "https://registry.npmjs.org/@standard-schema/spec/-/spec-1.1.0.tgz",
-      "integrity": "sha512-l2aFy5jALhniG5HgqrD6jXLi/rUWrKvqN/qJx6yoJsgKhblVd+iqqU4RCXavm/jPityDo5TCvKMnpjKnOriy0w==",
-      "license": "MIT"
     },
     "node_modules/dsh-free-search": {
-      "version": "0.9.5",
-      "resolved": "https://registry.npmjs.org/dsh-free-search/-/dsh-free-search-0.9.5.tgz",
-      "integrity": "sha512-YuzVRL27Wjb82yeYsanqhJVaUKW+04LJOdhUQKLUYK8reGTo1dOZRtvV0W95KO78WBLlLsSQ3R4Gndpk603DJg==",
-      "license": "MIT",
-      "dependencies": {
-        "@deepseek-ai/schemastery": "^3.18.4"
+      "version": "1.7.9",
+      "resolved": "https://registry.npmjs.org/dsh-free-search/-/dsh-free-search-1.7.9.tgz",
+      "integrity": "sha512-plWE8gslUjS0yP+Fa6U0ECpXF0+p5/wFOCX9iBpY4+oNrDGZUy4ZJkVJybzW2+VmI9JmX2LT19ynahA+g39+iA==",
+      "license": "SEE LICENSE IN LICENSE",
+      "bin": {
+        "dsh-free-search": "bin/restore.js",
+        "dsh-free-search-mcp": "bin/mcp.js"
       },
       "engines": {
-        "node": ">=20"
+        "dsh": ">=0.2.1-rc.2 <0.5.0-0",
+        "node": ">=22"
       },
       "peerDependencies": {
         "@deepseek-ai/cordis": "^4.0.1",
-        "@deepseek-ai/dsh-client-ui-commands": "^0.1.7-rc.1 || ^0.2.0-rc.1",
-        "@deepseek-ai/dsh-client-ui-plugin-manager": "^0.1.7-rc.1 || ^0.2.0-rc.1",
-        "@deepseek-ai/dsh-client-ui-renderer": "^0.1.7-rc.1 || ^0.2.0-rc.1",
-        "@deepseek-ai/dsh-settings": "^0.1.7-rc.1 || ^0.2.0-rc.1",
-        "@deepseek-ai/dsh-tools": "^0.1.7-rc.1 || ^0.2.0-rc.1",
-        "@deepseek-ai/schemastery": "^3.18.4",
-        "react": "^18.2.0"
+        "@deepseek-ai/dsh-client-ui-commands": "^0.1.7-rc.1 || ^0.2.0-rc.1 || ^0.3.0-0 || ^0.4.0-alpha.1",
+        "@deepseek-ai/dsh-client-ui-plugin-manager": "^0.1.7-rc.1 || ^0.2.0-rc.1 || ^0.3.0-0 || ^0.4.0-alpha.1",
+        "@deepseek-ai/dsh-client-ui-renderer": "^0.1.7-rc.1 || ^0.2.0-rc.1 || ^0.3.0-0 || ^0.4.0-alpha.1",
+        "@deepseek-ai/dsh-client-ui-sidebar-right": "^0.1.7-rc.1 || ^0.2.0-rc.1 || ^0.3.0-0 || ^0.4.0-alpha.1",
+        "@deepseek-ai/dsh-settings": "^0.1.7-rc.1 || ^0.2.0-rc.1 || ^0.3.0-0 || ^0.4.0-alpha.1",
+        "@deepseek-ai/dsh-tools": "^0.1.7-rc.1 || ^0.2.0-rc.1 || ^0.3.0-0 || ^0.4.0-alpha.1",
+        "@deepseek-ai/schemastery": ">=3.18.4 <4",
+        "react": "^18.2.0 || ^19.0.0"
       },
       "peerDependenciesMeta": {
         "@deepseek-ai/cordis": {
@@ -63,6 +44,9 @@
           "optional": true
         },
         "@deepseek-ai/dsh-client-ui-renderer": {
+          "optional": true
+        },
+        "@deepseek-ai/dsh-client-ui-sidebar-right": {
           "optional": true
         },
         "@deepseek-ai/dsh-settings": {

@@ -1356,5 +1356,77 @@ class AnnouncementAndPumpTests(unittest.TestCase):
             remaining.append(startup.get_nowait())
         self.assertEqual(remaining, [None])
 
+
+class Dsh04UpgradeContractTests(unittest.TestCase):
+    """DSH 0.4.0 models/catalog, credential error mapping, and 0600 guard unit tests."""
+
+    def test_model_catalog_uses_models_catalog_rpc(self):
+        adapter = make_adapter()
+        calls = []
+        def fake_rpc(method, args, timeout):
+            calls.append((method, args))
+            return {
+                "default": {"provider": "openkodo", "model": "m1"},
+                "routableProviders": ["openkodo"],
+                "groups": [{"id": "openkodo", "models": [{"id": "m1"}]}],
+            }
+        adapter._rpc = fake_rpc
+        cat = adapter.model_catalog(refresh=True)
+        self.assertEqual(calls, [("models/catalog", {})])
+        self.assertEqual(cat["routable_providers"], ["openkodo"])
+        self.assertEqual(cat["models"][0]["id"], "m1")
+
+    def test_provider_catalog_errors_map_to_invalid_argument(self):
+        adapter = make_adapter()
+        for code in ("provider-credentials-unavailable", "provider-models-unavailable"):
+            for err in ({"code": code, "message": code}, {"message": "RPC error: " + code}):
+                mapped = adapter._map_rpc_failure(err, "models/catalog", None)
+                self.assertIsInstance(mapped, EngineError)
+                self.assertEqual(mapped.code, EngineErrorCode.INVALID_ARGUMENT, msg=str(err))
+
+    def test_credentials_permissions_guard_edges(self):
+        import stat as stat_mod
+        import unittest.mock as mock
+        if os.name != "posix":
+            self.skipTest("posix only")
+        with tempfile.TemporaryDirectory() as tmp:
+            home = Path(tmp)
+            cred = home / ".credentials.yaml"
+            env = {"DSH_HOME": str(home)}
+            # 1. missing file: no-op, no raise
+            WebApiAdapter._ensure_credentials_permissions(env)
+            self.assertFalse(cred.exists())
+            # 2. 0644 -> auto-heal to 0600
+            cred.write_text("k: v\n")
+            os.chmod(cred, 0o644)
+            WebApiAdapter._ensure_credentials_permissions(env)
+            self.assertEqual(stat_mod.S_IMODE(cred.stat().st_mode), 0o600)
+            # 3. already 0600 -> stays 0600
+            WebApiAdapter._ensure_credentials_permissions(env)
+            self.assertEqual(stat_mod.S_IMODE(cred.stat().st_mode), 0o600)
+            # 4. symlink -> deliberately skipped, target unchanged
+            cred.unlink()
+            target = home / "target-cred"
+            target.write_text("secret: 1\n")
+            os.chmod(target, 0o644)
+            os.symlink(str(target), str(cred))
+            WebApiAdapter._ensure_credentials_permissions(env)
+            self.assertEqual(stat_mod.S_IMODE(target.stat().st_mode), 0o644)
+            self.assertTrue(cred.is_symlink())
+            # 5. lstat OSError (PermissionError / NotADirectoryError) -> EngineError(ENGINE_UNAVAILABLE)
+            with mock.patch("pathlib.Path.lstat", side_effect=PermissionError("denied")):
+                with self.assertRaises(EngineError) as ctx:
+                    WebApiAdapter._ensure_credentials_permissions(env)
+                self.assertEqual(ctx.exception.code, EngineErrorCode.ENGINE_UNAVAILABLE)
+            # 6. chmod OSError -> EngineError(ENGINE_UNAVAILABLE)
+            cred.unlink()
+            cred.write_text("k: v\n")
+            os.chmod(cred, 0o644)
+            with mock.patch("os.chmod", side_effect=PermissionError("chmod denied")):
+                with self.assertRaises(EngineError) as ctx2:
+                    WebApiAdapter._ensure_credentials_permissions(env)
+                self.assertEqual(ctx2.exception.code, EngineErrorCode.ENGINE_UNAVAILABLE)
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)
