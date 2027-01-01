@@ -139,7 +139,12 @@ class EngineService:
         return data
 
     def _fail(self, req_id: Any, error: EngineError) -> None:
-        self._error(req_id, ENGINE_ERROR, error.code.value, self._engine_error_data(error))
+        self._error(
+            req_id,
+            ENGINE_ERROR,
+            error.message or error.code.value,
+            self._engine_error_data(error),
+        )
 
     def _reject(self, req_id: Any, code: EngineErrorCode, message: str, **detail) -> None:
         self._fail(

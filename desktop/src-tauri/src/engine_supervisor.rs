@@ -362,6 +362,15 @@ impl EngineConfig {
         // OmniDesk 写过的业务 Skill 收进停放区，切回来再归位。
         // 标准且从未装配过时这里是纯空操作，不会创建任何目录。
         crate::profile_assets::reconcile_managed_skills(&scope, &standard)?;
+        // 升级到 DSH 0.4 后，旧 Profile 补丁可能仍引用已移除的插件。`web` 与
+        // `omnidesk-base` 不在出厂资产的三态状态机内，先原地兼容迁移（仅在存在
+        // 旧引用时写回并留备份，无旧引用零写入）。`professional` 是出厂资产 Profile，
+        // 此处不得预先改写：交由下方 materialize 处理，未改动的旧出厂补丁走
+        // STATUS_UPDATED 完整更新，用户改过的补丁再走 drifted 原地迁移，避免提前
+        // 改动文件后与 `.assets.v1.json` 记录的哈希不一致而误判 STATUS_DRIFT。
+        for profile in ["web", "omnidesk-base"] {
+            let _ = crate::profile_assets::migrate_removed_plugins(&self.dsh_home, profile);
+        }
         // 0.2.65：退役不再随产品提供的费用统计插件。老数据根里还留着它时，
         // 从托管 Profile 的 bundles 与 dependencies 同时移除并留备份；失败不阻断启动。
         for profile in ["web", "professional", "omnidesk-base"] {
@@ -1154,6 +1163,292 @@ mod tests {
         )
         .unwrap();
         assert_eq!(state_before, state_after, "幂等装配不应改动状态文件内容");
+    }
+
+    /// 升级到 DSH 0.4：已有 `omnidesk-base` / `web` 补丁里的旧插件引用必须在
+    /// 启动装配时迁移，即使当前使用的就是标准 Profile、不会进入 materialize。
+    #[test]
+    fn assemble_profile_assets_migrates_removed_plugins_for_existing_profiles() {
+        let fixture = SeedFixture::new("migrate-removed-plugins");
+        let app_root = fixture.base.join("app");
+        std::fs::create_dir_all(app_root.join("config")).expect("建应用配置目录");
+        let legacy = r#"# user custom section
+- id: preset-standard
+  name: '@deepseek-ai/dsh-agent-preset'
+  config:
+    id: standard
+    plugins:
+      - id: delegation
+        name: cordis:group
+        group: true
+        isolate:
+          workflowEngine: true
+        config:
+          - id: workflow-ptc
+            name: '@deepseek-ai/dsh-workflow-ptc'
+            config:
+              provider: spawn
+          - id: tool-workflow
+            name: '@deepseek-ai/dsh-tool-workflow'
+      - id: tool-presentation
+        name: '@deepseek-ai/dsh-agent-tool-presentation'
+        config:
+          mode: ptc
+      - id: present
+        name: '@deepseek-ai/dsh-tool-present'
+- id: user-setting
+  disabled: false
+"#;
+        let mut config = fixture.config("web-api");
+        config.profile = "omnidesk-base".to_string();
+        for profile in ["omnidesk-base", "web"] {
+            let dir = fixture.base.join("dsh-home/profiles").join(profile);
+            std::fs::create_dir_all(&dir).unwrap();
+            std::fs::write(dir.join("cordis.patch.yml"), legacy).unwrap();
+        }
+
+        // 当前就是标准 Profile：装配结果仍为 skipped，但旧补丁必须已迁移。
+        assert_eq!(config.assemble_profile_assets(), Ok(false));
+        for profile in ["omnidesk-base", "web"] {
+            let dir = fixture.base.join("dsh-home/profiles").join(profile);
+            let patch = dir.join("cordis.patch.yml");
+            let migrated = std::fs::read_to_string(&patch).unwrap();
+            assert!(migrated.contains("@deepseek-ai/dsh-tool-registry-ptc"));
+            for removed in [
+                "@deepseek-ai/dsh-agent-tool-presentation",
+                "@deepseek-ai/dsh-workflow-ptc",
+                "@deepseek-ai/dsh-tool-workflow",
+                "- id: delegation",
+                "mode: ptc",
+            ] {
+                assert!(
+                    !migrated.contains(removed),
+                    "{profile} 仍残留旧引用 {removed}：{migrated}"
+                );
+            }
+            assert!(migrated.contains("# user custom section"));
+            assert!(migrated.contains("- id: user-setting"));
+            assert!(migrated.contains("@deepseek-ai/dsh-tool-present"));
+            let backups: Vec<_> = std::fs::read_dir(&dir)
+                .unwrap()
+                .filter_map(|e| e.ok())
+                .filter(|e| e.file_name().to_string_lossy().contains(".bak-"))
+                .collect();
+            assert_eq!(backups.len(), 1, "{profile} 迁移前应留一份备份");
+            assert_eq!(
+                std::fs::read_to_string(backups[0].path()).unwrap(),
+                legacy,
+                "备份应保存迁移前完整内容"
+            );
+        }
+
+        // 幂等：再次装配不重写，也不新增备份。
+        let before: Vec<_> = ["omnidesk-base", "web"]
+            .iter()
+            .map(|p| std::fs::read(fixture.base.join("dsh-home/profiles").join(p).join("cordis.patch.yml")).unwrap())
+            .collect();
+        assert_eq!(config.assemble_profile_assets(), Ok(false));
+        for (i, profile) in ["omnidesk-base", "web"].iter().enumerate() {
+            let dir = fixture.base.join("dsh-home/profiles").join(profile);
+            assert_eq!(std::fs::read(dir.join("cordis.patch.yml")).unwrap(), before[i]);
+            let backup_count = std::fs::read_dir(&dir)
+                .unwrap()
+                .filter_map(|e| e.ok())
+                .filter(|e| e.file_name().to_string_lossy().contains(".bak-"))
+                .count();
+            assert_eq!(backup_count, 1, "{profile} 二次装配不得新增备份");
+        }
+
+        // 已存在 drifted 的自定义 professional 补丁同样迁移旧引用，其余内容保持不动。
+        let prof_dir = fixture.base.join("dsh-home/profiles/professional");
+        std::fs::create_dir_all(&prof_dir).unwrap();
+        std::fs::write(prof_dir.join("cordis.patch.yml"), legacy).unwrap();
+        config.profile = "professional".to_string();
+        assert_eq!(config.assemble_profile_assets(), Ok(true));
+        let migrated = std::fs::read_to_string(prof_dir.join("cordis.patch.yml")).unwrap();
+        assert!(migrated.contains("@deepseek-ai/dsh-tool-registry-ptc"));
+        assert!(!migrated.contains("@deepseek-ai/dsh-workflow-ptc"));
+        assert!(!migrated.contains("@deepseek-ai/dsh-tool-workflow"));
+        assert!(migrated.contains("- id: user-setting"));
+        let backup_count = std::fs::read_dir(&prof_dir)
+            .unwrap()
+            .filter_map(|e| e.ok())
+            .filter(|e| e.file_name().to_string_lossy().contains(".bak-"))
+            .count();
+        assert_eq!(backup_count, 1, "drifted 补丁迁移前应留一份备份");
+    }
+
+    /// 干净升级：未改动的旧出厂 professional 补丁不得在 materialize 前被预迁移，
+    /// 否则会与 `.assets.v1.json` 中的旧哈希不一致而永久落入 STATUS_DRIFT。
+    #[test]
+    fn clean_upgrade_factory_professional_patch_stays_clean_and_updates() {
+        let old_factory = r#"# old factory patch (pre DSH 0.4)
+- id: preset-standard
+  name: '@deepseek-ai/dsh-agent-preset'
+  config:
+    id: standard
+    plugins:
+      - id: delegation
+        name: cordis:group
+        group: true
+        isolate:
+          workflowEngine: true
+        config:
+          - id: workflow-ptc
+            name: '@deepseek-ai/dsh-workflow-ptc'
+            config:
+              provider: spawn
+          - id: tool-workflow
+            name: '@deepseek-ai/dsh-tool-workflow'
+      - id: tool-presentation
+        name: '@deepseek-ai/dsh-agent-tool-presentation'
+        config:
+          mode: ptc
+      - id: present
+        name: '@deepseek-ai/dsh-tool-present'
+- id: old-factory-setting
+  disabled: false
+"#;
+        let new_patch = profile_assets::asset_profile("professional")
+            .expect("professional 出厂清单存在")
+            .patch;
+        let old_sha = crate::sha256::sha256_hex(old_factory.as_bytes());
+        let new_sha = crate::sha256::sha256_hex(new_patch.as_bytes());
+
+        // 阶段 1：当前就是标准 Profile。未改动的出厂 professional 应保持原样，
+        // 不能被预迁移改写成局部迁移版（旧实现会在此留下无状态记录的改动）。
+        {
+            let fixture = SeedFixture::new("clean-upgrade-assemble");
+            let app_root = fixture.base.join("app");
+            std::fs::create_dir_all(app_root.join("config")).unwrap();
+            let prof_dir = fixture.base.join("dsh-home/profiles/professional");
+            std::fs::create_dir_all(&prof_dir).unwrap();
+            let patch = prof_dir.join("cordis.patch.yml");
+            std::fs::write(&patch, old_factory).unwrap();
+            let state_path = app_root
+                .join("profiles/professional")
+                .join(profile_assets::ASSET_STATE_FILE);
+            std::fs::create_dir_all(state_path.parent().unwrap()).unwrap();
+            std::fs::write(
+                &state_path,
+                serde_json::json!({
+                    "schema": profile_assets::ASSET_STATE_SCHEMA,
+                    "written": { "cordis.patch.yml": old_sha }
+                })
+                .to_string(),
+            )
+            .unwrap();
+
+            let mut config = fixture.config("web-api");
+            config.profile = "omnidesk-base".to_string();
+            assert_eq!(config.assemble_profile_assets(), Ok(false));
+            assert_eq!(
+                std::fs::read_to_string(&patch).unwrap(),
+                old_factory,
+                "启动在标准 Profile 时不得预先改写未改动的出厂 professional 补丁"
+            );
+            let state_after_skip: serde_json::Value = serde_json::from_str(
+                &std::fs::read_to_string(&state_path).unwrap(),
+            )
+            .unwrap();
+            assert_eq!(
+                state_after_skip["written"]["cordis.patch.yml"],
+                old_sha,
+                "跳过 materialize 时状态文件应保持旧出厂哈希"
+            );
+            let backups_before_switch = std::fs::read_dir(&prof_dir)
+                .unwrap()
+                .filter_map(|e| e.ok())
+                .filter(|e| e.file_name().to_string_lossy().contains(".bak-"))
+                .count();
+            assert_eq!(backups_before_switch, 0, "切换前不应产生迁移备份");
+
+            // 阶段 2：切到 professional，旧出厂补丁应走 STATUS_UPDATED 完整更新。
+            config.profile = "professional".to_string();
+            assert_eq!(config.assemble_profile_assets(), Ok(true));
+            assert_eq!(
+                std::fs::read_to_string(&patch).unwrap(),
+                new_patch,
+                "未改动的旧出厂 professional 补丁应完整更新为新版出厂内容"
+            );
+            let state_after: serde_json::Value = serde_json::from_str(
+                &std::fs::read_to_string(&state_path).unwrap(),
+            )
+            .unwrap();
+            assert_eq!(
+                state_after["written"]["cordis.patch.yml"],
+                new_sha,
+                "状态哈希应更新为新版出厂补丁（STATUS_UPDATED），而不是保留旧哈希（STATUS_DRIFT）"
+            );
+            let backups: Vec<_> = std::fs::read_dir(&prof_dir)
+                .unwrap()
+                .filter_map(|e| e.ok())
+                .filter(|e| e.file_name().to_string_lossy().contains(".bak-"))
+                .collect();
+            assert_eq!(backups.len(), 1, "完整更新前应保留旧出厂补丁备份");
+            assert_eq!(
+                std::fs::read_to_string(backups[0].path()).unwrap(),
+                old_factory,
+                "备份应保存旧出厂补丁原文"
+            );
+
+            // 再次装配幂等：文件与状态不变，不新增备份。
+            let patch_before = std::fs::read(&patch).unwrap();
+            let state_before = std::fs::read(&state_path).unwrap();
+            assert_eq!(config.assemble_profile_assets(), Ok(true));
+            assert_eq!(std::fs::read(&patch).unwrap(), patch_before);
+            assert_eq!(std::fs::read(&state_path).unwrap(), state_before);
+            let backup_count = std::fs::read_dir(&prof_dir)
+                .unwrap()
+                .filter_map(|e| e.ok())
+                .filter(|e| e.file_name().to_string_lossy().contains(".bak-"))
+                .count();
+            assert_eq!(backup_count, 1, "二次装配不得新增备份");
+        }
+
+        // 阶段 3：直接观察 materialize 报告，确认状态为 STATUS_UPDATED 而非 STATUS_DRIFT。
+        {
+            let fixture = SeedFixture::new("clean-upgrade-status");
+            let app_root = fixture.base.join("app");
+            let dsh_home = fixture.base.join("dsh-home");
+            let prof_dir = dsh_home.join("profiles/professional");
+            std::fs::create_dir_all(&prof_dir).unwrap();
+            let patch = prof_dir.join("cordis.patch.yml");
+            std::fs::write(&patch, old_factory).unwrap();
+            let state_path = app_root
+                .join("profiles/professional")
+                .join(profile_assets::ASSET_STATE_FILE);
+            std::fs::create_dir_all(state_path.parent().unwrap()).unwrap();
+            std::fs::write(
+                &state_path,
+                serde_json::json!({
+                    "schema": profile_assets::ASSET_STATE_SCHEMA,
+                    "written": { "cordis.patch.yml": old_sha }
+                })
+                .to_string(),
+            )
+            .unwrap();
+
+            let scope = profile_assets::Scope {
+                dsh_home: &dsh_home,
+                app_root: &app_root,
+                profile: "professional",
+                repo_root: None,
+            };
+            let report = profile_assets::materialize(&scope, "omnidesk-base").unwrap();
+            let item = report
+                .items
+                .iter()
+                .find(|i| i.key == "cordis.patch.yml")
+                .expect("报告应包含 cordis.patch.yml");
+            assert_eq!(
+                item.status,
+                profile_assets::STATUS_UPDATED,
+                "未改动的旧出厂补丁必须走 STATUS_UPDATED，而不是 STATUS_DRIFT"
+            );
+            assert_ne!(item.status, profile_assets::STATUS_DRIFT);
+            assert_eq!(std::fs::read_to_string(&patch).unwrap(), new_patch);
+        }
     }
 
     /// 落在禁止数据根（原版 DSH / agents / runtime 源码）时拒绝写入且不落盘。

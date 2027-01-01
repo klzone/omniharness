@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import io
+import json
 import time
 
 import pytest
@@ -192,6 +194,25 @@ def test_unknown_route_and_method() -> None:
     status, envelope = engine_error_envelope({"error": {"code": -32602}})
     assert status == 400
     assert envelope["error"]["code"] == "invalid_argument"
+
+
+def test_engine_fail_preserves_real_message_and_error_code() -> None:
+    stdout = io.StringIO()
+    service = serve_module.EngineService(stdin=io.StringIO(), stdout=stdout)
+    service._fail(
+        7,
+        EngineError(
+            EngineErrorCode.INVALID_ARGUMENT,
+            "tool-presentation (@deepseek-ai/dsh-agent-tool-presentation): never started",
+        ),
+    )
+    frame = json.loads(stdout.getvalue())
+    assert frame["id"] == 7
+    assert frame["error"]["code"] == -32000
+    assert frame["error"]["message"] == (
+        "tool-presentation (@deepseek-ai/dsh-agent-tool-presentation): never started"
+    )
+    assert frame["error"]["data"]["engine_error_code"] == "invalid_argument"
 
 
 def test_unknown_route_404(gateway) -> None:

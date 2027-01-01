@@ -588,6 +588,252 @@ fn sync_bytes(
     }
 }
 
+const LEGACY_TOOL_PRESENTATION: &str = "@deepseek-ai/dsh-agent-tool-presentation";
+const TOOL_REGISTRY_PTC_REPLACEMENT: &str = "@deepseek-ai/dsh-tool-registry-ptc";
+const REMOVED_WORKFLOW_PACKAGES: [&str; 2] = [
+    "@deepseek-ai/dsh-workflow-ptc",
+    "@deepseek-ai/dsh-tool-workflow",
+];
+
+fn line_indent(line: &str) -> usize {
+    line.len() - line.trim_start().len()
+}
+
+/// DSH 0.4 removed `@deepseek-ai/dsh-agent-tool-presentation` in favor of
+/// `@deepseek-ai/dsh-tool-registry-ptc`. Older patches that still reference
+/// the removed package fail preset creation with `invalid_argument`.
+///
+/// Replace only that plugin name and its old `mode: ptc` option, preserving
+/// every other line. Comments mentioning the old package stay untouched.
+fn migrate_legacy_tool_presentation_text(text: &str) -> Option<String> {
+    if !text.contains(LEGACY_TOOL_PRESENTATION) {
+        return None;
+    }
+    let lines: Vec<&str> = text.split_inclusive('\n').collect();
+    let mut out = String::with_capacity(text.len());
+    let mut changed = false;
+    let mut i = 0usize;
+    while i < lines.len() {
+        let line = lines[i];
+        if line.trim_start().starts_with('#') || !line.contains(LEGACY_TOOL_PRESENTATION) {
+            out.push_str(line);
+            i += 1;
+            continue;
+        }
+        out.push_str(&line.replace(LEGACY_TOOL_PRESENTATION, TOOL_REGISTRY_PTC_REPLACEMENT));
+        changed = true;
+
+        let name_indent = line_indent(line);
+        let next = i + 1;
+        if next < lines.len()
+            && lines[next].trim() == "config:"
+            && line_indent(lines[next]) == name_indent
+        {
+            let config_indent = name_indent;
+            let mut end = next + 1;
+            while end < lines.len() {
+                let candidate = lines[end];
+                if candidate.trim().is_empty() {
+                    break;
+                }
+                if line_indent(candidate) <= config_indent {
+                    break;
+                }
+                end += 1;
+            }
+            let children = &lines[next + 1..end];
+            let is_legacy_mode = |s: &str| {
+                let t = s.trim();
+                t == "mode: ptc" || t == "mode: 'ptc'" || t == "mode: \"ptc\""
+            };
+            let has_other_keys = children.iter().any(|child| {
+                let t = child.trim();
+                !t.is_empty() && !t.starts_with('#') && !is_legacy_mode(child)
+            });
+            if !has_other_keys {
+                // Drop the obsolete `config: { mode: ptc }` wrapper entirely.
+                i = end;
+                continue;
+            }
+            out.push_str(lines[next]);
+            for child in children {
+                if !is_legacy_mode(child) {
+                    out.push_str(child);
+                }
+            }
+            i = end;
+            continue;
+        }
+        i += 1;
+    }
+    if changed {
+        Some(out)
+    } else {
+        None
+    }
+}
+
+fn block_end_for_list_item(lines: &[String], start: usize) -> usize {
+    let start_indent = line_indent(&lines[start]);
+    let mut end = start + 1;
+    while end < lines.len() {
+        let t = lines[end].trim();
+        if t.is_empty() {
+            end += 1;
+            continue;
+        }
+        if line_indent(&lines[end]) <= start_indent {
+            break;
+        }
+        end += 1;
+    }
+    while end > start + 1 && lines[end - 1].trim().is_empty() {
+        end -= 1;
+    }
+    end
+}
+
+fn owning_list_item_start(lines: &[String], idx: usize) -> usize {
+    if lines[idx].trim_start().starts_with("- ") {
+        return idx;
+    }
+    let target_indent = line_indent(&lines[idx]);
+    let mut s = idx;
+    while s > 0 {
+        s -= 1;
+        let t = lines[s].trim();
+        if t.is_empty() || t.starts_with('#') {
+            continue;
+        }
+        let indent = line_indent(&lines[s]);
+        if indent < target_indent {
+            if lines[s].trim_start().starts_with("- ") {
+                return s;
+            }
+            break;
+        }
+    }
+    idx
+}
+
+fn config_has_remaining_content(lines: &[String], start: usize, end: usize) -> bool {
+    let mut config_indent: Option<usize> = None;
+    for line in &lines[start + 1..end] {
+        let t = line.trim();
+        if t.is_empty() || t.starts_with('#') {
+            continue;
+        }
+        let indent = line_indent(line);
+        if let Some(ci) = config_indent {
+            if indent <= ci {
+                config_indent = None;
+            }
+        }
+        if t == "config:" {
+            config_indent = Some(indent);
+            continue;
+        }
+        if let Some(ci) = config_indent {
+            if indent > ci {
+                return true;
+            }
+        }
+    }
+    false
+}
+
+/// DSH 0.4 also removed `@deepseek-ai/dsh-workflow-ptc` and
+/// `@deepseek-ai/dsh-tool-workflow`. Older base/web/professional patches keep
+/// them inside a `delegation` group. Remove entries that reference either
+/// removed package, then drop the now-empty `delegation` wrapper while keeping
+/// any other sibling entries and user configuration intact.
+fn migrate_removed_workflow_entries(lines: &mut Vec<String>) -> bool {
+    let mut changed = false;
+    let mut i = lines.len();
+    while i > 0 {
+        i -= 1;
+        let line = &lines[i];
+        if line.trim_start().starts_with('#') {
+            continue;
+        }
+        if !REMOVED_WORKFLOW_PACKAGES.iter().any(|pkg| line.contains(pkg)) {
+            continue;
+        }
+        let start = owning_list_item_start(lines, i);
+        let end = block_end_for_list_item(lines, start);
+        lines.drain(start..end);
+        i = start;
+        changed = true;
+    }
+    if !changed {
+        return false;
+    }
+    let mut i = 0usize;
+    while i < lines.len() {
+        if lines[i].trim() != "- id: delegation" {
+            i += 1;
+            continue;
+        }
+        let end = block_end_for_list_item(lines, i);
+        if config_has_remaining_content(lines, i, end) {
+            i = end;
+        } else {
+            lines.drain(i..end);
+        }
+    }
+    true
+}
+
+fn migrate_legacy_plugins(text: &str) -> Option<String> {
+    let mut current = text.to_string();
+    let mut changed = false;
+    if let Some(next) = migrate_legacy_tool_presentation_text(&current) {
+        current = next;
+        changed = true;
+    }
+    if REMOVED_WORKFLOW_PACKAGES.iter().any(|pkg| current.contains(pkg)) {
+        let mut lines: Vec<String> = current
+            .split_inclusive('\n')
+            .map(|line| line.to_string())
+            .collect();
+        if migrate_removed_workflow_entries(&mut lines) {
+            current = lines.concat();
+            changed = true;
+        }
+    }
+    if changed {
+        Some(current)
+    } else {
+        None
+    }
+}
+
+/// Migrate removed DSH 0.4 plugin references in one profile patch. Reads only
+/// when the patch exists and contains a legacy reference, so profiles without
+/// old references stay untouched and no directories are created.
+fn migrate_patch_file(path: &Path) -> Result<Option<PathBuf>, String> {
+    let text = match fs::read_to_string(path) {
+        Ok(text) => text,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+        Err(e) => return Err(format!("读取 {} 失败：{}", path.display(), e)),
+    };
+    let Some(migrated) = migrate_legacy_plugins(&text) else {
+        return Ok(None);
+    };
+    if migrated == text {
+        return Ok(None);
+    }
+    let backup = backup_of(path)?;
+    crate::model_settings::write_atomic(path, migrated.as_bytes())?;
+    Ok(backup)
+}
+
+/// Startup upgrade hook for managed profiles (including `omnidesk-base` and
+/// the legacy `web` profile) that are not rewritten by the factory manifest.
+pub fn migrate_removed_plugins(dsh_home: &Path, profile: &str) -> Result<Option<PathBuf>, String> {
+    migrate_patch_file(&dsh_home.join("profiles").join(profile).join("cordis.patch.yml"))
+}
+
 fn load_state(path: &Path) -> AssetState {
     let Ok(text) = fs::read_to_string(path) else {
         return AssetState::default();
@@ -1168,15 +1414,33 @@ pub fn materialize_with(
         Ok(_) => {}
         Err(message) => notes.push(format!("插件版本声明未同步：{message}")),
     }
-    items.push(record_file(
+    let patch_path = dsh_profile_dir.join("cordis.patch.yml");
+    let mut patch_item = record_file(
         "cordis.patch.yml",
         "patch",
         "场景与插件补丁",
-        &dsh_profile_dir.join("cordis.patch.yml"),
+        &patch_path,
         asset.patch,
         &mut state,
         overwrite_drift,
-    )?);
+    )?;
+    // A user-customised patch stays untouched as a whole, but a reference to
+    // a plugin removed by DSH 0.4 can never load. Migrate that one entry in
+    // place so upgraded profiles can still create sessions.
+    if patch_item.status == STATUS_DRIFT {
+        match migrate_patch_file(&patch_path) {
+            Ok(Some(backup)) => {
+                patch_item.detail = format!(
+                    "{}；已兼容迁移 DSH 0.4 移除的旧插件引用，旧文件备份为 {}",
+                    patch_item.detail,
+                    backup.display()
+                );
+            }
+            Ok(None) => {}
+            Err(message) => notes.push(format!("旧补丁兼容迁移失败：{message}")),
+        }
+    }
+    items.push(patch_item);
     if let Some(decl) = asset.decl {
         items.push(record_file(
             "decl.yml",
@@ -1303,6 +1567,17 @@ fn materialize_custom(scope: &Scope<'_>, overwrite_drift: bool) -> MaterializeRe
     let mut notes: Vec<String> = Vec::new();
     let app_profile_dir = scope.app_root.join("profiles").join(profile);
     let dsh_profile_dir = scope.dsh_home.join("profiles").join(profile);
+
+    // Custom profiles copied from an older source profile carry the same
+    // removed DSH 0.4 plugin references. Migrate them in place with a backup.
+    match migrate_patch_file(&dsh_profile_dir.join("cordis.patch.yml")) {
+        Ok(Some(backup)) => notes.push(format!(
+            "已兼容迁移 DSH 0.4 移除的旧插件引用，旧文件备份为 {}",
+            backup.display()
+        )),
+        Ok(None) => {}
+        Err(message) => notes.push(format!("旧补丁兼容迁移失败：{message}")),
+    }
 
     // ---- Skill：从规则声明的绑定里取，缺则补 ----
     // 取源顺序统一在 expected_skill_files 里：Profile 自带 → 仓库 → 内嵌（OD-ARCH-131）。
@@ -3010,6 +3285,176 @@ mod tests {
             .filter_map(|e| e.ok())
             .any(|e| e.file_name().to_string_lossy().contains(".bak-"));
         assert!(has_backup, "更新前必须留下备份");
+    }
+
+    #[test]
+    fn drifted_patch_legacy_tool_presentation_is_migrated_in_place() {
+        let root = temp_root("legacy-ptc");
+        let dsh_home = root.join("dsh-home");
+        fs::create_dir_all(&dsh_home).unwrap();
+        let app_root = root.join("app");
+        let repo = repo();
+        let scope = Scope {
+            dsh_home: &dsh_home,
+            app_root: &app_root,
+            profile: "professional",
+            repo_root: Some(&repo),
+        };
+        materialize(&scope, "omnidesk-base").unwrap();
+        let patch = dsh_home.join("profiles/professional/cordis.patch.yml");
+        let custom = "# user custom section\n- id: my-setting\n  disabled: false\n          - id: tool-presentation\n            name: '@deepseek-ai/dsh-agent-tool-presentation'\n            config:\n              mode: ptc\n          - id: present\n            name: '@deepseek-ai/dsh-tool-present'\n- id: agent-default-model\n  name: '@deepseek-ai/dsh-agent-default-model'\n";
+        fs::write(&patch, custom).unwrap();
+
+        let report = materialize(&scope, "omnidesk-base").unwrap();
+        let item = report
+            .items
+            .iter()
+            .find(|i| i.key == "cordis.patch.yml")
+            .unwrap();
+        assert_eq!(item.status, STATUS_DRIFT, "整体仍按用户自定义保留");
+        let migrated = fs::read_to_string(&patch).unwrap();
+        assert!(migrated.contains("@deepseek-ai/dsh-tool-registry-ptc"));
+        assert!(!migrated.contains("@deepseek-ai/dsh-agent-tool-presentation"));
+        assert!(!migrated.contains("mode: ptc"));
+        assert!(migrated.contains("# user custom section"));
+        assert!(migrated.contains("agent-default-model"));
+        let backups: Vec<_> = fs::read_dir(patch.parent().unwrap())
+            .unwrap()
+            .filter_map(|e| e.ok())
+            .filter(|e| e.file_name().to_string_lossy().contains(".bak-"))
+            .collect();
+        assert_eq!(backups.len(), 1, "迁移前必须留下备份");
+        assert_eq!(
+            fs::read_to_string(backups[0].path()).unwrap(),
+            custom,
+            "备份应保存迁移前的完整内容"
+        );
+
+        // Idempotent: a second run neither rewrites nor creates another backup.
+        materialize(&scope, "omnidesk-base").unwrap();
+        assert_eq!(fs::read_to_string(&patch).unwrap(), migrated);
+        let backup_count = fs::read_dir(patch.parent().unwrap())
+            .unwrap()
+            .filter_map(|e| e.ok())
+            .filter(|e| e.file_name().to_string_lossy().contains(".bak-"))
+            .count();
+        assert_eq!(backup_count, 1);
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn custom_profile_copy_migrates_legacy_plugins_with_backup_and_is_idempotent() {
+        let (root, dsh_home, app_root, _dsh_cli) =
+            custom_profile_fixture("custom-migrate", Vec::new());
+        let profile_dir = dsh_home.join("profiles/my-work");
+        fs::create_dir_all(&profile_dir).unwrap();
+        fs::write(profile_dir.join("package.json"), r#"{"name":"my-work"}"#).unwrap();
+        let legacy = r#"# user custom section
+- id: preset-standard
+  name: '@deepseek-ai/dsh-agent-preset'
+  config:
+    id: standard
+    plugins:
+      - id: delegation
+        name: cordis:group
+        group: true
+        isolate:
+          workflowEngine: true
+        config:
+          - id: workflow-ptc
+            name: '@deepseek-ai/dsh-workflow-ptc'
+            config:
+              provider: spawn
+          - id: tool-workflow
+            name: '@deepseek-ai/dsh-tool-workflow'
+      - id: tool-presentation
+        name: '@deepseek-ai/dsh-agent-tool-presentation'
+        config:
+          mode: ptc
+      - id: present
+        name: '@deepseek-ai/dsh-tool-present'
+- id: user-setting
+  disabled: false
+"#;
+        let patch = profile_dir.join("cordis.patch.yml");
+        fs::write(&patch, legacy).unwrap();
+        let repo = repo();
+        let scope = Scope {
+            dsh_home: &dsh_home,
+            app_root: &app_root,
+            profile: "my-work",
+            repo_root: Some(&repo),
+        };
+
+        let report = materialize(&scope, "omnidesk-base").unwrap();
+        let migrated = fs::read_to_string(&patch).unwrap();
+        assert!(migrated.contains("@deepseek-ai/dsh-tool-registry-ptc"));
+        assert!(!migrated.contains("@deepseek-ai/dsh-agent-tool-presentation"));
+        assert!(!migrated.contains("@deepseek-ai/dsh-workflow-ptc"));
+        assert!(!migrated.contains("@deepseek-ai/dsh-tool-workflow"));
+        assert!(!migrated.contains("mode: ptc"));
+        assert!(!migrated.contains("- id: delegation"));
+        assert!(migrated.contains("@deepseek-ai/dsh-tool-present"));
+        assert!(migrated.contains("# user custom section"));
+        assert!(migrated.contains("- id: user-setting"));
+        assert!(
+            report.notes.iter().any(|n| n.contains("旧文件备份")),
+            "迁移结果应在 notes 里说明备份位置：{:?}",
+            report.notes
+        );
+        let backups: Vec<_> = fs::read_dir(&profile_dir)
+            .unwrap()
+            .filter_map(|e| e.ok())
+            .filter(|e| e.file_name().to_string_lossy().contains(".bak-"))
+            .collect();
+        assert_eq!(backups.len(), 1, "迁移前必须留下备份");
+        assert_eq!(fs::read_to_string(backups[0].path()).unwrap(), legacy);
+
+        // Idempotent: a second materialize neither rewrites nor creates another backup.
+        materialize(&scope, "omnidesk-base").unwrap();
+        assert_eq!(fs::read_to_string(&patch).unwrap(), migrated);
+        let backup_count = fs::read_dir(&profile_dir)
+            .unwrap()
+            .filter_map(|e| e.ok())
+            .filter(|e| e.file_name().to_string_lossy().contains(".bak-"))
+            .count();
+        assert_eq!(backup_count, 1);
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn workflow_migration_keeps_other_delegation_children() {
+        let legacy = "- id: preset-standard\n  config:\n    plugins:\n      - id: delegation\n        name: cordis:group\n        config:\n          - id: workflow-ptc\n            name: '@deepseek-ai/dsh-workflow-ptc'\n            config:\n              provider: spawn\n          - id: tool-workflow\n            name: '@deepseek-ai/dsh-tool-workflow'\n          - id: custom-child\n            name: '@acme/dsh-custom-child'\n      - id: present\n        name: '@deepseek-ai/dsh-tool-present'\n";
+        let migrated = migrate_legacy_plugins(legacy).expect("应发生迁移");
+        assert!(migrated.contains("- id: delegation"));
+        assert!(migrated.contains("@acme/dsh-custom-child"));
+        assert!(!migrated.contains("@deepseek-ai/dsh-workflow-ptc"));
+        assert!(!migrated.contains("@deepseek-ai/dsh-tool-workflow"));
+        assert!(migrated.contains("@deepseek-ai/dsh-tool-present"));
+        assert!(migrate_legacy_plugins(&migrated).is_none(), "迁移后应幂等");
+    }
+
+    #[test]
+    fn migrate_removed_plugins_does_not_touch_missing_or_current_patches() {
+        let root = temp_root("migrate-noop");
+        let dsh_home = root.join("dsh-home");
+        assert_eq!(migrate_removed_plugins(&dsh_home, "web").unwrap(), None);
+        assert!(!dsh_home.join("profiles").exists(), "缺失时不得创建目录");
+
+        let dir = dsh_home.join("profiles/omnidesk-base");
+        fs::create_dir_all(&dir).unwrap();
+        let patch = dir.join("cordis.patch.yml");
+        let current = include_str!("../../../samples/profiles/omnidesk-base.profile.patch.yml");
+        fs::write(&patch, current).unwrap();
+        assert_eq!(migrate_removed_plugins(&dsh_home, "omnidesk-base").unwrap(), None);
+        assert_eq!(fs::read_to_string(&patch).unwrap(), current);
+        let backups = fs::read_dir(&dir)
+            .unwrap()
+            .filter_map(|e| e.ok())
+            .filter(|e| e.file_name().to_string_lossy().contains(".bak-"))
+            .count();
+        assert_eq!(backups, 0, "无旧引用时不得写回或生成备份");
+        let _ = fs::remove_dir_all(&root);
     }
 
     #[test]
