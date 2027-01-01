@@ -271,7 +271,7 @@ jobs:
                 shasum -a 256 "${f#./}" >> SHA256SUMS.txt
               done
           cat SHA256SUMS.txt
-      - uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65 # v2
+      - uses: softprops/action-gh-release@8a0cd651e5b2365bd640854a3fa5dfc70e4875f3 # v3.0.4
         with:
           tag_name: v${{ needs.meta.outputs.version }}
           name: ${{ needs.meta.outputs.prerelease == 'true' && format('OmniDesk v{0}（DSH 0.4.0-rc.2 测试版）', needs.meta.outputs.version) || format('OmniDesk v{0}', needs.meta.outputs.version) }}
