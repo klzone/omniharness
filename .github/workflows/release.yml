@@ -24,6 +24,8 @@ jobs:
     outputs:
       version: ${{ steps.v.outputs.version }}
       publish: ${{ steps.v.outputs.publish }}
+      prerelease: ${{ steps.v.outputs.prerelease }}
+      make_latest: ${{ steps.v.outputs.make_latest }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - id: v
@@ -32,6 +34,13 @@ jobs:
         run: |
           VERSION="$(tr -d '[:space:]' < VERSION)"
           echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          if [[ "$VERSION" == *-* ]]; then
+            echo "prerelease=true" >> "$GITHUB_OUTPUT"
+            echo "make_latest=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "prerelease=false" >> "$GITHUB_OUTPUT"
+            echo "make_latest=true" >> "$GITHUB_OUTPUT"
+          fi
           if gh release view "v$VERSION" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
             echo "publish=false" >> "$GITHUB_OUTPUT"
             echo "v$VERSION 已存在，本次只构建不发布。"
@@ -265,10 +274,11 @@ jobs:
       - uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65 # v2
         with:
           tag_name: v${{ needs.meta.outputs.version }}
-          name: OmniDesk v${{ needs.meta.outputs.version }}
+          name: ${{ needs.meta.outputs.prerelease == 'true' && format('OmniDesk v{0}（DSH 0.4.0-rc.2 测试版）', needs.meta.outputs.version) || format('OmniDesk v{0}', needs.meta.outputs.version) }}
           target_commitish: ${{ github.sha }}
           draft: false
-          prerelease: false
+          prerelease: ${{ needs.meta.outputs.prerelease == 'true' }}
+          make_latest: ${{ needs.meta.outputs.make_latest }}
           files: |
             artifacts/*.dmg
             artifacts/*.exe
@@ -276,11 +286,15 @@ jobs:
           body: |
             ## OmniDesk v${{ needs.meta.outputs.version }}
 
+            ${{ needs.meta.outputs.prerelease == 'true' && '> **DSH 0.4.0-rc.2 测试版**：本预发布用于安装测试 DSH 0.4.0-rc.2 升级，不是稳定版。' || '' }}
+
+            > **升级前请完整冷备份**：DSH 0.4 会升级 `~/OmniDesk/runtime/dsh-home` 工作区存储，旧版本不能直接读回。测试前请先完全退出 OmniDesk，完整冷备份该目录（Windows 为 `%USERPROFILE%\OmniDesk\runtime\dsh-home`），确认备份完整后再安装。
+
             本次只发布安装包：Windows 为安装向导（`OmniDesk_*_x64-setup.exe`），
             macOS(Universal) 为 dmg（拖入「应用程序」即可）。不再提供便携 zip。
 
             ### 使用前
-            1. 装 Node.js 24.9+（https://nodejs.org）
+            1. 装 Node.js 24.22.3+（24.x）或 26.13.1+（https://nodejs.org）
             2. 装 Python 3.10+（https://www.python.org）
             3. 安装后运行：Windows 双击 `OmniDesk_*_x64-setup.exe` 按向导安装，完成后从开始菜单或桌面启动；macOS 打开 dmg，把 `OmniDesk.app` 拖入「应用程序」。
 
