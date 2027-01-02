@@ -62,6 +62,24 @@ export interface HomeChatMessagesProps {
   jumpToTurn: (...args: any[]) => any;
 }
 
+/** 空正文兜底：没有错误、没有正文，但任务已经成功结束。 */
+function isEmptySucceededReply(m: ChatMessage): boolean {
+  return !m.error && !m.text && m.state === "succeeded";
+}
+
+/** 空正文兜底文案：只说明当前实际可用的重试操作。 */
+function emptyReplyHint(m: ChatMessage, busy: boolean): string {
+  const canQuery = Boolean(m.taskId);
+  const canRegenerate = Boolean(m.sentText);
+  if (!canQuery && !canRegenerate) return "当前没有可用的重试操作。";
+  if (busy) return "当前还有任务在进行中，结束后可再重试。";
+  if (canQuery && canRegenerate) {
+    return "可点下方「重新查询」读取已有结果，或「重新生成」重新提交这条提问。";
+  }
+  if (canQuery) return "可点下方「重新查询」读取已有结果。";
+  return "可点下方「重新生成」重新提交这条提问。";
+}
+
 export function HomeChatMessages(props: HomeChatMessagesProps) {
   const {
     messages,
@@ -253,9 +271,52 @@ export function HomeChatMessages(props: HomeChatMessagesProps) {
                     <div className="rounded-lg bg-error-container text-on-error-container px-3 py-2 text-[12px] leading-relaxed">
                       {m.error}
                     </div>
-                  ) : !m.text && m.state === "succeeded" ? (
-                    <div className="rounded-lg bg-surface-container px-3 py-2 text-[12px] leading-relaxed text-on-surface-variant">
-                      本轮已完成，但未返回正文。可点下方「重新查询」或「重新生成」再试一次。
+                  ) : isEmptySucceededReply(m) ? (
+                    <div
+                      className="rounded-lg bg-surface-container px-3 py-2.5 text-[12px] leading-relaxed text-on-surface-variant space-y-2"
+                      data-testid="empty-reply-fallback"
+                    >
+                      <p>本轮已完成，但未返回正文。{emptyReplyHint(m, busy)}</p>
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        {m.taskId ? (
+                          <button
+                            type="button"
+                            data-testid="chat-empty-retry-query"
+                            disabled={busy}
+                            title={
+                              busy
+                                ? "还有任务在生成中，结束后再重新查询。"
+                                : "重新读取这个任务的已有结果。"
+                            }
+                            onClick={() => {
+                              if (busy || !m.taskId) return;
+                              retryQuery(m.taskId);
+                            }}
+                            className="inline-flex items-center px-2.5 py-1 rounded-[6px] bg-surface-container-high text-primary text-[11px] font-medium hover:bg-surface-container-highest transition-colors disabled:opacity-45 disabled:cursor-not-allowed"
+                          >
+                            <span>重新查询</span>
+                          </button>
+                        ) : null}
+                        <button
+                          type="button"
+                          data-testid="chat-empty-regenerate"
+                          disabled={busy || !m.sentText}
+                          title={
+                            !m.sentText
+                              ? "这一轮没有留下用户原文，无法重新生成。"
+                              : busy
+                                ? "还有任务在生成中，结束后再重新生成。"
+                                : "用同一段用户原文重新提交一次（不自动重试）。"
+                          }
+                          onClick={() => {
+                            if (busy || !m.sentText) return;
+                            resend(m.sentText);
+                          }}
+                          className="inline-flex items-center px-2.5 py-1 rounded-[6px] bg-primary text-on-primary text-[11px] font-medium transition-opacity hover:opacity-90 disabled:opacity-45 disabled:cursor-not-allowed"
+                        >
+                          <span>重新生成</span>
+                        </button>
+                      </div>
                     </div>
                   ) : m.text ? (
                   <div className="space-y-2">
@@ -329,7 +390,7 @@ export function HomeChatMessages(props: HomeChatMessagesProps) {
                     <div className="rounded-lg bg-surface-container-low text-on-surface-variant px-3 py-2 text-[12px] leading-relaxed space-y-1.5">
                       <p>{m.notice}</p>
                       <div className="flex flex-wrap items-center gap-1.5">
-                        {m.retryable && m.taskId ? (
+                        {m.retryable && m.taskId && !isEmptySucceededReply(m) ? (
                           <button
                             onClick={() => m.taskId && retryQuery(m.taskId)}
                             className="inline-flex items-center space-x-1 px-2 py-0.5 rounded-[4px] bg-surface-container text-primary font-label-caps text-[10px] hover:bg-surface-container-high transition-colors"
